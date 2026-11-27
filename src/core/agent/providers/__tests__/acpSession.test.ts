@@ -1034,8 +1034,35 @@ describe("a vendor's own ACP messages", () => {
 
         expect(bill).toMatchObject({ cost: [{ amount: expect.closeTo(0.785, 9), unit: "credits" }] });
 
-        // Kiro does not say how many model calls the turn made.
+        // No request ids came with this completion, so no call count is guessed.
         expect(bill).not.toHaveProperty("calls");
+    });
+
+    it("puts the model calls Kiro's completion lists on the turn's bill", async () => {
+
+        const fake = fakeActiveSession("kiro-1");
+        const { connection } = fakeConnection();
+        const s = session(fake.session, connection);
+
+        const events: AgentEvent[] = [];
+        s.on(e => events.push(e));
+
+        const waiting = s.sendAndWait({ prompt: "go" });
+
+        s.receive(readKiroV3Info, kiroInfo({
+            kind: "turn_completion",
+            promptTurnSummaries: [{ usage: 0.2, unit: "credit", unitPlural: "credits" }],
+            elapsedTime: 3000,
+            requestIds: ["r1", "r2"]
+        }, "kiro-1"));
+
+        fake.resolvePrompt({ stopReason: "end_turn" });
+
+        await waiting;
+
+        const bill = events.find(e => e.kind === "notice" && e.text.startsWith("Turn finished"));
+
+        expect(bill).toMatchObject({ text: "Turn finished - 0.2 credits in 3.0s (2 model calls)", calls: 2 });
     });
 
     it("puts the model calls Copilot's feed counted on the turn's bill, then starts again at zero", async () => {

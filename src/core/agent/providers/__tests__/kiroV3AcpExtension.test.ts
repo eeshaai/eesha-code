@@ -13,7 +13,7 @@ import { KIRO_V3_INFO, KIRO_V3_MCP_GOVERNANCE, KIRO_V3_MCP_RESET, KIRO_V3_MCP_ST
 
 function turn(answer?: () => Promise<unknown>) {
 
-    const charged: { spend: readonly Spend[]; note?: string }[] = [];
+    const charged: { spend: readonly Spend[]; note?: string; calls?: number }[] = [];
     const notes = new Map<string, unknown>();
     const requests: { method: string; params: unknown }[] = [];
 
@@ -21,7 +21,9 @@ function turn(answer?: () => Promise<unknown>) {
         charged,
         requests,
         sessionId: "S2",
-        charge: (spend: readonly Spend[], note?: string) => { charged.push({ spend, note }); },
+        charge: (spend: readonly Spend[], note?: string, calls?: number) => {
+            charged.push({ spend, note, ...(calls !== undefined ? { calls } : {}) });
+        },
         note: (key: string, value: unknown) => { notes.set(key, value); },
         noted: (key: string) => notes.get(key),
         request: async (method: string, params: unknown) => {
@@ -89,7 +91,7 @@ describe("readKiroV3Info", () => {
         expect((event as { context: { parts: unknown[] } }).context.parts).toHaveLength(3);
     });
 
-    it("charges the turn from its completion, with how long it took", () => {
+    it("charges the turn from its completion, with how long it took and how many model calls it made", () => {
 
         const t = turn();
 
@@ -98,10 +100,34 @@ describe("readKiroV3Info", () => {
             elapsedTime: 4467,
             status: "success",
             kind: "turn_completion",
-            requestIds: ["r1"]
+            requestIds: ["r1", "r2", "r3"]
         }), t)).toBeUndefined();
 
-        expect(t.charged).toEqual([{ spend: [{ amount: 0.08464739469320066, unit: "credits" }], note: "in 4.5s" }]);
+        expect(t.charged).toEqual([{ spend: [{ amount: 0.08464739469320066, unit: "credits" }], note: "in 4.5s", calls: 3 }]);
+    });
+
+    it("counts the model calls of a completion that charged no credits", () => {
+
+        const t = turn();
+
+        readKiroV3Info(info({ kind: "turn_completion", elapsedTime: 4467, requestIds: ["r1", "r2"] }), t);
+
+        expect(t.charged).toEqual([{ spend: [], note: undefined, calls: 2 }]);
+    });
+
+    it("leaves the call count out when the completion has no request ids", () => {
+
+        const t = turn();
+
+        readKiroV3Info(info({
+            promptTurnSummaries: [{ unit: "credit", unitPlural: "credits", usage: 0.08 }],
+            kind: "turn_completion",
+            requestIds: []
+        }), t);
+
+        readKiroV3Info(info({ kind: "turn_completion", requestIds: "r1" }), t);
+
+        expect(t.charged).toEqual([{ spend: [{ amount: 0.08, unit: "credits" }], note: undefined }]);
     });
 
     it("skips a replayed turn, so resuming never charges twice", () => {

@@ -991,8 +991,14 @@ export function readKiroV3Info(update: unknown, turn: AcpExtensionTurn): AgentEv
 
         const charges = kiroCharges(kiro.promptTurnSummaries);
 
-        if (charges.length)
-            turn.charge(charges, kiroDuration(kiro.elapsedTime));
+        // Kiro adds one id to `requestIds` each time the main chat sends a
+        // request to the model (read in kiro-cli 3.6.2's code). Calls made
+        // by subagents, and Kiro's own side calls (picking a model on
+        // `auto`, writing a compaction summary), are not in the list.
+        const calls = Array.isArray(kiro.requestIds) ? kiro.requestIds.length : 0;
+
+        if (charges.length || calls)
+            turn.charge(charges, charges.length ? kiroDuration(kiro.elapsedTime) : undefined, calls || undefined);
 
         return undefined;
     }

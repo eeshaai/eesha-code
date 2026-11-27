@@ -284,7 +284,8 @@ export interface AcpExtensionTurn {
      * @param note A short extra for that line, such as how long the turn
      *             took.
      * @param calls How many model calls this charge is for, when the
-     *              agent says (Copilot's feed sends one event per call).
+     *              agent says (Copilot's feed sends one event per call;
+     *              Kiro lists one request id per call).
      *              Left out when it does not - nothing is guessed.
      */
     charge(spend: readonly Spend[], note?: string, calls?: number): void;

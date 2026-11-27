@@ -195,7 +195,7 @@ export function usageTable(
     ];
 
     const columns = [
-        { key: "calls", text: "Calls", title: "Model calls - only Claude and Copilot say how many", has: lines.some(line => line.calls), cell: (line: typeof lines[number]) => line.calls ? String(line.calls) : "—" },
+        { key: "calls", text: "Calls", title: "Model calls - Kiro counts only the main chat's own calls, not its subagents' or its side calls", has: lines.some(line => line.calls), cell: (line: typeof lines[number]) => line.calls ? String(line.calls) : "—" },
         { key: "in", text: "In", title: "Tokens read, cache included", has: true, cell: (line: typeof lines[number]) => count(line.tokens.input) },
         { key: "cached", text: "Cached", title: "The part of In read from the prompt cache - cheaper than fresh input", has: lines.some(line => line.tokens.cached), cell: (line: typeof lines[number]) => count(line.tokens.cached) },
         { key: "out", text: "Out", title: "Tokens written", has: true, cell: (line: typeof lines[number]) => count(line.tokens.output) },
