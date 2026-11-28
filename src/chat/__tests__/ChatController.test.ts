@@ -237,6 +237,207 @@ async function until(check: () => boolean): Promise<void> {
 /** Lets a handled message settle. */
 const settle = () => new Promise(resolve => setTimeout(resolve, 30));
 
+/*
+ * A message nobody typed just then (see `server/background`): Eesha
+ * Code's own - a wakeup, a job's end - goes in marked and is drawn as a
+ * line, not as the person's; a schedule's is the person's own words.
+ */
+describe("a message nobody typed just then", () => {
+
+    it("sends Eesha Code's own message as written, marked, and has its line drawn in its place", async () => {
+
+        const { host } = fakeHost();
+        const pathReferences = vi.fn(async () => ({ lines: ["should not be asked"] }));
+
+        host.pathReferences = pathReferences;
+
+        const { chat, posted } = chatOn(host);
+        const turn = nextTurn("s1");
+        const text = "Automatic message from Eesha Code, not from the person.\n> not a path\n@vitest/expect";
+
+        expect(chat.wake("Background job \"tests\" ended - exit code 1.", text, "job", "C:\\jobs\\j-1.log")).toBe(true);
+
+        await until(() => turn.call() !== undefined);
+
+        expect(turn.call()!.prompt).toBe(text);
+        expect(turn.call()!.automatic).toBe(true);
+        expect(pathReferences).not.toHaveBeenCalled();
+
+        // The runtime logs the message: the line it carries is the one drawn.
+        turn.hooks()!.onOutput!(`${text}\n`, "stdout", { kind: "prompt" });
+
+        const prompt = posted.find((one): one is Extract<ToChatView, { type: "log" }> => one.type === "log" && one.meta?.kind === "prompt");
+
+        expect(prompt?.meta).toMatchObject({ automatic: "Background job \"tests\" ended - exit code 1.", detail: "C:\\jobs\\j-1.log" });
+
+        turn.finish();
+        await until(() => posted.some(one => one.type === "busy" && !one.running));
+    });
+
+    it("sends a schedule's message as the person typed it, under a line across the thread", async () => {
+
+        const { host } = fakeHost();
+        const { chat, posted } = chatOn(host);
+        const turn = nextTurn("s1");
+
+        chat.wake("Started by schedule \"Morning\" (weekdays at 09:00).", "Check the open PRs.", "schedule");
+
+        await until(() => turn.call() !== undefined);
+
+        expect(turn.call()!.prompt).toBe("Check the open PRs.");
+        expect(turn.call()!.automatic).toBeUndefined();
+        expect(posted.find(one => one.type === "log" && one.meta?.kind === "background")).toMatchObject({
+            text: "Started by schedule \"Morning\" (weekdays at 09:00).\n"
+        });
+
+        turn.finish();
+        await until(() => posted.some(one => one.type === "busy" && !one.running));
+    });
+
+    it("sends nothing while a turn runs, so the caller tries again later", async () => {
+
+        const { host } = fakeHost();
+        const { chat, send } = chatOn(host);
+        const turn = nextTurn("s1");
+
+        send("one");
+        await until(() => turn.call() !== undefined);
+
+        expect(chat.wake("Wakeup", "Automatic message from Eesha Code, not from the person.", "ai")).toBe(false);
+        expect(runSessionMock).toHaveBeenCalledTimes(1);
+
+        turn.finish();
+    });
+
+    /* The person's send still reads its files when the job's end comes: the job's end must not be lost. */
+    it("starts its turn at once, so a message the person sends at the same moment cannot push it out", async () => {
+
+        const { host } = fakeHost();
+        const { chat, send } = chatOn(host);
+        const turn = nextTurn("s1");
+        const text = "Automatic message from Eesha Code, not from the person. Your background job ended.";
+
+        send("typed just then");
+
+        expect(chat.wake("Background job \"tests\" ended - exit code 0.", text, "job")).toBe(true);
+        expect(chat.working).toBe(true);
+
+        await until(() => turn.call() !== undefined);
+        await settle();
+
+        expect(turn.call()!.prompt).toBe(text);
+        expect(runSessionMock).toHaveBeenCalledTimes(1);
+
+        turn.finish();
+        await until(() => !chat.working);
+    });
+
+    /* So the AI knows what is out even after compaction, and can stop what the message makes useless. */
+    it("puts the chat's background work still out under a message the person sends, not under its own", async () => {
+
+        const { host } = fakeHost();
+        const out = "Background work still out in this chat (Eesha Code adds this line, the person did not type it): job j-1 \"tests\", running for 2 min.";
+        const backgroundOut = vi.fn(() => out);
+
+        host.backgroundOut = backgroundOut;
+
+        const { chat, send, posted } = chatOn(host);
+        const first = nextTurn("s1");
+
+        send("forget the tests, fix the parser");
+        await until(() => first.call() !== undefined);
+
+        expect(first.call()!.prompt).toBe(`forget the tests, fix the parser\n\n${out}`);
+
+        // The thread shows the message as typed; the line is under "Also sent to the agent".
+        expect(first.call()!.shown).toBe("forget the tests, fix the parser");
+        first.hooks()!.onOutput!(`${first.call()!.prompt}\n`, "stdout", { kind: "prompt" });
+        expect(posted.find((one): one is Extract<ToChatView, { type: "log" }> => one.type === "log" && one.meta?.kind === "prompt")?.meta?.sentWith).toEqual([out]);
+
+        first.finish();
+        await until(() => !chat.working);
+
+        backgroundOut.mockClear();
+
+        const second = nextTurn("s1");
+
+        chat.wake("Background job \"tests\" ended - exit code 0.", "Automatic message from Eesha Code, not from the person.", "job");
+        await until(() => second.call() !== undefined);
+
+        expect(backgroundOut).not.toHaveBeenCalled();
+        expect(second.call()!.prompt).toBe("Automatic message from Eesha Code, not from the person.");
+
+        second.finish();
+        await until(() => !chat.working);
+    });
+
+    it("tells the host the person sent a message once it starts a turn or reaches the running one - not for its own, not for a refused one", async () => {
+
+        const { host } = fakeHost();
+        const personSent = vi.fn();
+
+        host.personSent = personSent;
+
+        const { chat, send } = chatOn(host);
+        const first = nextTurn("s1");
+
+        // Refused: the first turn has no conversation yet.
+        send("one");
+        send("too soon");
+        await until(() => first.call() !== undefined);
+        await settle();
+
+        expect(personSent).toHaveBeenCalledTimes(1);
+
+        first.finish();
+        await until(() => !chat.working);
+
+        const second = nextTurn("s1");
+
+        chat.wake("Background job \"tests\" ended - exit code 0.", "Automatic message from Eesha Code, not from the person.", "job");
+        await until(() => second.call() !== undefined);
+
+        expect(personSent).toHaveBeenCalledTimes(1);
+
+        second.finish();
+        await until(() => !chat.working);
+    });
+
+    it("tells the host once a turn is over, so what waited for the chat goes now", async () => {
+
+        const { host } = fakeHost();
+        const turnOver = vi.fn();
+
+        host.turnOver = turnOver;
+
+        const { chat, send } = chatOn(host);
+        const turn = nextTurn("s1");
+
+        send("one");
+        await until(() => turn.call() !== undefined);
+
+        expect(turnOver).not.toHaveBeenCalled();
+
+        turn.finish();
+        await until(() => turnOver.mock.calls.length === 1);
+
+        expect(chat.working).toBe(false);
+    });
+
+    it("draws a background line, with the file its Output button opens", () => {
+
+        const { host } = fakeHost();
+        const { chat, posted } = chatOn(host);
+
+        chat.backgroundLine("Background job \"tests\" stopped by you after 2 min.", "C:\\jobs\\j-1.log");
+
+        expect(posted.at(-1)).toMatchObject({
+            type: "log", stream: "system", text: "Background job \"tests\" stopped by you after 2 min.\n",
+            meta: { kind: "background", detail: "C:\\jobs\\j-1.log" }
+        });
+    });
+});
+
 describe("the chat's send path", () => {
 
     it("starts a new conversation on the first message, in the working folder", async () => {
@@ -2025,6 +2226,68 @@ describe("a phase chat - one SDD made for a phase of a spec", () => {
         expect(notes[0]).toBe("Still working on design of demo - wait for it, or stop it on the spec.");
         expect(runSessionMock).not.toHaveBeenCalled();
         expect(events).toEqual([]);
+    });
+
+    /* A job's end is kept by the caller and tried again - not dropped with a note. */
+    it("holds Eesha Code's own message back while another phase of the spec runs", () => {
+
+        const { host, notes } = fakeHost();
+        const { owner, events } = phaseOwner("Still working on design of demo - wait for it, or stop it on the spec.");
+
+        host.owner = () => owner;
+
+        const { chat } = chatOn(host);
+
+        expect(chat.wake("Background job \"tests\" ended - exit code 0.", "Automatic message from Eesha Code, not from the person.", "job")).toBe(false);
+        expect(notes).toEqual([]);
+        expect(runSessionMock).not.toHaveBeenCalled();
+        expect(events).toEqual([]);
+    });
+
+    it("tells the spec when a turn is Eesha Code's own message, so a stopped plan stays stopped", async () => {
+
+        const { host } = fakeHost();
+        const { owner } = phaseOwner();
+        const seen: boolean[] = [];
+
+        host.owner = () => ({ ...owner, started: (_stop, automatic) => { seen.push(automatic === true); } });
+
+        const { chat, send } = chatOn(host);
+        const first = nextTurn("s1");
+
+        send("one");
+        await until(() => first.call() !== undefined);
+        first.finish(true);
+        await until(() => !chat.working);
+
+        const second = nextTurn("s1");
+
+        chat.wake("Background job \"tests\" ended - exit code 0.", "Automatic message from Eesha Code, not from the person.", "job");
+        await until(() => second.call() !== undefined);
+        second.finish(true);
+        await until(() => !chat.working);
+
+        expect(seen).toEqual([false, true]);
+    });
+
+    it("tells the host a turn is over only after the spec heard it ended", async () => {
+
+        const { host } = fakeHost();
+        const { owner, events } = phaseOwner();
+
+        host.owner = () => owner;
+        host.turnOver = () => { events.push("turnOver"); };
+
+        const { send } = chatOn(host);
+        const turn = nextTurn("s1");
+
+        send("one");
+        await until(() => turn.call() !== undefined);
+
+        turn.finish(true);
+        await until(() => events.includes("turnOver"));
+
+        expect(events).toEqual(["started", "baseline", "ended true", "turnOver"]);
     });
 
     /* A wave chat a stopped plan waits on offers Resume - on opening, and whenever SDD says it changed. */

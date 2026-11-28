@@ -410,6 +410,14 @@ export interface LogMeta {
     sentWith?: string[];
 
     /**
+     * On a `prompt` line: nobody typed this message - Eesha Code sent it
+     * itself, a wakeup or a background job's end. This is the line the
+     * thread draws across in its place, not the person's message. With
+     * it, `detail` is a file with more - a job's whole output.
+     */
+    automatic?: string;
+
+    /**
      * On a `prompt` line the view drew itself the moment Send was
      * pressed, before the host logged the real one: `sending` until the
      * real line replaces it, `failed` when the host said it never went.

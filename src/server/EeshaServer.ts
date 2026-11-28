@@ -51,7 +51,11 @@ import { cookieKey, hostAllowed, isKey, KEY_HEADER, keyCookie, originAllowed, sa
 import { checkFolders, isChatId, readSession, recentFolders, rememberFolders, removeSession, sessionIds, writeSession } from "./sessions";
 import { archiveWorkspace, checkStartPick, checkWorkspace, defaultWorkspaceName, newWorkspaceId, readWorkspaces, removeWorkspace, saveWorkspace, sessionFolders, workspaceAt, workspaceByKey } from "./workspaces";
 import { readServerSettings, sameFolder, serverSettingsFrom, FONT_SIZE, type Theme } from "./settings";
-import { addRuntime, changeSettings, evalsOn, freePort, type NewRuntime, removeRuntime, saveSettingsText, settingsView } from "./settingsPage";
+import { addRuntime, backgroundOn, changeSettings, evalsOn, freePort, type NewRuntime, removeRuntime, saveSettingsText, settingsView } from "./settingsPage";
+import { Background, stampText } from "./background/Background";
+import type { Schedule } from "./background/backgroundStore";
+import { desktopNotice } from "./background/desktopNotice";
+import { scheduleProblem, scheduleView } from "./background/scheduleApi";
 import { emptyTrash, moveToTrash, removeOrphanScratch } from "./storage";
 import { buildFromSource, checkForUpdate, installKind, isVersion, noteRebuilt, startUpgradeHelper } from "./update";
 import { packageVersion } from "./version";
@@ -334,6 +338,12 @@ export class EeshaServer implements HostServer, SddServer {
     /** The Evaluator is on (`features.evals`) - read at start and when the settings page writes. */
     private evals = false;
 
+    /** Background work is on (`features.backgroundTasks`) - read at start and when the settings page writes. */
+    private backgroundFlag = false;
+
+    /** Wakeups, background jobs and schedules - see background/Background.ts. */
+    readonly background: Background;
+
     /** Each open evaluation's own saved values, by its name - one per evaluation, so two writers never overwrite each other. */
     private readonly evalStores = new Map<string, FileStore>();
 
@@ -369,6 +379,19 @@ export class EeshaServer implements HostServer, SddServer {
 
         this.memory = new Memory({ store: new MemoryStore(eeshaPath("memory.db")) });
 
+        this.background = new Background({
+            file: eeshaPath("background.json"),
+            on: () => this.backgroundFlag,
+            askFirst: () => readServerSettings().askBeforeWakeups,
+            wake: (chatId, line, text, from, file) => this.wakeChat(chatId, line, text, from, file),
+            note: (chatId, text) => this.noteChat(chatId, text),
+            changed: chatId => this.backgroundChanged(chatId),
+            alert: (title, text) => this.alert(title, text),
+            startSchedule: (schedule, line) => this.startSchedule(schedule, line),
+            jobFolder: chatId => path.join(this.liveEntry(chatId)?.host.scratchFolder() ?? eeshaPath("scratch", chatId), "jobs"),
+            shell: () => findShells()[0]
+        });
+
         // A saved answer counts in every chat it holds for, so every chat on
         // screen gets its "Saved answers (N)" again. A chat in no tab gets
         // it when a tab draws it.
@@ -384,6 +407,7 @@ export class EeshaServer implements HostServer, SddServer {
     async listen(): Promise<void> {
 
         this.evals = await evalsOn();
+        this.backgroundFlag = await backgroundOn();
 
         const server = http.createServer((request, response) => {
 
@@ -400,7 +424,7 @@ export class EeshaServer implements HostServer, SddServer {
 
         this.http = server;
 
-        return new Promise((resolve, reject) => {
+        await new Promise<void>((resolve, reject) => {
 
             server.once("error", reject);
             server.listen(this.options.port, "127.0.0.1", () => {
@@ -409,6 +433,10 @@ export class EeshaServer implements HostServer, SddServer {
                 resolve();
             });
         });
+
+        // Once it listens: a wakeup's turn may start its runtime, whose
+        // tools call back into this server.
+        this.background.start();
     }
 
     /** The port listened on - the one asked for, or the one picked when 0 was asked for. */
@@ -454,6 +482,8 @@ export class EeshaServer implements HostServer, SddServer {
         this.memory.store.close();
 
         this.runs.stopAll();
+
+        this.background.close();
 
         const closing = [...this.chats].map(entry => {
 
@@ -691,7 +721,10 @@ export class EeshaServer implements HostServer, SddServer {
                 working: [...this.chats].filter(entry => entry.controller.working).length,
 
                 // Spec runs in flight - `eesha restart` refuses on these too, as the upgrade does.
-                specsWorking: this.sdd.working
+                specsWorking: this.sdd.working,
+
+                // Background jobs running - a restart stops them too.
+                jobs: this.background.jobsRunning()
             });
 
         if (request.method === "POST" && url.pathname === "/control/stop") {
@@ -725,9 +758,9 @@ export class EeshaServer implements HostServer, SddServer {
             return sendJson(response, 400, { problem: (error as Error).message });
         }
 
-        // The memory tools sit on the same server as the connectors' tools.
+        // The memory tools and the background ones sit on the same server as the connectors' tools.
         if (route === "/control/connectors/tools")
-            return sendJson(response, 200, { tools: [...this.connectors.tools(), ...this.memory.tools()] });
+            return sendJson(response, 200, { tools: [...this.connectors.tools(), ...this.memory.tools(), ...this.background.tools()] });
 
         if (route !== "/control/connectors/call")
             return sendJson(response, 404, { problem: "Not found." });
@@ -759,6 +792,25 @@ export class EeshaServer implements HostServer, SddServer {
 
             return await this.ask(entry.controller, { kind: "write", ...question }) === "allow";
         };
+
+        // Wakeups and jobs: only a chat's own session, never a spec page's.
+        if (this.background.owns(body.name)) {
+
+            if (!entry || !chatId)
+                return sendJson(response, 200, { text: "This session is not open in Eesha Code any more, so it cannot set wakeups or start jobs.", isError: true });
+
+            const provider = entry.controller.held()?.provider;
+
+            return sendJson(response, 200, await this.background.call(body.name, body.arguments, {
+                chatId,
+                unattended,
+                ask: async question => entry.tab ? await this.ask(entry.controller, { kind: "write", ...question }) === "allow" : false,
+                folders: () => entry.host.folders(),
+                checkCommand: (command, folder) => provider
+                    ? entry.host.checkCommand(provider, command, folder)
+                    : { verdict: "deny", reason: "This chat has no runtime open to check the command for." }
+            }));
+        }
 
         if (body.name.startsWith(MEMORY_TOOL_PREFIX)) {
 
@@ -1116,6 +1168,56 @@ export class EeshaServer implements HostServer, SddServer {
 
             case API.aiOptions:
                 return sendJson(response, 200, await this.aiOptions());
+
+            // A workspace's schedules - see background/Background.ts.
+            case API.schedules: {
+
+                const key = typeof body.workspace === "string" ? body.workspace : "";
+
+                return sendJson(response, 200, {
+                    on: this.backgroundFlag,
+                    schedules: this.background.schedules(key).map(one => scheduleView(one, this.background.nextOf(one)))
+                });
+            }
+
+            case API.saveSchedule: {
+
+                if (!this.backgroundFlag)
+                    return sendJson(response, 409, { problem: "Background work is off (the backgroundTasks feature flag)." });
+
+                const workspace = typeof body.workspace === "string" ? workspaceByKey(this.store, body.workspace) : undefined;
+
+                if (!workspace)
+                    return sendJson(response, 404, { problem: "That workspace is not here any more." });
+
+                const key = workspaceKey(workspace);
+                const checked = scheduleProblem(
+                    body.schedule, key,
+                    this.background.schedules(key).map(one => one.id),
+                    await providerIds(serverAiEnv(text => this.toAll({ type: "eesha.note", text }))));
+
+                if ("problem" in checked)
+                    return sendJson(response, 400, checked);
+
+                this.background.saveSchedule(checked.schedule);
+
+                return sendJson(response, 200, { ok: true });
+            }
+
+            case API.removeSchedule:
+                return typeof body.id === "string" && this.background.removeSchedule(body.id)
+                    ? sendJson(response, 200, { ok: true })
+                    : sendJson(response, 404, { problem: "That schedule is not here any more." });
+
+            case API.runSchedule: {
+
+                if (!this.backgroundFlag)
+                    return sendJson(response, 409, { problem: "Background work is off (the backgroundTasks feature flag)." });
+
+                const ran = await this.background.runScheduleNow(typeof body.id === "string" ? body.id : "");
+
+                return sendJson(response, "problem" in ran ? 409 : 200, ran);
+            }
 
             case API.saveWorkspace: {
 
@@ -1762,6 +1864,12 @@ export class EeshaServer implements HostServer, SddServer {
         if (working)
             return sendJson(response, 409, { problem: `${working === 1 ? "A session is" : `${working} sessions are`} working. Stop ${working === 1 ? "it" : "them"} or let ${working === 1 ? "it" : "them"} finish, then upgrade.` });
 
+        // The restart stops every background job.
+        const jobs = this.background.jobsRunning();
+
+        if (jobs)
+            return sendJson(response, 409, { problem: `${jobs === 1 ? "A background job is" : `${jobs} background jobs are`} running. Stop ${jobs === 1 ? "it" : "them"} or let ${jobs === 1 ? "it" : "them"} finish, then upgrade.` });
+
         if (this.upgrading)
             return sendJson(response, 409, { problem: "An upgrade already runs." });
 
@@ -1845,6 +1953,20 @@ export class EeshaServer implements HostServer, SddServer {
 
         // The Evaluator's link shows from the next page load.
         void evalsOn().then(on => { this.evals = on; });
+
+        // Background work: what is due is looked at again, and the strips
+        // on screen are drawn again - empty with the flag off.
+        void backgroundOn().then(on => {
+
+            this.backgroundFlag = on;
+            this.background.refresh();
+
+            for (const entry of this.chats)
+                if (entry.tab)
+                    entry.controller.postBackground();
+
+            this.toAll({ type: "eesha.listChanged" });
+        });
 
         for (const entry of this.chats)
             if (entry.tab)
@@ -2951,6 +3073,149 @@ export class EeshaServer implements HostServer, SddServer {
         return sendJson(response, 200, { ok: true });
     }
 
+    // ---------------------------------------------------------------
+    // Background work (see background/Background.ts)
+    // ---------------------------------------------------------------
+
+    /** A chat this server holds now - never one opened for the asking. */
+    private liveEntry(chatId: string): ChatEntry | undefined {
+
+        return [...this.chats].find(entry => entry.controller.chatId === chatId);
+    }
+
+    /**
+     * A wakeup's or a job's message, sent into a chat as a new turn. A
+     * chat no tab shows is opened for it and let go once idle, as a phase
+     * chat SDD drives is.
+     */
+    private wakeChat(chatId: string, line: string, text: string, from: "ai" | "job", file?: string): "sent" | "busy" | "gone" {
+
+        if (!readSession(chatId))
+            return "gone";
+
+        const entry = this.entryFor(chatId);
+
+        if (!entry)
+            return "gone";
+
+        const started = entry.controller.wake(line, text, from, file);
+
+        // Let go once idle - also when the message waits: a chat opened
+        // just for it is not kept open if the message is later dropped.
+        if (!entry.tab)
+            this.waitForTab(entry);
+
+        if (!started)
+            return "busy";
+
+        this.toAll({ type: "eesha.listChanged" });
+
+        return "sent";
+    }
+
+    /** A line in a chat's thread, the chat shown or not. */
+    private noteChat(chatId: string, text: string): void {
+
+        if (!readSession(chatId))
+            return;
+
+        const entry = this.entryFor(chatId);
+
+        if (!entry)
+            return;
+
+        if (!entry.tab)
+            this.waitForTab(entry);
+
+        entry.controller.backgroundLine(text);
+    }
+
+    /** A chat's wakeups or jobs changed: its strip, where a tab shows it, and the list. Nothing: a schedule did. */
+    private backgroundChanged(chatId: string | undefined): void {
+
+        if (chatId === undefined)
+            this.toAll({ type: "eesha.schedulesChanged" });
+        else {
+
+            const entry = this.liveEntry(chatId);
+
+            if (entry?.tab)
+                entry.controller.postBackground();
+        }
+
+        this.toAll({ type: "eesha.listChanged" });
+    }
+
+    /** Something the person should hear: a notice in every tab, or the computer's own notice when no tab is open. */
+    private alert(title: string, text: string): void {
+
+        if (this.tabs.size)
+            this.toAll({ type: "eesha.note", text: `${title}: ${text}` });
+        else
+            desktopNotice(`Eesha Code: ${title}`, text);
+    }
+
+    /**
+     * A schedule's run: a new session in its workspace, as New session
+     * there makes one - the workspace's folders, its runtime and model
+     * unless the schedule picked others - sent the schedule's message
+     * with `line` above it. Let go once idle; the list shows it.
+     */
+    private async startSchedule(schedule: Schedule, line: string): Promise<{ chatId: string } | { problem: string }> {
+
+        const workspace = workspaceByKey(this.store, schedule.workspace);
+
+        if (!workspace)
+            return { problem: "Its workspace is not here any more." };
+
+        if (workspace.archived)
+            return { problem: `${workspace.name} is archived.` };
+
+        const checked = checkFolders(sessionFolders(workspace.folders[0]!, workspace));
+
+        if ("problem" in checked)
+            return { problem: `${checked.problem}. Fix it with Edit workspace on the workspace's menu.` };
+
+        const now = Date.now();
+        const chatId = newChatId(now);
+
+        writeSession(chatId, {
+            folders: checked.folders,
+            scratch: false,
+            ...(workspace.tempFolder ? { tempFolder: true } : {}),
+            workspace: workspaceKey(workspace)
+        });
+
+        const pick = schedule.runtime
+            ? { provider: schedule.runtime, ...(schedule.model ? { model: schedule.model } : {}) }
+            : workspace.runtime ? {
+                provider: workspace.runtime,
+                ...(workspace.model ? { model: workspace.model } : {}),
+                ...(workspace.model && workspace.effort ? { effort: workspace.effort } : {})
+            } : undefined;
+
+        if (pick)
+            await this.store.update(PICK_PREFIX + chatId, pick);
+
+        // Its name says which run it is: every run is sent the same message.
+        const titles = this.store.get<unknown>(TITLES_KEY);
+
+        await this.store.update(TITLES_KEY, { ...(titles && typeof titles === "object" ? titles : {}), [chatId]: `${schedule.name} - ${stampText(now)}` });
+
+        const entry = this.entryFor(chatId);
+
+        if (!entry)
+            return { problem: "The new session could not be opened." };
+
+        this.waitForTab(entry);
+
+        entry.controller.wake(line, schedule.text, "schedule");
+
+        this.toAll({ type: "eesha.listChanged" });
+
+        return { chatId };
+    }
+
     /** SDD's side of a phase chat - the spec's controller answers. */
     phaseOwner(chatId: string, workspace: string, link: ChatSpecLink): PhaseOwner | undefined {
 
@@ -3274,6 +3539,7 @@ export class EeshaServer implements HostServer, SddServer {
             const running = [...this.chats].find(entry => entry.controller.chatId === chat.id && entry.controller.working);
             const question = running?.controller.waiting;
             const unseen = this.unseen.get(chat.id);
+            const later = this.background.later(chat.id);
 
             return [{
                 chatId: chat.id,
@@ -3284,6 +3550,7 @@ export class EeshaServer implements HostServer, SddServer {
                 working: running !== undefined,
                 ...(question !== undefined ? { waiting: question } : {}),
                 ...(unseen ? { unseen } : {}),
+                ...(later ? { later } : {}),
                 ...(isChatMark(mark) ? { mark } : {}),
                 ...(saved.spec ? { spec: saved.spec } : {}),
                 ...(saved.typed ? { typed: true as const } : {})
@@ -3842,6 +4109,14 @@ export class EeshaServer implements HostServer, SddServer {
         else
             this.toAll(message);
 
+        // No tab open at all - the browser is closed - so nobody sees the
+        // page's notice. With background work on, a turn can start with
+        // nobody there: the computer says it instead.
+        if (this.backgroundFlag && !this.tabs.size && (notice.kind === "ended" || notice.kind === "asked"))
+            desktopNotice(
+                notice.kind === "asked" ? `Eesha Code: ${chat.title()} needs you` : `Eesha Code: ${chat.title()} ${notice.outcome === "failed" ? "failed" : "finished"}`,
+                notice.kind === "asked" ? notice.text : "Open Eesha Code to see what it did.");
+
         // A chat with no tab ended its turn: the list marks it until a
         // tab opens it. Nobody may have heard the notice - no tab at all
         // was open, say.
@@ -3874,6 +4149,9 @@ export class EeshaServer implements HostServer, SddServer {
         dropSaved(chatId);
 
         this.unseen.delete(chatId);
+
+        // Its wakeups go, and its jobs stop.
+        this.background.chatGone(chatId);
 
         // Its "This session" answers go with it.
         this.answers.removeChat(chatId);

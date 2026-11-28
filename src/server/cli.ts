@@ -20,7 +20,7 @@ import { packageVersion } from "./version";
  *
  *   eesha start [--no-open]  starts the server in the background and opens the page
  *   eesha stop               stops it - every turn in flight is stopped too
- *   eesha restart [--open] [--force]  stops it and starts it again; refuses while a turn runs, unless --force
+ *   eesha restart [--open] [--force]  stops it and starts it again; refuses while a turn runs or a background job runs, unless --force
  *   eesha status             says whether it runs, and prints the link again
  *   eesha open               opens the page in the browser
  *   eesha run                runs the server in this terminal; Ctrl+C stops it
@@ -36,7 +36,8 @@ const USAGE = `Eesha Code - a session with AI coding agents in a browser tab.
   eesha stop               Stop the server. A turn still running is stopped.
   eesha restart [--open] [--force]
                            Stop the server and start it again. Open tabs reconnect.
-                           Refuses while a session works, unless --force.
+                           Refuses while a session works or a background job
+                           runs, unless --force.
   eesha status             Say whether the server runs, and print its link.
   eesha open               Open the page in the browser.
   eesha run                Run the server in this terminal. Ctrl+C stops it.
@@ -63,6 +64,9 @@ interface Status {
 
     /** Spec runs in flight. Missing from a server older than `eesha restart`. */
     specsWorking?: number;
+
+    /** Background jobs running. Missing from a server without background work. */
+    jobs?: number;
 }
 
 /** The terminal output of a server started in the background - where a crash before logging starts lands. */
@@ -310,7 +314,8 @@ async function stop(): Promise<number> {
 /**
  * Stops the server and starts it again - after a settings.json change, say.
  * Open tabs reconnect by themselves, so no new tab unless `open`. A turn in
- * flight would be stopped, so it refuses then unless `force`. A server that
+ * flight or a background job running would be stopped, so it refuses then
+ * unless `force`. A server that
  * does not answer is ended by `stop` the same way.
  */
 async function restart(open: boolean, force: boolean): Promise<number> {
@@ -332,6 +337,21 @@ async function restart(open: boolean, force: boolean): Promise<number> {
         }
 
         console.log(`--force: stopping the turns of ${working} working session(s).`);
+    }
+
+    const jobs = found?.jobs ?? 0;
+
+    if (jobs > 0) {
+
+        if (!force) {
+
+            console.error(`${jobs} background job(s) are running. A restart stops them, and they do not finish.`);
+            console.error("Wait for them to end, or restart anyway with: eesha restart --force");
+
+            return 1;
+        }
+
+        console.log(`--force: stopping ${jobs} background job(s).`);
     }
 
     if (!readServerFile())

@@ -21,6 +21,11 @@ import { eeshaPath, readJson } from "./paths";
  * `runtimes`: per runtime id, the runtime's own tools to turn off, by its
  * own names - the name in brackets on a tool call's log line.
  *
+ * `askBeforeWakeups`: with the `backgroundTasks` feature flag on, the AI
+ * sets a wakeup with no question asked - the chat shows a line and the
+ * strip has Cancel. True: each wakeup it sets is asked first, in the tab
+ * showing the chat, and refused when no tab does.
+ *
  * Everything else in that file (runtimes, models, MCP servers, feature
  * flags) is read by the engine the same way as the profile's settings.json.
  */
@@ -66,6 +71,9 @@ export interface ServerSettings {
 
     /** Per runtime id - see {@link RuntimeTools}. A runtime not listed keeps all its tools. */
     runtimes: Record<string, RuntimeTools>;
+
+    /** Each wakeup the AI sets is asked first - see the note at the top. */
+    askBeforeWakeups: boolean;
 
     /** What was wrong with the file, said once at start. The defaults are used instead. */
     problems: string[];
@@ -123,7 +131,17 @@ export function serverSettingsFrom(json: unknown): ServerSettings {
 
     const runtimes = runtimeToolsFrom(own.runtimes, problems);
 
-    return { port, theme, fontSize, workingFolders, runtimes, problems };
+    let askBeforeWakeups = false;
+
+    if (own.askBeforeWakeups !== undefined) {
+
+        if (typeof own.askBeforeWakeups === "boolean")
+            askBeforeWakeups = own.askBeforeWakeups;
+        else
+            problems.push("eesha.askBeforeWakeups must be true or false - using false.");
+    }
+
+    return { port, theme, fontSize, workingFolders, runtimes, askBeforeWakeups, problems };
 }
 
 /** Why `value` cannot be `eesha.workingFolders`, or nothing when it can. */

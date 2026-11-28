@@ -20,6 +20,9 @@ export type ToPage =
     /** A variant of this evaluation started or ended a turn, or the evaluation was made: its page reads it again. */
     | { type: "eesha.evalChanged"; name: string }
 
+    /** A schedule was added, changed, removed or run: a page showing the schedules reads them again. */
+    | { type: "eesha.schedulesChanged" }
+
     /** The theme was changed on the settings page: every tab shows it at once. */
     | { type: "eesha.theme"; theme: ThemeChoice }
 
@@ -501,6 +504,13 @@ export interface ChatRow {
      */
     unseen?: "done" | "failed";
 
+    /**
+     * Background work waits in it: when its next wakeup is due (epoch
+     * ms), and how many jobs run in it. Only with the `backgroundTasks`
+     * feature flag on. The list's Waiting group shows it.
+     */
+    later?: { next?: number; jobs: number };
+
     /** Pinned: listed at the top. Archived: out of the list, under "Archived" at its foot. */
     mark?: ChatMark;
 
@@ -676,6 +686,63 @@ export function mainFolderOf(workspace: Pick<Workspace, "folders">): string {
 }
 
 /** `POST /api/ai` - the runtimes on offer, and each one's models when its list is known. */
+/**
+ * A workspace's schedule as the page shows it - see `server/background`.
+ * On its days at its time, a new session starts in the workspace and is
+ * sent its message.
+ */
+export interface ScheduleView {
+
+    id: string;
+
+    name: string;
+
+    /** The message the new session is sent. */
+    text: string;
+
+    /** Picked for it. None: the workspace's own runtime and model. */
+    runtime?: string;
+
+    model?: string;
+
+    /** 0 is Sunday, 6 is Saturday. */
+    days: number[];
+
+    /** "HH:MM" on this computer's clock. */
+    time: string;
+
+    on: boolean;
+
+    /** "weekdays at 09:00". */
+    when: string;
+
+    /** When it runs next, epoch ms. None: it is off. */
+    next?: number;
+
+    /** Its last run: when, the session it started, or why it did not start. */
+    last?: { at: number; chatId?: string; problem?: string };
+}
+
+/** A schedule as the page sends it - see `API.saveSchedule`. No id: a new one. */
+export interface ScheduleAsk {
+
+    id?: string;
+
+    name: string;
+
+    text: string;
+
+    runtime?: string;
+
+    model?: string;
+
+    days: number[];
+
+    time: string;
+
+    on: boolean;
+}
+
 export interface AiOptions {
 
     runtimes: string[];
@@ -1198,6 +1265,22 @@ export const API = {
 
     /** `{}` → AiOptions. For the workspace window. */
     aiOptions: "/api/ai",
+
+    /**
+     * `{ workspace }` → `{ on, schedules: ScheduleView[] }`. A workspace's
+     * schedules, oldest first. `on`: the `backgroundTasks` feature flag -
+     * off, the page shows no Schedules card.
+     */
+    schedules: "/api/schedules",
+
+    /** `{ workspace, schedule: ScheduleAsk }` → `{ ok: true }` or `{ problem }`. Adds a schedule, or changes the one with its id. */
+    saveSchedule: "/api/schedules/save",
+
+    /** `{ id }` → `{ ok: true }` or `{ problem }`. */
+    removeSchedule: "/api/schedules/remove",
+
+    /** `{ id }` → `{ chatId }` or `{ problem }`. Runs it now: a new session in its workspace, sent its message. */
+    runSchedule: "/api/schedules/run",
 
     /** `{ chatId, mark }` → `{ ok: true }` or `{ problem }`. Pins or archives a chat; `mark: null` puts it back in its folder. */
     markChat: "/api/chats/mark",

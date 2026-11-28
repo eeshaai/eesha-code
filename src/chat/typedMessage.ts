@@ -15,9 +15,13 @@ import { loadEngineSettings } from "../core/settings/engineSettings";
  * @param folders Every folder to look for steering files in.
  * @param settingsFolder Where settings.json is read beside the
  *                       profile's - nothing for the profile's only.
+ * @param prompt What is sent: `text` and the lines Eesha Code puts
+ *               under it (`>` paths, folders, background work). Only
+ *               `text` is looked in for `@name` - the lines are not the
+ *               person's. Left out: `text` alone.
  * @returns `note`, when a `@name` matched no file, for the log.
  */
-export async function typedMessageIn(text: string, folders: readonly string[], settingsFolder: string | undefined): Promise<{
+export async function typedMessageIn(text: string, folders: readonly string[], settingsFolder: string | undefined, prompt: string = text): Promise<{
     message: AgentMessage;
 
     /** The steering files attached, for the log line. Empty for none. */
@@ -27,12 +31,12 @@ export async function typedMessageIn(text: string, folders: readonly string[], s
 }> {
 
     if (!await steeringOn(settingsFolder))
-        return { message: { prompt: text }, attachments: [] };
+        return { message: { prompt }, attachments: [] };
 
     const { attachments, unknown } = await mentionedSteering(text, [...folders]);
 
     return {
-        message: { prompt: text, ...(attachments.length ? { attachments } : {}) },
+        message: { prompt, ...(attachments.length ? { attachments } : {}) },
         attachments,
         note: unknownMentions(unknown)
     };

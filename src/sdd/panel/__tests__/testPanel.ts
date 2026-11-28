@@ -223,9 +223,10 @@ export function ownerOf(specName: string, chatId: string): PhaseOwner {
 /**
  * A message typed into a phase chat SDD made, as the chat code runs it:
  * SDD is asked first, then told the turn started; `end` ends the turn.
- * Returns why SDD refused it instead, when it did.
+ * Returns why SDD refused it instead, when it did. `automatic`: Eesha
+ * Code sent it itself - a wakeup, a background job's end.
  */
-export function typedTurn(specName: string, chatId: string): string | { end(success?: boolean): Promise<void> } {
+export function typedTurn(specName: string, chatId: string, automatic = false): string | { end(success?: boolean): Promise<void> } {
 
     const owner = ownerOf(specName, chatId);
     const chat = phaseChats.get(chatId)!;
@@ -235,7 +236,7 @@ export function typedTurn(specName: string, chatId: string): string | { end(succ
         return refused;
 
     chat.working = true;
-    owner.started(() => chat.stop());
+    owner.started(() => chat.stop(), automatic);
 
     return {
         end: async (success = true) => {

@@ -565,6 +565,17 @@ describe("shown", () => {
         expect(calls[0].task.args).toMatchObject({ shown: { literal: "Use ${{ port }}." }, verbatim: true });
     });
 
+    it("passes on that nobody typed it", async () => {
+
+        const { host: fake, calls } = host();
+
+        await runSession({ ...call, verbatim: true, automatic: true }, { specId: "chat:1", workspace: "C:/repo", runId: "r1" }, fake);
+        await runSession({ ...call, verbatim: true }, { specId: "chat:1", workspace: "C:/repo", runId: "r2" }, fake);
+
+        expect(calls[0].task.args).toMatchObject({ automatic: true });
+        expect(calls[1].task.args).not.toHaveProperty("automatic");
+    });
+
     it("is dropped from a composed send, which has no typed text to show", async () => {
 
         const { host: fake, calls } = host();

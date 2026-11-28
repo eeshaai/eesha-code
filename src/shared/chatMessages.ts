@@ -200,7 +200,37 @@ export type ToChatHost =
      * as they were. `text`: an edited message, sent once back - absent,
      * the message goes back into the compose box instead.
      */
-    | { type: "goBack"; prompt: PromptRef; restoreFiles: boolean; text?: string };
+    | { type: "goBack"; prompt: PromptRef; restoreFiles: boolean; text?: string }
+
+    /** A button on the background strip, for one of its lines - see {@link BackgroundItem}. */
+    | { type: "background"; action: BackgroundAction; id: string };
+
+/**
+ * One line of the strip above the message box: a wakeup of this chat
+ * that is waiting, or a job of it that is running. Only with the
+ * `backgroundTasks` feature flag on - see `server/background`.
+ */
+export interface BackgroundItem {
+
+    id: string;
+
+    kind: "wakeup" | "job";
+
+    /** A wakeup: when it is due. A job: when it started. Epoch ms. */
+    at: number;
+
+    /** A wakeup's reason, or a job's name. */
+    text: string;
+
+    /** A wakeup's message, or a job's command - the hover text. */
+    detail: string;
+}
+
+/**
+ * The strip's buttons: a wakeup's Run now and Cancel, a job's Output
+ * and Stop.
+ */
+export type BackgroundAction = "runNow" | "cancel" | "output" | "stop";
 
 /** From the host to the view. */
 export type ToChatView =
@@ -283,4 +313,7 @@ export type ToChatView =
     | { type: "goBackInfo"; prompt: PromptRef; text?: string; files: string[]; about: string }
 
     /** Puts a message back in the compose box: its text, and its files as chips. After going back. */
-    | { type: "refill"; text: string; files: { path: string; name?: string }[] };
+    | { type: "refill"; text: string; files: { path: string; name?: string }[] }
+
+    /** This chat's wakeups waiting and jobs running - the strip above the message box. Empty: no strip. */
+    | { type: "background"; items: BackgroundItem[] };

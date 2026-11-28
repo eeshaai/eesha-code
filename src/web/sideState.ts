@@ -220,10 +220,10 @@ export function savePanelPlace(place: string): void {
 }
 
 /** A group of the Sessions section that can be closed and stays closed across page loads. */
-export type SessionGroupKey = "needs-you" | "specs" | "chats";
+export type SessionGroupKey = "needs-you" | "waiting" | "specs" | "chats";
 
 /** In the order the Sessions section lists them. */
-const SESSION_GROUPS: readonly SessionGroupKey[] = ["needs-you", "specs", "chats"];
+const SESSION_GROUPS: readonly SessionGroupKey[] = ["needs-you", "waiting", "specs", "chats"];
 
 const CLOSED_GROUPS_KEY = "eesha.closedSessionGroups";
 

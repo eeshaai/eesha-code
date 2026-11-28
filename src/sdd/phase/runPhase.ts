@@ -181,6 +181,13 @@ export interface SessionCall {
     shown?: string;
 
     /**
+     * Nobody typed it: Eesha Code sent it itself - a wakeup, a background
+     * job's end. No `@name` in it pulls in a steering file. See `ai@1`'s
+     * `automatic` arg.
+     */
+    automatic?: boolean;
+
+    /**
      * The plan whose boxes this session ticks through the `task_done`
      * tool, absolute. An implementation chat; a drafting phase sets
      * none. See `ai@1`'s `plan` arg.
@@ -272,6 +279,8 @@ async function callPlugin(call: SessionCall, host: SessionHost, plugins: PluginH
             prompt: literal(call.prompt),
 
             ...(call.verbatim && call.shown !== undefined ? { shown: literal(call.shown) } : {}),
+
+            ...(call.automatic ? { automatic: true } : {}),
 
             // Standing instructions for every turn, under the provider's
             // own arg name; `ai@1` passes undeclared args straight on.

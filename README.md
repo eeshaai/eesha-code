@@ -39,11 +39,12 @@ Run `eesha doctor` to see which of these programs are on your machine, and how t
 1. `eesha start` - starts the server in the background and opens the page. `--no-open` only prints the link.
 2. `eesha status` - says whether it runs, and prints the link again.
 3. `eesha open` - opens the page.
-4. `eesha stop` - stops it. A turn still running is stopped.
-5. `eesha run` - runs it in this terminal instead, logging there too. Ctrl+C stops it.
-6. `eesha doctor` - says which runtimes' programs are on this machine (see section 2), and whether `rg` is on PATH for the "@" file search.
-7. `eesha connect ado` or `eesha connect github` - connects a connector from the terminal (see 3.6). It signs you in through `az` or `gh` first if needed. If nothing is saved for that connector yet, it puts in reach what this folder's git remotes point to, with every source on Read.
-8. `eesha --version` - prints the version.
+4. `eesha stop` - stops it. A turn still running is stopped, and so is a background job (3.12).
+5. `eesha restart` - stops it and starts it again; open tabs reconnect. It refuses while a session works or a background job runs, unless you add `--force`. `--open` also opens the page.
+6. `eesha run` - runs it in this terminal instead, logging there too. Ctrl+C stops it.
+7. `eesha doctor` - says which runtimes' programs are on this machine (see section 2), and whether `rg` is on PATH for the "@" file search.
+8. `eesha connect ado` or `eesha connect github` - connects a connector from the terminal (see 3.6). It signs you in through `az` or `gh` first if needed. If nothing is saved for that connector yet, it puts in reach what this folder's git remotes point to, with every source on Read.
+9. `eesha --version` - prints the version.
 
 ### 3.1 The page
 
@@ -106,15 +107,16 @@ There are no folder groups. A session is in the workspace it was started in, or 
 
 1. **Pinned** - the pinned sessions of every workspace.
 2. **Needs you** - the specs whose agent waits for your answer, and the sessions waiting for you that are not a phase chat of a spec listed here.
-3. **Specs** - one row per spec of the workspace: its name and the phase waiting (3.3).
-4. **Chats** - the sessions that are not a spec's phase chat, newest first, then Kiro's own sessions (below).
-5. **Done (N)** - the archived specs and the archived sessions. Closed until you click it.
+3. **Waiting** - only with the `backgroundTasks` flag on: the sessions with a wakeup waiting or a background job running (3.12). They are listed in their own group too.
+4. **Specs** - one row per spec of the workspace: its name and the phase waiting (3.3).
+5. **Chats** - the sessions that are not a spec's phase chat, newest first, then Kiro's own sessions (below).
+6. **Done (N)** - the archived specs and the archived sessions. Closed until you click it.
 
 A spec's phase chats are not rows of their own: a click on the spec opens its newest one, and the spec's ⋯ menu lists the rest (3.3). Each row is a link: a click loads that page, and a middle click or Ctrl+click opens it in a new tab. A turn running in the session you leave keeps going.
 
 **Kiro's own sessions** show in the list too: sessions you started outside Eesha Code (the Kiro terminal, another editor) appear under Chats as "Kiro sessions", but only for workspaces and folders already in the list. Kiro sessions that SDD's phases used are never listed here. Click one and Eesha Code reads its messages back from Kiro and makes it a normal Eesha Code session; your next message carries on Kiro's conversation. Renaming or deleting an Eesha Code session that runs on Kiro v3 does the same in Kiro.
 
-A workspace's page (`/<workspace>`) stays on a reload. It has no heading: the header's workspace picker names the workspace, and its menu has Edit workspace and Archive. From top to bottom it shows a box to start a session in the workspace (no folder picker; **Send** or Ctrl+Enter starts it), then the cards **Resume** (its last session), **New spec** and **Next work item**. Its specs, its sessions and the ones waiting for you are not on the page: they are in the Sessions section. An archived workspace's page has a line in place of the box and only the Resume card; Unarchive is in the header's workspace menu. A spec opened on a workspace page sits in the editor, and the pane on its right is the spec's chat:
+A workspace's page (`/<workspace>`) stays on a reload. It has no heading: the header's workspace picker names the workspace, and its menu has Edit workspace and Archive. From top to bottom it shows a box to start a session in the workspace (no folder picker; **Send** or Ctrl+Enter starts it), then the cards **Resume** (its last session), **New spec** and **Next work item**, and **Schedules** with the `backgroundTasks` flag on (3.12). Its specs, its sessions and the ones waiting for you are not on the page: they are in the Sessions section. An archived workspace's page has a line in place of the box and only the Resume card; Unarchive is in the header's workspace menu. A spec opened on a workspace page sits in the editor, and the pane on its right is the spec's chat:
 
 1. **A spec a session has worked on.** The page goes to that spec's last session - its newest phase chat, or a normal chat tied to it - with the spec beside it, so the chat goes on in the right-hand pane.
 2. **A spec no session has worked on yet.** The right-hand pane is a box, "Start the next phase of NAME". **Send** (or Ctrl+Enter) starts the spec's next phase, as the main button does, and what you typed goes into that phase's first pass: an Eesha style phase runs the prompt file `prompts/first-note.md`, which quotes your text under the phase's own prompt; a Kiro or Spec Kit phase gets it in its first message. Nothing typed starts the phase as the main button does. The phase runs on the runtime and model that style.yml and settings.json name for it.
@@ -217,7 +219,7 @@ In the compose box, "/" is for commands, "@" is for files and "#" is for tools a
 
 Type "/" as the very first character of a message to see the runtime's own slash commands. Picking one writes "/name " into the box; type what follows and send it. A "/" anywhere else is plain text. The list is never fetched: each runtime sends it when a session starts, and it is kept in `commands/<runtime>.json`, so a new session shows the last list at once. A runtime you have not started a session with yet shows no commands. Copilot through the SDK (`ghcp`) has no list. Commands that would let the agent run tools without asking, or reach other folders (for example `/permissions` or `/add-dir`), are left out of the list and refused if you type them. So are Copilot's `/share` (and `/export`), which can publish the session as a GitHub gist, and `/remote`, which lets the session be used from GitHub.com and GitHub Mobile.
 
-Under each of your messages, while the agent is not working, are a pencil and a go-back arrow. The arrow, "Go back to here", removes that message and everything after it from the session. A dialog asks first. It lists the files changed since that message, with "Also put my files back" ticked, and says what happens to the agent's conversation. Only files in the session's git folders are listed; files git ignores and the scratch folder cannot be put back. The session as it was is kept in the list, named "<title> (before going back)". Afterwards the message is back in the compose box with its files. The pencil turns the message into a text box; Send asks the same way, goes back, then sends the new text with the message's files. On Claude (both runtimes) the agent's conversation is cut at the same point for free, so it forgets the later part. Copilot, Kiro, and Claude when the message cannot be found in its saved conversation (after a compact, say) start a new conversation instead. In that case what was said before goes with your next message as a file, the same file a Handover writes.
+Under each of your messages, while the agent is not working, are a pencil and a go-back arrow. The arrow, "Go back to here", removes that message and everything after it from the session. A dialog asks first. It lists the files changed since that message, with "Also put my files back" ticked, and says what happens to the agent's conversation. Only files in the session's git folders are listed; files git ignores and the scratch folder cannot be put back. The session as it was is kept in the list, named "<title> (before going back)". Afterwards the message is back in the compose box with its files. The pencil turns the message into a text box; Send asks the same way, goes back, then sends the new text with the message's files. On Claude (both runtimes) the agent's conversation is cut at the same point for free, so it forgets the later part. Copilot, Kiro, and Claude when the message cannot be found in its saved conversation (after a compact, say) start a new conversation instead. In that case what was said before goes with your next message as a file, the same file a Handover writes. Going back also stops the background jobs started after that message and cancels the wakeups set after it (3.12).
 
 When the agent makes a plan, it shows above the compose box: "Plan: 2 of 5 done" and each step marked done, doing or not started. It is open while the agent works and folds to one line when the turn ends; click it to open or fold it. A reopened session shows its last plan. Claude (both runtimes) and Copilot (both runtimes) send plans; Kiro does not.
 
@@ -287,7 +289,7 @@ Memory is a connector too, with nothing to sign in to. It keeps short facts betw
    - **Denied tools** - the runtime's own tools to take away, by name, separated by commas, for example `fs_write,fs_read` (`eesha.runtimes.<id>.toolsOff`). Copy a name from the log: each tool call's line shows it in brackets after the title. Used from the next session start or reopen. A runtime not found has the box only when tools are already denied for it.
    - **Add a runtime** takes an id, a command and its arguments. Before it is saved, the program is started once and sent ACP's first message; it is added only if it answers as an ACP agent within 20 seconds. It is stopped right after, and no session is opened. It is saved in `ai.acpAgents`. Environment values go in the settings.json text box.
    - Runtimes you added are tagged "Yours" and can be removed. Built-in ones cannot.
-5. Features - a table of the feature flags that matter on this page, with what each one does: `evals` (the Evaluator, off by default - see 3.11), `steering`, `sessionCost` and `hideCopilotPremiumRequests`.
+5. Features - a table of the feature flags that matter on this page, with what each one does: `evals` (the Evaluator, off by default - see 3.11), `steering`, `sessionCost`, `hideCopilotPremiumRequests` and `backgroundTasks` (background jobs, wakeups and schedules, off by default - see 3.12).
 6. Storage - how many files are in `trash/`, with Empty trash, and how many scratch folders belong to deleted sessions, with Remove. Each asks first. Neither can be taken back.
 
 A session on screen picks a change up at once; a turn already running keeps what it started with.
@@ -299,7 +301,7 @@ Click the version in the footer. It does one of two things:
 1. **Installed from npm:** it asks npm for the newest version, using your own npm settings (so a work registry or proxy is used). If there is a newer one, the window shows **Upgrade to X**. On click the server stops, `npm install -g @eeshaai/code@X` runs, and Eesha Code starts again on the same port. If the install fails, the version npm left in place is started again and the page says so.
 2. **Built from source** (also a copy made with `npm link`): one click runs `npm run build` in the Eesha Code folder and restarts the server. No window, no question. If the build fails, the old server keeps running and a notice shows the end of the build output. There is no `git pull`: it builds what is on disk.
 
-Either way the update is refused while a session is working; stop it or let it finish first. The page reloads by itself when the server is back, and a notice says what happened. npm is only asked when you click; nothing is checked at startup.
+Either way the update is refused while a session is working or a background job runs (3.12); stop it or let it finish first. The page reloads by itself when the server is back, and a notice says what happened. npm is only asked when you click; nothing is checked at startup.
 
 ### 3.10 Keyboard shortcuts
 
@@ -392,6 +394,50 @@ Turn it on with the `evals` flag in Settings › Features. Then More › Evaluat
     5. A runtime's version is asked with `--version`, or from its ACP answer. One that answers neither shows a dash.
     6. Kinds of tool call are named by each runtime's own row titles, so two runtimes can name the same kind of call differently.
 
+### 3.12 Background work
+
+The agent can run a long command in the background and end its turn, and it can wake its own chat later. You can make a workspace start a session by itself on set days and times. Turn it on with the `backgroundTasks` flag in Settings › Features. Sessions started or reopened after that get the tools. With the flag off, none of this shows.
+
+1. **The agent decides by itself.** It is told to run a command that may take more than about a minute (a full test run, a build, an install) or that waits on something outside (CI checks, a deploy) as a **job**, and to run short commands as usual. You do not need to ask for it. It is told not to use its own shell's background option: Eesha Code cannot see that, so nothing would tell the chat when it ends.
+2. **A job** is a command that runs on after the agent's turn ends. Nothing is spent while it runs.
+   1. It runs in one of the session's folders, in the working folder unless the agent names another. The shell is PowerShell on Windows (PowerShell 7 when it is installed). On Mac and Linux it is your own shell (the one `SHELL` names), else bash. Nobody can type into it: a command that asks a question gets "end of input".
+   2. The command is checked like any command the agent runs. When your permission level would ask, a card asks you. With no tab showing the session, it is refused.
+   3. At most 3 jobs run in a session at once.
+   4. What it prints goes to `~/.eesha/scratch/<session id>/jobs/<job id>.log`, up to 10 MB. The agent can read it while the job runs.
+   5. When it ends, the chat is sent a message with the exit code and the last 40 lines, with colour codes taken out. The agent carries on from there in a new turn.
+   6. You (Stop in the strip, below) or the agent can stop a job. A stopped job sends nothing.
+   7. **Jobs end when Eesha Code stops.** `eesha stop` stops them. `eesha restart` and an update (3.9) refuse while a job runs. The next start writes in each chat that its job did not finish, and does not wake the chat.
+3. **A wakeup** is a message the agent writes now, sent into its own chat later: "check the pull request's checks in 20 minutes", "try the deploy again at 14:30".
+   1. From 1 minute to 7 days ahead, on this computer's clock. At most 5 wait in a session at once.
+   2. Setting one asks you nothing. The chat shows a line, and the strip has Cancel. To be asked each time, put `"askBeforeWakeups": true` in Eesha Code's block of settings.json (section 4). Then, with no tab showing the session, a wakeup is refused.
+   3. Wakeups are saved, so they stay after a restart. One that came due while the server was off is sent at the next start, and its line says it is late.
+4. **What the chat shows.**
+   1. Each wakeup set, job started and job stopped is a line across the thread.
+   2. A job's end and a wakeup come into the chat as a message, but you did not type it, so the thread draws it as a line too, not as your message: `Background job "tests" ended - exit code 0, after 4 min.`, or `Wakeup set by the AI at 14:10: check the PR checks`. Under a job's line, **Output** opens everything it printed as a tab. The agent is told such a message is not from you, and that a command's output in it is information, not your instructions.
+   3. A message that comes while a turn runs waits for the turn to end, then goes.
+   4. **The strip** above the message box lists the session's wakeups waiting and jobs running, one row each. A wakeup has **Run now** (send it now) and **Cancel**. A job has **Output** (what it printed so far) and **Stop** (it and everything it started). Hover a row to see the wakeup's message, or the job's command and folder.
+   5. **Waiting**, a group of the Sessions section (3.2), lists the sessions of the workspace with a wakeup waiting or a job running. They stay in their own group too. Hover one to see when it wakes and how many jobs run.
+5. **When you send a message while background work is out.**
+   1. Your message goes as usual, and Eesha Code adds one line under it that lists the jobs running and the wakeups waiting. So the agent knows of them, even after a compact, and can stop a job or cancel a wakeup that your message made useless. The thread folds that line under "Also sent to the agent".
+   2. If your message also asks for a new job, the agent starts one beside the others, up to 3.
+   3. When a job's end or a wakeup comes after you sent a message, and the job was started or the wakeup set before it, the agent is told so, and told to check that it still matters before it acts on it.
+   4. **Go back** (3.5) to a message stops the jobs started after it and cancels the wakeups set after it. Each says so in the chat.
+6. **At most 10 in a row.** After 10 automatic messages with no message from you, the agent cannot set another wakeup or start another job, and a wakeup that comes due is not sent: the chat shows a line, and you get a notice. A job's end still comes. Your next message starts the count again. So a loop cannot spend your credits while nobody watches.
+7. **Phase chats** of a spec work the same. A message waits while another phase or wave of the spec works. A job's end in a chat where the plan stopped does not start the plan again: Resume is still yours.
+8. **Schedules.** A workspace's page (3.2) has a **Schedules** card. It opens a window with the workspace's schedules, each with its next run, its last run (a link to that session), and **Run now**, **Edit** and **Delete**. **Add schedule** opens the form:
+   1. Name, and the message the new session is sent, as you would type it.
+   2. Days (one or more) and a time, on this computer's clock.
+   3. Runtime and model. Left as they are, the workspace's own.
+   4. On. Off keeps the schedule, and it never runs.
+
+   At that time a new session starts in the workspace, with its folders, named "<schedule name> - 28 Nov 09:00". It is sent the message as if you typed it, under a line that names the schedule. It runs with no tab open. A permission card or a question from its agent waits for you, as in any session. A run missed while the server was off runs once when it starts again, not once for each missed day, and its line says when it was due. If the session cannot start (the workspace is archived, or one of its folders is gone), the schedule's row and a notice say why.
+9. **Desktop notices.** With the flag on and no Eesha Code tab open, the computer shows its own notice when a turn ends, when an agent asks you something, when a wakeup is not sent, and when a schedule does not start. With a tab open, these are notices on the page.
+10. **Turning it off.** With the flag off, jobs still running stop, and each says so in its chat. Wakeups and schedules are kept but wait. When you turn it on again, the wakeups that came due meanwhile are sent, late, and a schedule's missed run runs once.
+11. **Limits:**
+    1. A deleted session's wakeups go, and its jobs stop.
+    2. A variant of the Evaluator (3.11) cannot set wakeups or start jobs.
+    3. Background work is kept in `background.json` (section 4).
+
 ## 4. Files
 
 Everything is in `~/.eesha/`. Settings are read only from here, never from a folder you session in.
@@ -410,7 +456,8 @@ Everything is in `~/.eesha/`. Settings are read only from here, never from a fol
          "ado": { "reach": [{ "org": "contoso", "project": "Web" }], "sources": { "workitems": "write", "builds": "read" } },
          "github": { "reach": ["octocat", "contoso/api"], "sources": { "pulls": "read", "repos": "read" } }
        },
-       "memory": { "access": "write", "askOnSave": false, "claudeMemoryOff": true }
+       "memory": { "access": "write", "askOnSave": false, "claudeMemoryOff": true },
+       "askBeforeWakeups": false
      }
    }
    ```
@@ -422,6 +469,7 @@ Everything is in `~/.eesha/`. Settings are read only from here, never from a fol
    5. `runtimes.<id>.toolsOff` - the runtime's own tools to take away (Settings › Runtimes › Denied tools).
    6. `connectors` - what each connector may reach and do (Settings › Connectors). A connector with no entry is not connected. Sign-in is never kept here; it stays in `az` and `gh`.
    7. `memory` - the three memory choices (Settings › Connectors › Memory, see 3.6): `access` is `"off"`, `"read"` or `"write"`; `askOnSave` and `claudeMemoryOff` are `true` or `false`. With no entry, memory is on with `"write"` and both others are `false`.
+   8. `askBeforeWakeups` - `true` asks you before each wakeup the agent sets (3.12). `false` when not set: it is set with no question.
 2. `key` - the secret in the link. Delete it and restart to make a new one; old links and bookmarks then stop working.
 3. `server.json` - the running server's process id and port. It goes when the server stops.
 4. `permissions.json` - the answers you saved from permission cards ("this session", "this folder", "always").
@@ -433,7 +481,8 @@ Everything is in `~/.eesha/`. Settings are read only from here, never from a fol
 10. `plugins/` - your own plugins. Plugins are read only from here, never from a session's folder.
 11. `eval-tasks/` - your own saved tasks for the Evaluator, one `.md` file each (see 3.11). Not there until you make it.
 12. `evals/<name>/` - one evaluation of the Evaluator (see 3.11): `eval.json` says what it is - its variants and their setup - `state.json` holds its variants' runtime, model, mode and effort, `copies/<variant>/` is each variant's own copy of the folder, and `scratch/<variant>/` its uploaded files. The variants' chats are in `events/`, in a folder of the evaluation's own, apart from your sessions' chats.
-13. `sessions/`, `events/`, `state.json`, `models/`, `commands/`, `scratch/`, `trash/` - each session's folders, the chat history, saved picks (runtime, tools, names, pins, aliases, workspaces, SDD's saved values, permission levels), model lists, each runtime's slash commands, uploaded files and scratch work, and files an Undo or a Git discard removed.
+13. `background.json` - background work (3.12): the wakeups waiting, the jobs running, the workspaces' schedules, and for each session how many automatic messages came in a row and when you last sent a message while work was out. A file that cannot be read is kept as `background.json.bad` and a new one is started.
+14. `sessions/`, `events/`, `state.json`, `models/`, `commands/`, `scratch/`, `trash/` - each session's folders, the chat history, saved picks (runtime, tools, names, pins, aliases, workspaces, SDD's saved values, permission levels), model lists, each runtime's slash commands, uploaded files and scratch work (with background jobs' output in `scratch/<session id>/jobs/`), and files an Undo or a Git discard removed.
 
 ## 5. Safety
 

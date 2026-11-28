@@ -252,7 +252,7 @@
     },
     "debug": {
       "type": "boolean",
-      "description": "Extra diagnostics, for you - and it takes the directory limit off an ai@1 session, so the agent may read and write anywhere you can, not only its cwd and your open folders. The shell sandbox goes off with it. Your profile file only (~/.eesha/settings.json) - a workspace settings.json that sets it is an error, because a committed file must not turn this on for everyone on the repository, and must not be able to unlock its own limits. Default: false.",
+      "description": "Extra diagnostics, for you - and it takes the directory limit off an ai@1 session, so the agent may read and write anywhere you can, not only its cwd and your open folders. Your profile file only (~/.eesha/settings.json) - a workspace settings.json that sets it is an error, because a committed file must not turn this on for everyone on the repository, and must not be able to unlock its own limits. Default: false.",
       "default": false
     },
     "eesha": {
@@ -279,6 +279,11 @@
           "maximum": 24,
           "default": 16,
           "description": "The page's text size in px, a whole number from 11 to 24. Changed on Eesha Code's settings page, it shows at once; changed in this file, on the next start. Default: 16."
+        },
+        "askBeforeWakeups": {
+          "type": "boolean",
+          "default": false,
+          "description": "Only with the backgroundTasks feature flag on. False: the AI sets a wakeup with no question asked; the chat shows a line, and the strip above the message box has Cancel. True: each wakeup the AI sets is asked first in the tab showing the chat, and refused when no tab shows it. Default: false."
         },
         "runtimes": {
           "type": "object",
@@ -379,6 +384,11 @@
         "evals": {
           "type": "boolean",
           "description": "Offer the Evaluator page. It sends one message to up to six variants - a runtime, a model and a little setup each - and shows their chats side by side, with a report of each one's time, cost and tool calls. Each variant works in its own copy of the folder under ~/.eesha/evals, and nobody is asked: every tool call inside the copy runs, and one outside it is refused. Off, the page's link is hidden and its requests are refused; evaluations already made stay on disk. Default: false.",
+          "default": false
+        },
+        "backgroundTasks": {
+          "type": "boolean",
+          "description": "Background work. The AI gets tools to wake its own chat later with a message it writes (a wakeup), and to run a command in the background that wakes the chat when the command ends (a job). A workspace page gets a Schedules card: on the days and at the time you set, a new session starts in the workspace with your message. Wakeups and schedules fire only while the Eesha Code server runs; one that was due while it was off fires once when it starts. Off, the AI gets none of these tools and nothing fires; what was saved stays in ~/.eesha/background.json. Default: false.",
           "default": false
         }
       }

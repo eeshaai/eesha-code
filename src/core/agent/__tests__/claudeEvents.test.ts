@@ -269,6 +269,57 @@ describe("sub-agents", () => {
                 + "Found four call sites.");
     });
 
+    /* Claude reports its own shell commands as tasks of type "local_bash". */
+    it("calls a shell command a shell command, not a sub-agent", () => {
+
+        const translator = claude();
+
+        const started = translator.translate({
+            type: "system",
+            subtype: "task_started",
+            task_id: "task-3",
+            tool_use_id: "toolu_12",
+            task_type: "local_bash",
+            is_backgrounded: true,
+            description: "Run the tests"
+        });
+
+        expect(lineOf(started[0])).toBe("Shell command started in the background: Run the tests");
+
+        const updated = translator.translate({
+            type: "system",
+            subtype: "task_updated",
+            task_id: "task-3",
+            patch: { status: "paused" }
+        });
+
+        expect(lineOf(updated[0])).toBe("Shell command is now paused.");
+
+        const done = translator.translate({
+            type: "system",
+            subtype: "task_notification",
+            task_id: "task-3",
+            tool_use_id: "toolu_12",
+            status: "completed",
+            summary: "Run the tests"
+        });
+
+        expect(lineOf(done[0])).toBe("Shell command completed: Run the tests");
+    });
+
+    it("keeps the task type as the name of a task that is not a shell command", () => {
+
+        const started = claude().translate({
+            type: "system",
+            subtype: "task_started",
+            task_id: "task-4",
+            task_type: "local_workflow",
+            description: "spec"
+        });
+
+        expect(lineOf(started[0])).toBe("Sub-agent local_workflow started: spec");
+    });
+
     /* The SDK stamps a sub-agent's own messages with `subagent_type`. */
     it("credits a sub-agent's own work to it", () => {
 

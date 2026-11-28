@@ -235,7 +235,20 @@ export const FEATURE_FLAGS = {
      * Off by default. On, "fake" is added to the runtimes the pickers
      * offer.
      */
-    fakeRuntime: "Offer a fake runtime that calls no model and costs nothing. It writes sample drafts, asks one question and ticks tasks. For testing only."
+    fakeRuntime: "Offer a fake runtime that calls no model and costs nothing. It writes sample drafts, asks one question and ticks tasks. For testing only.",
+
+    /**
+     * Background work - see `server/background`. The AI gets tools to
+     * wake its own chat later (a wakeup) and to run a command in the
+     * background that wakes the chat when it ends (a job). A workspace
+     * gets repeating schedules: on the days and at the time set, a new
+     * session starts in it with the message set.
+     *
+     * Off by default. Off, the AI gets none of these tools, no wakeup
+     * or schedule fires, and the workspace page shows no Schedules card.
+     * What is saved stays in ~/.eesha/background.json.
+     */
+    backgroundTasks: "Let the AI wake its chat later or when a background command ends, and let a workspace run a message on a schedule."
 } as const;
 
 /** The `features:` section - every known flag, on or off. @see FEATURE_FLAGS */
@@ -296,7 +309,7 @@ export interface EngineSettings {
      * It also takes the directory limit off an ai@1 session: normally
      * an agent is held to its `cwd` and the workspace's open folders (see
      * `pathJail.ts`); with this on it may read and write anywhere the
-     * person can, and the shell sandbox goes off. The session logs it.
+     * person can. The session logs it.
      *
      * Profile scope only, which is what makes that safe: the file
      * cannot arrive with a clone, so a repository cannot unlock its own

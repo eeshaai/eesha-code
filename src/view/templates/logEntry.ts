@@ -108,6 +108,9 @@ export interface LogEntry {
     /** On a `prompt` entry: see `LogMeta.sentWith`. */
     sentWith?: string[];
 
+    /** On a `prompt` entry Eesha Code sent itself: the line drawn in its place - see `LogMeta.automatic`. */
+    automatic?: string;
+
     /** On a `prompt` entry the view drew before the host logged it - see `LogMeta.pending`. */
     pending?: "sending" | "failed";
 
@@ -210,6 +213,7 @@ export function entryFromLine(line: LogLine, index: number, fallbackCategory: st
         permission: line.permission,
         attachments: line.attachments,
         sentWith: line.sentWith,
+        automatic: line.automatic,
         pending: line.pending,
         channel: line.channel,
         ephemeral: line.ephemeral,

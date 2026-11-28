@@ -569,9 +569,9 @@ describe("implementing a plan wave by wave", () => {
      * A message typed into a phase chat, as the chat code runs it - see
      * `typedTurn`. Fails the test when SDD refused it.
      */
-    function typeIn(chatId: string) {
+    function typeIn(chatId: string, automatic = false) {
 
-        const turn = typedTurn(SPEC, chatId);
+        const turn = typedTurn(SPEC, chatId, automatic);
 
         if (typeof turn === "string")
             throw new Error(`The message was refused: ${turn}`);
@@ -1068,6 +1068,35 @@ describe("implementing a plan wave by wave", () => {
         end(1);
 
         await settled(panel);
+    });
+
+    /* A wakeup or a background job's end is not the person: only they carry a stopped plan on. */
+    it("keeps the plan stopped when Eesha Code itself sends a stopped chat a message", async () => {
+
+        const ctx = context();
+        const panel = await show(ctx);
+
+        await startOnRecord(ctx, panel);
+        await stop(panel);
+
+        end(0, false);
+
+        await until(() => firstChat(panel), chat => chat?.ended === true && chat.resumable === true);
+
+        const woken = typeIn("chat-1", true);
+
+        // Busy while its turn runs, like any turn in the chat.
+        expect(lastBusy(panel)).toBe("implement");
+
+        tick("1.1", "1.2");
+        await woken.end();
+
+        // Free again, with no next wave, and the chat still offers Resume.
+        await until(() => lastBusy(panel), busy => busy === undefined);
+        await until(() => firstChat(panel), chat => chat?.resumable === true);
+        await new Promise(resolve => setTimeout(resolve, 50));
+
+        expect(runPhaseMock).toHaveBeenCalledTimes(1);
     });
 
     /* Between two sessions the next one waits, so Stop can still keep it from starting. */

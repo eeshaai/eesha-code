@@ -655,11 +655,14 @@ export class SddController {
 
             resumable: () => wave && this.waves.isStoppedAt(chatId),
 
-            started: stop => {
+            started: (stop, automatic) => {
 
                 // The plan stopped at this wave chat: it is put back, so
-                // the plan carries on once this turn ticks the boxes.
-                const stopped = wave ? this.waves.stoppedPlanAt(chatId) : undefined;
+                // the plan carries on once this turn ticks the boxes. Not
+                // for a message Eesha Code sent itself (a wakeup, a
+                // background job's end): the person stopped the plan, and
+                // only they carry it on.
+                const stopped = wave && !automatic ? this.waves.stoppedPlanAt(chatId) : undefined;
 
                 if (stopped && !this.waves.hasLanes()) {
 

@@ -3,7 +3,7 @@ import type { SavedAnswer } from "../core/models/permissionCard";
 import type { AskPermission, TurnChanges } from "../core/models/run";
 import type { PluginHost } from "../core/plugins/PluginHost";
 import type { AiPick } from "../sdd/config/sddConfig";
-import type { ToChatView } from "../shared/chatMessages";
+import type { BackgroundAction, BackgroundItem, ToChatView } from "../shared/chatMessages";
 import type { FileMatch, PathMatch } from "../shared/composeFiles";
 import type { AiChoiceEnv } from "./aiChoice";
 import type { ChatController } from "./ChatController";
@@ -82,8 +82,13 @@ export interface PhaseOwner {
     /** The plan stopped at this chat: a message into it carries the plan on. The thread's Resume button. */
     resumable(): boolean;
 
-    /** A typed turn starts: the spec is busy with this phase until `ended`. `stop` stops the turn. */
-    started(stop: () => void): void;
+    /**
+     * A typed turn starts: the spec is busy with this phase until `ended`.
+     * `stop` stops the turn. `automatic`: nobody typed it - Eesha Code
+     * sent it itself, a wakeup or a background job's end - so a plan the
+     * person stopped stays stopped.
+     */
+    started(stop: () => void, automatic?: boolean): void;
 
     /**
      * Puts the phase's document aside before the typed turn runs, so the
@@ -142,6 +147,41 @@ export interface ChatHost {
 
     /** A message typed in the compose box was sent - a phase chat is marked for the session list's Recent. */
     typedIn?(): void;
+
+    /**
+     * Background work - see `server/background`. Nothing: this host has
+     * none, and the chat shows no background strip.
+     *
+     * `backgroundItems`: the strip's lines - this chat's wakeups waiting
+     * and jobs running. `backgroundAct`: one of the strip's buttons.
+     * `wentBack`: the chat went back to before the person's message sent
+     * at `since` - the wakeups set and jobs started from then on go.
+     * `lastKept`: when the person's last message that is still in the
+     * chat was sent. Nothing: none is.
+     */
+    backgroundItems?(): BackgroundItem[];
+
+    backgroundAct?(action: BackgroundAction, id: string): void;
+
+    wentBack?(since: number, lastKept?: number): void;
+
+    /** A turn of this chat is over, its end all done: background work waiting for the chat to be free is sent now. */
+    turnOver?(): void;
+
+    /**
+     * The line that goes to the agent under a message the person sends:
+     * the chat's background jobs running and wakeups waiting. Nothing:
+     * none is out.
+     */
+    backgroundOut?(): string | undefined;
+
+    /**
+     * A message the person sent went to the agent: a new turn started
+     * with it, or it reached the running one. Its AI may wake the chat
+     * again, and background work from before it is said to be older.
+     * Not for a message refused, nor for Eesha Code's own.
+     */
+    personSent?(): void;
 
     /** The live agent conversations the server holds. */
     sessions(): AgentSessions;

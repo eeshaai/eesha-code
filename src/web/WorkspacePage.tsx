@@ -7,6 +7,7 @@ import { chatAddress, goTo } from "./pageRoute";
 import { type StartPickBody, useStartPicks } from "./startPicks";
 import { useNow } from "./StartPage";
 import { stateWord } from "./startView";
+import SchedulesDialog, { schedulesNote, useSchedules } from "./SchedulesDialog";
 import { readWatched } from "./widgets/watchedSpec";
 import { lastSpecChat, runtimeText, type SpecPlace, workspaceChats } from "./workspaceView";
 
@@ -159,6 +160,10 @@ function ShownWorkspace({ workspace, chats, onStart, onNextItem, onNewSpec }: Wo
     const last = here.last;
     const open = !workspace.archived;
 
+    // Schedules: only with the backgroundTasks flag on.
+    const schedules = useSchedules(key);
+    const [schedulesOpen, setSchedulesOpen] = useState(false);
+
     const cards: StartCard[] = [
         ...(last
             ? [{
@@ -174,6 +179,9 @@ function ShownWorkspace({ workspace, chats, onStart, onNextItem, onNewSpec }: Wo
             : []),
         ...(open
             ? [{ key: "next", icon: "next-step" as const, title: "Next work item", note: "A new workspace on the same folders", onClick: () => onNextItem(workspace) }]
+            : []),
+        ...(schedules?.on && (open || schedules.schedules.length)
+            ? [{ key: "schedules", icon: "hourglass" as const, title: "Schedules", note: schedulesNote(schedules.schedules, now), onClick: () => setSchedulesOpen(true) }]
             : [])
     ];
 
@@ -226,6 +234,8 @@ function ShownWorkspace({ workspace, chats, onStart, onNextItem, onNewSpec }: Wo
                     )
                     : null}
             </div>
+
+            {schedulesOpen ? <SchedulesDialog workspace={workspace} onClose={() => setSchedulesOpen(false)} /> : null}
         </div>
     );
 }

@@ -1098,6 +1098,70 @@ describe("attachments", () => {
         expect(logs).toContain("No manual steering file named @nope. The message was sent as typed.");
     });
 
+    // The lines Eesha Code puts under a typed message (`>` paths, folders, background work) are not the person's.
+    it("looks for @name only in what the person typed, not in the lines under it", async () => {
+
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ai-steering-"));
+
+        fs.writeFileSync(path.join(dir, "api.md"), "---\ninclusion: manual\n---\n");
+        fs.writeFileSync(path.join(dir, "types.md"), "---\ninclusion: manual\n---\n");
+
+        const sessions = new AgentSessions();
+        const sent: AgentMessage[] = [];
+
+        sessions.hold("owner", {
+            id: "held-1",
+            status: "idle",
+            send: async () => undefined,
+            sendAndWait: async message => { sent.push(message); },
+            abort: async () => undefined,
+            dispose: async () => undefined,
+            on: () => () => undefined
+        });
+
+        const { fake } = runtime();
+        const { ctx, logs } = context({ cwd: dir });
+        const prompt = "Follow @api.\n\nBackground work still out in this chat: job j-1 \"npm i -D @types/node @nope\", running for 1 min.";
+
+        await agent(fake, sessions).execute(
+            { prompt, shown: "Follow @api.", continueSession: "held-1", verbatim: true }, ctx);
+
+        expect(sent[0].prompt).toBe(prompt);
+        expect(sent[0].attachments).toEqual([{ path: path.join(dir, "api.md"), name: "steering: api.md" }]);
+        expect(logs.some(line => line.includes("No manual steering file"))).toBe(false);
+    });
+
+    // A wakeup or a job's end: its "@" words are command output, not the person asking for a file.
+    it("leaves @name alone in a message Eesha Code sent itself", async () => {
+
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ai-steering-"));
+
+        fs.writeFileSync(path.join(dir, "api.md"), "---\ninclusion: manual\n---\n");
+
+        const sessions = new AgentSessions();
+        const sent: AgentMessage[] = [];
+
+        sessions.hold("owner", {
+            id: "held-1",
+            status: "idle",
+            send: async () => undefined,
+            sendAndWait: async message => { sent.push(message); },
+            abort: async () => undefined,
+            dispose: async () => undefined,
+            on: () => () => undefined
+        });
+
+        const { fake } = runtime();
+        const { ctx, logs } = context({ cwd: dir });
+
+        await agent(fake, sessions).execute(
+            { prompt: "The job printed @api and @nope.", continueSession: "held-1", verbatim: true, automatic: true }, ctx);
+
+        expect(sent[0].prompt).toBe("The job printed @api and @nope.");
+        expect(sent[0].attachments).toBeUndefined();
+        expect(logs.some(line => line.includes("No manual steering file"))).toBe(false);
+    });
+
     it("leaves @name alone in a message the plugin composed", async () => {
 
         const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ai-steering-"));

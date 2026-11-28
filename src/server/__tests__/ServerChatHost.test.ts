@@ -15,7 +15,8 @@ import type { ChatController } from "../../chat/ChatController";
 import { contentAt } from "../../chat/turnSnapshot";
 import type { ConnectorsConfig } from "../connectors/config";
 import { Connectors } from "../connectors/Connectors";
-import { APP_INSTRUCTIONS, connectorsNote, KIRO_PLACE } from "../instructions";
+import type { Background } from "../background/Background";
+import { APP_INSTRUCTIONS, BACKGROUND_NOTE, connectorsNote, KIRO_PLACE, NO_FOLDER_NOTE } from "../instructions";
 import { Memory } from "../memory/Memory";
 import { MemoryStore } from "../memory/memoryStore";
 import { ServerChatHost, HostServer } from "../ServerChatHost";
@@ -572,6 +573,33 @@ describe("what a new session is told", () => {
         const host = new ServerChatHost({ ...server, connectors }, { folders: [work], scratch: false });
 
         expect(host.systemInstructions("claude")).toBe(`${APP_INSTRUCTIONS}\n\n${connectorsNote(["ado"])}\n\nBe brief.`);
+    });
+
+    it("says when to use background work only with it on, and never to an evaluation's variant", () => {
+
+        const work = temporaryFolder();
+        const { server } = setUp([work]);
+        const offered = (tools: unknown[]) => ({ tools: () => tools }) as unknown as Background;
+
+        const on = new ServerChatHost({ ...server, background: offered([{ name: "job_start" }]) }, { folders: [work], scratch: false });
+        const off = new ServerChatHost({ ...server, background: offered([]) }, { folders: [work], scratch: false });
+        const variant = new ServerChatHost({ ...server, background: offered([{ name: "job_start" }]) }, { folders: [work], scratch: false });
+
+        vi.spyOn(variant, "unattended").mockReturnValue(true);
+
+        expect(on.systemInstructions("claude")).toBe(`${APP_INSTRUCTIONS}\n\n${BACKGROUND_NOTE}`);
+        expect(off.systemInstructions("claude")).toBe(APP_INSTRUCTIONS);
+        expect(variant.systemInstructions("claude")).toBe(APP_INSTRUCTIONS);
+    });
+
+    it("tells a chat with no folder picked that it has no folder, and no chat with one", () => {
+
+        expect(setUp([]).host.systemInstructions("claude")).toBe(`${APP_INSTRUCTIONS}\n\n${NO_FOLDER_NOTE}`);
+        expect(setUp([]).host.systemInstructions("kiro-cli")).toBe(`${KIRO_PLACE}\n\n${APP_INSTRUCTIONS}\n\n${NO_FOLDER_NOTE}`);
+
+        // A folder picked, or one added to a chat that started in scratch: it has a folder.
+        expect(setUp([temporaryFolder()]).host.systemInstructions("claude")).not.toContain(NO_FOLDER_NOTE);
+        expect(setUp([temporaryFolder()], "chat-1", undefined, true).host.systemInstructions("claude")).not.toContain(NO_FOLDER_NOTE);
     });
 
     it("tells a Kiro runtime first that it runs in Eesha Code, and no other runtime", () => {

@@ -503,6 +503,65 @@
     margin-top: 14px;
 }
 
+// A workspace's schedules (SchedulesDialog.tsx): one row each, then the form.
+.eesha-schedules-modal {
+    --ee-modal-max-width: min(640px, 94vw);
+
+    .eesha-workspace-field {
+        grid-template-columns: 90px minmax(0, 1fr);
+        margin-bottom: 12px;
+    }
+}
+
+.eesha-schedules {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.eesha-schedules__row {
+    padding: 8px 0;
+    border-top: 1px solid var(--color-border);
+
+    .eesha-workspace-quiet {
+        margin: 0 0 4px;
+    }
+}
+
+.eesha-schedules__head {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-bottom: 2px;
+
+    .eesha-workspace-quiet {
+        margin: 0;
+    }
+}
+
+.eesha-schedules__text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    margin-bottom: 6px;
+}
+
+.eesha-schedules__buttons {
+    display: flex;
+    gap: 6px;
+}
+
+.eesha-schedule-form__days {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.eesha-schedule-form .eesha-ws-start {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-bottom: 12px;
+}
+
 // The workspace's work item: its number as a tag, then its title.
 .eesha-ws-item-title {
     flex: 1 1 auto;

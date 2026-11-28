@@ -1731,7 +1731,7 @@ export class ClaudeEventTranslator {
      * task's own id and the `tool_use_id` of the Task call that spawned
      * it, which a forwarded message carries as `parent_tool_use_id`.
      */
-    private readonly agents = new Map<string, string>();
+    private readonly agents = new Map<string, { label: string; shell: boolean }>();
 
     /**
      * The running dollar total the last `result` carried.
@@ -2280,16 +2280,22 @@ export class ClaudeEventTranslator {
                         ? ` - waiting ${describeDuration(message.retry_delay_ms)}.`
                         : "."))];
 
-            /* The Task tool's sub-agents, which the SDK calls tasks. */
+            /*
+             * The Task tool's sub-agents, which the SDK calls tasks. A
+             * shell command Claude runs is a task too, of type
+             * "local_bash", and is no sub-agent.
+             */
             case "task_started": {
 
                 const label = asText(message.subagent_type)
                     || asText(message.task_type)
                     || "sub-agent";
 
+                const shell = !asText(message.subagent_type) && asText(message.task_type) === "local_bash";
+
                 for (const key of [asText(message.task_id), asText(message.tool_use_id)])
                     if (key)
-                        this.agents.set(key, label);
+                        this.agents.set(key, { label, shell });
 
                 const where = message.is_backgrounded ? " in the background" : "";
 
@@ -2298,7 +2304,7 @@ export class ClaudeEventTranslator {
                     : "";
 
                 return [this.about(message,
-                    `Sub-agent ${label} started${where}${depth}`
+                    `${taskTitle(label, shell)} started${where}${depth}`
                     + (asText(message.description)
                         ? `: ${clip(asText(message.description), VALUE_LIMIT)}`
                         : ""))];
@@ -2311,7 +2317,7 @@ export class ClaudeEventTranslator {
              */
             case "task_progress": {
 
-                const label = this.agentLabel(message) ?? "sub-agent";
+                const title = this.agentTitle(message);
 
                 const progress = [
                     countOf(message.usage?.tool_uses, "tool call"),
@@ -2324,7 +2330,7 @@ export class ClaudeEventTranslator {
                 // A heartbeat. The log takes every one; a surface
                 // drawing a conversation replaces the last one.
                 return [this.about(message,
-                    `Sub-agent ${label}: `
+                    `${title}: `
                     + (asText(message.summary)
                         ? clip(asText(message.summary), VALUE_LIMIT)
                         : clip(asText(message.description), VALUE_LIMIT) || "working")
@@ -2334,7 +2340,7 @@ export class ClaudeEventTranslator {
 
             case "task_notification": {
 
-                const label = this.agentLabel(message) ?? "sub-agent";
+                const title = this.agentTitle(message);
 
                 const stats = [
                     countOf(message.usage?.tool_uses, "tool call"),
@@ -2348,7 +2354,7 @@ export class ClaudeEventTranslator {
 
                 this.forget(message);
 
-                const line = `Sub-agent ${label} ${asText(message.status) || "finished"}`
+                const line = `${title} ${asText(message.status) || "finished"}`
                     + (stats.length ? ` - ${stats.join(", ")}` : "")
                     + (asText(message.summary) ? `: ${clip(asText(message.summary), VALUE_LIMIT)}` : "");
 
@@ -2368,10 +2374,8 @@ export class ClaudeEventTranslator {
                 if (!patch.status && !patch.error)
                     return [this.other(message)];
 
-                const label = this.agentLabel(message) ?? "sub-agent";
-
                 return [this.about(message,
-                    `Sub-agent ${label} is now ${patch.status ?? "in trouble"}`
+                    `${this.agentTitle(message)} is now ${patch.status ?? "in trouble"}`
                     + (patch.error ? `: ${clip(patch.error, VALUE_LIMIT)}` : "."))];
             }
 
@@ -2574,17 +2578,21 @@ export class ClaudeEventTranslator {
         if (!parent)
             return undefined;
 
-        return this.agents.get(parent) ?? `sub-agent ${parent.slice(0, 8)}`;
+        return this.agents.get(parent)?.label ?? `sub-agent ${parent.slice(0, 8)}`;
     }
 
-    /** A running sub-agent's label, by either id a message names it with. */
-    private agentLabel(message: SDKMessage): string | undefined {
+    /**
+     * How a running task's lines name it, by either id a message names
+     * it with: "Sub-agent Explore", or "Shell command" for a shell
+     * command Claude runs.
+     */
+    private agentTitle(message: SDKMessage): string {
 
         const [task, call] = agentIds(message);
+        const known = this.agents.get(task) ?? this.agents.get(call);
+        const declared = "subagent_type" in message ? asText(message.subagent_type) : "";
 
-        return ("subagent_type" in message ? asText(message.subagent_type) : "")
-            || this.agents.get(task)
-            || this.agents.get(call);
+        return taskTitle(declared || known?.label || "sub-agent", !declared && !!known?.shell);
     }
 
     /** A finished sub-agent is never referenced again; its labels go with it. */
@@ -2631,6 +2639,12 @@ function name(message: SDKMessage): string {
  * The two ids a message might name a sub-agent by: the task's own, and
  * the `tool_use_id` of the Task call that spawned it.
  */
+/** A task's name in its lines. A shell command is not called a sub-agent. */
+function taskTitle(label: string, shell: boolean): string {
+
+    return shell ? "Shell command" : `Sub-agent ${label}`;
+}
+
 function agentIds(message: SDKMessage): [task: string, call: string] {
 
     return [
@@ -3055,54 +3069,20 @@ export function sessionOptions(
         ...(claudeEffort(config.effort, log) ? { effort: claudeEffort(config.effort) } : {}),
 
         /*
-         * The shell, contained by the operating system. Everything else
-         * here inspects a tool call's arguments, and a shell command has
-         * none worth inspecting: `cd .. && cat secrets` names no path.
+         * No `sandbox` and no `managedSettings`: the shell's OS sandbox is
+         * Claude's own, as it is Kiro's and Copilot's, and Eesha Code
+         * does not switch it on. Where Claude could not start it - the
+         * Windows sandbox is gated off on many machines - asking for it
+         * with `allowUnsandboxedCommands: false` did not contain anything:
+         * the Bash tool ran its commands uncontained anyway, and the
+         * PowerShell tool refused every command. What holds a session is
+         * ours on every machine: the permission gate and the hook below,
+         * which keep the file tools to the roots (see pathJail.ts).
          *
-         * `allowUnsandboxedCommands: false` because
-         * `dangerouslyDisableSandbox` is a field on the Bash tool's own
-         * input, so the model could opt itself out one call at a time.
-         *
-         * `failIfUnavailable: false` because the Windows sandbox can be
-         * gated off, and the CLI answers a required but
-         * unavailable sandbox by killing the session ("Sandbox required
-         * but unavailable ... feature gate off"). So the sandbox is used
-         * where available, and where not the shell runs uncontained.
-         * `sandboxState` logs a line when that happens. The file tools
-         * are held either way by the hook and the permission gate.
+         * Claude still reads a managed policy from disk itself, so a
+         * sandbox an organisation sets there applies. The CLI says on
+         * stderr when one could not start - see {@link sandboxState}.
          */
-        sandbox: {
-
-            // Off under `debug`, with the rest of the boundary: a
-            // sandbox still confining the shell while every path check
-            // is open is a half-state.
-            enabled: !debug,
-            failIfUnavailable: false,
-            allowUnsandboxedCommands: false
-        },
-
-        /*
-         * The sandbox does not confine reads to the roots on its own.
-         * Writes are an allowlist (`allowWrite` is additional paths),
-         * but reads are a denylist, open unless `denyRead` says
-         * otherwise. `allowManagedReadPathsOnly` flips reads to an
-         * allowlist, and it is only honoured from the managed tier,
-         * hence `managedSettings`, which the SDK documents for embedding
-         * applications that need to enforce lockdown on the subprocess.
-         */
-        ...(debug
-            ? {}
-            : {
-                managedSettings: {
-                    sandbox: {
-                        filesystem: {
-                            allowRead: [...jail.roots],
-                            allowWrite: [...jail.roots],
-                            allowManagedReadPathsOnly: true
-                        }
-                    }
-                }
-            }),
 
         additionalDirectories: directories,
 

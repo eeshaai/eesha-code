@@ -257,26 +257,17 @@ describe("debug", () => {
         expect(decision.hookSpecificOutput).toBeUndefined();
     });
 
-    /*
-     * A sandbox still confining the shell while every path check is
-     * open would be a half-state. The switch bypasses everything.
-     */
-    it("turns the shell sandbox off with the rest of it", () => {
-
-        expect((debugOptions().sandbox as { enabled?: boolean }).enabled).toBe(false);
-    });
-
-    it("drops the sandbox read allowlist, which would confine the shell on its own", () => {
-
-        expect(debugOptions()).not.toHaveProperty("managedSettings");
-    });
-
     it("changes nothing when it is not set", async () => {
 
         const decision = await gateOf(optionsFor())("Read", { file_path: OUTSIDE }, {});
 
         expect(decision.behavior).toBe("deny");
-        expect((optionsFor().sandbox as { enabled?: boolean }).enabled).toBe(true);
+    });
+
+    it("switches no sandbox on or off: that is Claude's own", () => {
+
+        expect(debugOptions()).not.toHaveProperty("sandbox");
+        expect(debugOptions()).not.toHaveProperty("managedSettings");
     });
 });
 
@@ -351,60 +342,17 @@ describe("the pre-tool hook", () => {
 });
 
 /*
- * A shell command names no path worth inspecting (`cd .. && cat
- * secrets`), so only the operating system can confine one.
+ * The shell's OS sandbox is Claude's own, as it is Kiro's and Copilot's.
+ * Asked for where it cannot start - the Windows sandbox is gated off on
+ * many machines - it contained nothing: Bash ran uncontained anyway and
+ * PowerShell refused every command. So Eesha Code asks for none.
  */
 describe("the shell sandbox", () => {
 
-    it("is on", () => {
+    it("is left to Claude: no sandbox and no managed settings are passed", () => {
 
-        expect((optionsFor().sandbox as { enabled?: boolean }).enabled).toBe(true);
-    });
-
-    /*
-     * Not fail-closed: the Windows sandbox is gated off, and a
-     * required-but-unavailable sandbox kills the session outright. The
-     * gap is reported instead - see `sandboxState`.
-     */
-    it("runs on where the sandbox cannot start, rather than killing the session", () => {
-
-        expect((optionsFor().sandbox as { failIfUnavailable?: boolean }).failIfUnavailable).toBe(false);
-    });
-
-    /*
-     * `dangerouslyDisableSandbox` is a field on the Bash tool's input,
-     * so the model can set it. Left at the default, the agent opts
-     * itself out one call at a time.
-     */
-    it("ignores the per-command opt-out the model can ask for", () => {
-
-        expect((optionsFor().sandbox as { allowUnsandboxedCommands?: boolean }).allowUnsandboxedCommands)
-            .toBe(false);
-    });
-
-    /*
-     * Inside a sandbox, writes are an allowlist but reads are a
-     * denylist. Without this, a sandboxed shell can read the whole disk.
-     */
-    it("turns reads into an allowlist, which the sandbox does not do on its own", () => {
-
-        const managed = optionsFor({}, [OTHER]).managedSettings as {
-            sandbox?: { filesystem?: { allowRead?: string[]; allowManagedReadPathsOnly?: boolean } };
-        };
-
-        expect(managed.sandbox?.filesystem?.allowManagedReadPathsOnly).toBe(true);
-        expect(managed.sandbox?.filesystem?.allowRead).toContain(ROOT);
-        expect(managed.sandbox?.filesystem?.allowRead).toContain(OTHER);
-    });
-
-    it("allows writing in the same places it allows reading", () => {
-
-        const managed = optionsFor({}, [OTHER]).managedSettings as {
-            sandbox?: { filesystem?: { allowWrite?: string[] } };
-        };
-
-        expect(managed.sandbox?.filesystem?.allowWrite).toContain(ROOT);
-        expect(managed.sandbox?.filesystem?.allowWrite).toContain(OTHER);
+        expect(optionsFor()).not.toHaveProperty("sandbox");
+        expect(optionsFor({}, [OTHER])).not.toHaveProperty("managedSettings");
     });
 });
 
@@ -520,22 +468,12 @@ describe("what a workflow's extra may not unlock", () => {
         expect(decision.hookSpecificOutput?.permissionDecision).toBe("deny");
     });
 
-    it("refuses a task that tries to turn the sandbox off", () => {
+    it("refuses a task that sets the sandbox or managed settings", () => {
 
-        const options = optionsFor({ extra: { sandbox: { enabled: false } } });
+        const options = optionsFor({ extra: { sandbox: { enabled: false }, managedSettings: { permissions: {} } } });
 
-        expect((options.sandbox as { enabled?: boolean }).enabled).toBe(true);
-    });
-
-    it("refuses a task that tries to unlock the sandbox's read allowlist", () => {
-
-        const options = optionsFor({ extra: { managedSettings: { sandbox: { filesystem: {} } } } });
-
-        const managed = options.managedSettings as {
-            sandbox?: { filesystem?: { allowManagedReadPathsOnly?: boolean } };
-        };
-
-        expect(managed.sandbox?.filesystem?.allowManagedReadPathsOnly).toBe(true);
+        expect(options).not.toHaveProperty("sandbox");
+        expect(options).not.toHaveProperty("managedSettings");
     });
 
     it("leaves the rest of extra exactly as the task wrote it", () => {

@@ -19,7 +19,7 @@ import { goBackPrompt, handoverStartPrompt, handoverTranscript } from "../sdd/ph
 import type { PluginHost } from "../core/plugins/PluginHost";
 import { type CallResult, runCall, type SessionCall, type SessionHost } from "../sdd/phase/runPhase";
 import type {
-    ChatSummary, ChatToolset, PromptRef, SavedAnswerRow, SentToolSelection, ToChatHost, ToChatView
+    BackgroundAction, ChatSummary, ChatToolset, PromptRef, SavedAnswerRow, SentToolSelection, ToChatHost, ToChatView
 } from "../shared/chatMessages";
 import type { SentFile } from "../shared/composeFiles";
 import type { StageAi } from "../shared/runMessages";
@@ -444,6 +444,9 @@ export class ChatController {
                     message.prompt,
                     message.restoreFiles === true,
                     typeof message.text === "string" ? message.text : undefined);
+
+            case "background":
+                return this.host.backgroundAct?.(message.action as BackgroundAction, String(message.id));
         }
     }
 
@@ -752,9 +755,72 @@ export class ChatController {
 
         this.postResume();
 
+        this.postBackground();
+
         await this.postFeatures();
 
         await this.postAiChoice();
+    }
+
+    /**
+     * The strip above the message box: this chat's wakeups waiting and
+     * jobs running (see `server/background`). Public: the server calls it
+     * whenever they change.
+     */
+    postBackground(): void {
+
+        if (this.host.backgroundItems)
+            this.post({ type: "background", items: this.host.backgroundItems() });
+    }
+
+    /**
+     * A message nobody typed just then, sent as a new turn - see
+     * `server/background`. `from`:
+     * - "schedule": the person's own words, written in a schedule. Sent as
+     *   typed, with `line` across the thread above it.
+     * - "ai", "job": Eesha Code's own message - a wakeup the AI set, a
+     *   background job's end. The thread draws `line` in its place, not a
+     *   message of the person's, with an Output button for `file`. No
+     *   `@name` or `>` path in it does anything: a command's output is
+     *   full of both, and none of them is the person asking.
+     * False, with nothing done, while a turn runs, or while the spec of a
+     * phase chat runs another phase: the caller keeps the message and
+     * tries again later. For "ai" and "job", true only once the turn has
+     * started: nothing waits between the check and the start, so a
+     * message the person sends at the same moment cannot push this one
+     * out.
+     */
+    wake(line: string, text: string, from: "ai" | "job" | "schedule", file?: string): boolean {
+
+        if (this.busy || this.host.owner?.()?.refuse())
+            return false;
+
+        // A schedule's message is the person's own words, written ahead:
+        // sent as typed, under a line that says which schedule.
+        if (from === "schedule") {
+
+            this.backgroundLine(line);
+
+            void this.send(text, undefined).catch(error => this.fail((error as Error).message));
+
+            return true;
+        }
+
+        // `send` starts the turn before its first wait - see there.
+        void this.send(text, undefined, undefined, false, { line, ...(file ? { file } : {}) })
+            .catch(error => this.fail((error as Error).message));
+
+        return this.busy;
+    }
+
+    /**
+     * A line across the thread - a wakeup set, a job started or stopped -
+     * kept in the chat's file, so it is drawn now or the next time the
+     * chat is opened. `file`: an Output button under it opens it.
+     */
+    backgroundLine(text: string, file?: string): void {
+
+        this.post({ type: "log", stream: "system", text: `${text}\n`, meta: { kind: "background", ...(file ? { detail: file } : {}) } });
     }
 
     /**
@@ -1165,7 +1231,8 @@ export class ChatController {
         text: string,
         files: SentFile[] | undefined,
         tools?: SentToolSelection,
-        fresh = false
+        fresh = false,
+        automatic?: { line: string; file?: string }
     ): Promise<void> {
 
         const workspace = this.workspace;
@@ -1173,17 +1240,27 @@ export class ChatController {
         if (!workspace)
             return this.note("Open a folder first - the session works in the workspace.");
 
-        const sent = await resolveSentFiles([...files ?? []], workspace, path.join(this.host.scratchFolder(workspace), "attachments"), true);
+        // Eesha Code's own message has no files, and nothing is waited
+        // for before its turn starts: `wake` reads `busy` right after.
+        const sent = automatic
+            ? { attachments: [], folders: [] as string[], note: undefined }
+            : await resolveSentFiles([...files ?? []], workspace, path.join(this.host.scratchFolder(workspace), "attachments"), true);
 
         // ">" paths (connectors): one line each goes to the
         // agent under the message. The thread shows the message as typed.
-        const withPaths = await this.withPathLines(text);
+        // Not in Eesha Code's own message: nobody typed its ">" lines.
+        const withPaths = automatic ? { prompt: text } as { prompt: string; sentWith?: string[] } : await this.withPathLines(text);
 
         // A folder added to the context goes the same way: its path, as a
         // line under the message. It is not a folder of the session.
-        const folderLines = sent.folders.map(folder => `Folder in context: ${folder}`);
-        const prompt = folderLines.length ? `${withPaths.prompt}\n\n${folderLines.join("\n")}` : withPaths.prompt;
-        const sentWith = folderLines.length ? [...(withPaths.sentWith ?? []), ...folderLines] : withPaths.sentWith;
+        // So do the chat's background jobs running and wakeups waiting,
+        // under a message the person sends: the AI knows of them even
+        // after its conversation was compacted, and can stop what the
+        // message makes useless.
+        const out = automatic ? undefined : this.host.backgroundOut?.();
+        const under = [...sent.folders.map(folder => `Folder in context: ${folder}`), ...(out ? [out] : [])];
+        const prompt = under.length ? `${withPaths.prompt}\n\n${under.join("\n")}` : withPaths.prompt;
+        const sentWith = under.length ? [...(withPaths.sentWith ?? []), ...under] : withPaths.sentWith;
 
         if (sent.note)
             this.post({ type: "log", text: `${sent.note}\n`, stream: "system" });
@@ -1192,6 +1269,10 @@ export class ChatController {
 
         if (this.busy) {
 
+            // Eesha Code's own message waits for the turn to end - see `wake`.
+            if (automatic)
+                return;
+
             const session = last ? this.host.sessions().get(last.sessionId) : undefined;
 
             // The first turn, before its conversation has an id.
@@ -1199,7 +1280,7 @@ export class ChatController {
                 return this.note("Still starting - send it again in a moment.");
 
             // `@name` pulls in a `manual` steering file for this message.
-            const typed = withSentFiles(await typedMessageIn(prompt, this.host.folders(), this.settingsFolder), sent.attachments);
+            const typed = withSentFiles(await typedMessageIn(text, this.host.folders(), this.settingsFolder, prompt), sent.attachments);
 
             try {
 
@@ -1212,6 +1293,9 @@ export class ChatController {
 
             if (typed.note)
                 this.post({ type: "log", text: `${typed.note}\n`, stream: "system" });
+
+            // It reached the running turn.
+            this.host.personSent?.();
 
             return this.post({
                 type: "log", text: `${text}\n`, stream: "stdout",
@@ -1231,9 +1315,14 @@ export class ChatController {
         if (refused)
             return this.note(refused);
 
+        // The person's message starts a turn. Before it, so nothing waits
+        // between the busy check and the turn's start - see `wake`.
+        if (!automatic)
+            this.host.personSent?.();
+
         await this.runTurn({
 
-            begun: () => owner?.started(() => this.stop()),
+            begun: () => owner?.started(() => this.stop(), automatic !== undefined),
 
             run: async turn => {
 
@@ -1345,12 +1434,15 @@ export class ChatController {
 
                         // As typed. A Handover start is sent as written too.
                         verbatim: true,
+
+                        // Nobody typed it: its "@" words pull in no steering file.
+                        ...(automatic ? { automatic: true } : {}),
                         ...(last && !fresh ? { continueSession: last.sessionId } : {}),
 
                         // A phase chat's: the files it may not write, the plan it ticks.
                         ...(owner ? await owner.extras() : {})
                     },
-                    { workspace, provider, model, plugins: this.plugins(owner), sentWith });
+                    { workspace, provider, model, plugins: this.plugins(owner), sentWith, ...(automatic ? { automatic } : {}) });
 
                 if (called.opened && key !== undefined)
                     await this.host.store.update(APPLIED_PREFIX + this.chatId, key);
@@ -1474,6 +1566,10 @@ export class ChatController {
             await this.endTurn(before, turn.runtime, succeeded);
 
             await steps.ended?.(succeeded);
+
+            // Last, once the spec too has heard: a job's end that came
+            // while this turn ran is sent now, not on the next retry.
+            this.host.turnOver?.();
         }
     }
 
@@ -1483,11 +1579,14 @@ export class ChatController {
      * moment the plugin opens it, or from the result when the plugin never
      * said. `opened`: a conversation was opened, either way. `problem`:
      * the last error line the plugin printed - the turn's reason when it
-     * fails. `sentWith`: see `sessionHost`.
+     * fails. `sentWith`, `automatic`: see `sessionHost`.
      */
     private async callAgent(
         call: SessionCall,
-        where: { workspace: string; provider: string; model: string | undefined; plugins: PluginHost; sentWith?: string[] }
+        where: {
+            workspace: string; provider: string; model: string | undefined; plugins: PluginHost;
+            sentWith?: string[]; automatic?: { line: string; file?: string };
+        }
     ): Promise<{ result: CallResult; opened: boolean; problem?: string }> {
 
         const { workspace, provider, model } = where;
@@ -1501,7 +1600,8 @@ export class ChatController {
             this.sessionHost(workspace, provider, model, {
                 recorded: id => { recorded = id; },
                 problem: line => { problem = line; },
-                ...(where.sentWith ? { sentWith: where.sentWith } : {})
+                ...(where.sentWith ? { sentWith: where.sentWith } : {}),
+                ...(where.automatic ? { automatic: where.automatic } : {})
             }),
             where.plugins);
 
@@ -1531,13 +1631,14 @@ export class ChatController {
      * and its view. `recorded` hears the session id the moment the plugin
      * opens it; `problem` hears the last error line - the plugin host
      * writes the plugin's own reason last. `sentWith`: the ">" path lines
-     * that go under the message - see `withPathLines`.
+     * that go under the message - see `withPathLines`. `automatic`: the
+     * message is Eesha Code's own, and its line says so - see `wake`.
      */
     private sessionHost(
         workspace: string,
         provider: string,
         model: string | undefined,
-        hear: { recorded(id: string): void; problem(line: string): void; sentWith?: string[] }
+        hear: { recorded(id: string): void; problem(line: string): void; sentWith?: string[]; automatic?: { line: string; file?: string } }
     ): SessionHost {
 
         return {
@@ -1552,7 +1653,16 @@ export class ChatController {
                 if (stream === "stderr" && !meta?.kind && line.trim())
                     hear.problem(line.trim());
 
-                this.post({ type: "log", text: line, stream, meta: hear.sentWith && meta?.kind === "prompt" ? { ...meta, sentWith: hear.sentWith } : meta });
+                this.post({
+                    type: "log", text: line, stream,
+                    meta: meta?.kind === "prompt" && (hear.sentWith || hear.automatic)
+                        ? {
+                            ...meta,
+                            ...(hear.sentWith ? { sentWith: hear.sentWith } : {}),
+                            ...(hear.automatic ? { automatic: hear.automatic.line, ...(hear.automatic.file ? { detail: hear.automatic.file } : {}) } : {})
+                        }
+                        : meta
+                });
             },
             onSession: id => {
 
@@ -2020,6 +2130,15 @@ export class ChatController {
 
         await this.host.changed(this);
         this.host.renamed();
+
+        // Wakeups the AI set and jobs it started from that message on left
+        // with that part. The person's last message kept says how old the
+        // rest is.
+        const lastKept = currentEvents(kept)
+            .filter(event => event.kind === "prompt" && event.ownerId === OWNER && !event.automatic)
+            .at(-1)?.at;
+
+        this.host.wentBack?.(line.at, lastKept);
 
         const files = (line.attachments ?? []).map(file => ({ path: file.path, ...(file.name ? { name: file.name } : {}) }));
 

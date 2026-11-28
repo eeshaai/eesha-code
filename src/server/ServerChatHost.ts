@@ -15,7 +15,9 @@ import type { ChatHost, ChatNotice, ChatPermissions, PhaseOwner } from "../chat/
 import type { ChatStore } from "../chat/chatStore";
 import { levelGate } from "../chat/permissionLevels";
 import { contentAt } from "../chat/turnSnapshot";
-import type { ChatSpecLink } from "../shared/chatMessages";
+import { createJail } from "../core/agent/providers/pathJail";
+import type { Background, CommandVerdict } from "./background/Background";
+import type { BackgroundAction, BackgroundItem, ChatSpecLink } from "../shared/chatMessages";
 import type { FileMatch, PathMatch } from "../shared/composeFiles";
 import { type Connectors, pathsIn } from "./connectors/Connectors";
 import { CONNECTORS_SERVER_NAME } from "./connectors/mcpBridge";
@@ -24,7 +26,7 @@ import { CLAUDE_MEMORY_ACTION, CLAUDE_MEMORY_HELD, CLAUDE_MEMORY_QUESTION, claud
 import { saveMemoryChoices } from "./memory/config";
 import { type Memory, MEMORY_PATH, type SessionPlace } from "./memory/Memory";
 import { SPEC_PATH } from "../shared/specPaths";
-import { APP_INSTRUCTIONS, connectorsNote, isKiroRuntime, KIRO_PLACE, standingInstructions } from "./instructions";
+import { APP_INSTRUCTIONS, BACKGROUND_NOTE, connectorsNote, isKiroRuntime, KIRO_PLACE, NO_FOLDER_NOTE, standingInstructions } from "./instructions";
 import { readServerSettings } from "./settings";
 import { isInside, searchFolders } from "./folders";
 import { eeshaPath } from "./paths";
@@ -78,6 +80,9 @@ export interface HostServer {
 
     /** The memories kept between sessions - the `>memory` rows, the lines a session is told and the AI's tools. */
     readonly memory: Memory;
+
+    /** Wakeups, background jobs and schedules - see background/Background.ts. Nothing: none here. */
+    readonly background?: Background;
 
     /** dist/cli.js - started as `eesha mcp --chat <id>` by a runtime for the connector and memory tools. */
     readonly cliPath: string;
@@ -388,18 +393,7 @@ export class ServerChatHost implements ChatHost {
 
                     // The runtime's own tools the settings turn off.
                     toolsOff: provider => readServerSettings().runtimes[provider]?.toolsOff ?? [],
-                    directories: () => {
-
-                        const scratch = this.scratchFolder();
-
-                        fs.mkdirSync(scratch, { recursive: true });
-
-                        const folders = this.folders();
-                        const all = folders.includes(scratch) ? folders : [...folders, scratch];
-
-                        // The workspace allowed the system temp folder when this session was made.
-                        return this.tempFolder ? [...all, os.tmpdir()] : all;
-                    },
+                    directories: () => this.sessionDirectories(),
 
                     // One check per session, made when it starts: the chat
                     // and its working folder are fixed for its life.
@@ -419,6 +413,93 @@ export class ServerChatHost implements ChatHost {
     sessions(): AgentSessions {
 
         return this.server.sessions;
+    }
+
+    /** Every folder a session of this chat may use: its folders, its scratch folder, and the system temp folder when its workspace allows it. */
+    private sessionDirectories(): string[] {
+
+        const scratch = this.scratchFolder();
+
+        fs.mkdirSync(scratch, { recursive: true });
+
+        const folders = this.folders();
+        const all = folders.includes(scratch) ? folders : [...folders, scratch];
+
+        // The workspace allowed the system temp folder when this session was made.
+        return this.tempFolder ? [...all, os.tmpdir()] : all;
+    }
+
+    /**
+     * Our permission check on a command a background job would run in
+     * `folder` - the one the session's own shell gets on `provider`: its
+     * level, the saved answers, and the session's folders.
+     */
+    checkCommand(provider: string, command: string, folder: string): CommandVerdict {
+
+        const gate = this.gate(provider, this.workspace() ?? folder);
+
+        if (!gate)
+            return { verdict: "deny", reason: "This session is not open in Eesha Code." };
+
+        const decision = gate.decide({ tool: "job_start", what: "command", command }, createJail(folder, this.sessionDirectories()));
+
+        return decision.verdict === "ask" ? { verdict: "ask" }
+            : decision.verdict === "deny" ? { verdict: "deny", reason: decision.reason }
+                : { verdict: "allow" };
+    }
+
+    /** The background strip's lines - see `ChatHost.backgroundItems`. */
+    backgroundItems(): BackgroundItem[] {
+
+        return this.chat && this.server.background ? this.server.background.items(this.chat.chatId) : [];
+    }
+
+    /** One of the background strip's buttons. Output opens the job's output file. */
+    backgroundAct(action: BackgroundAction, id: string): void {
+
+        if (!this.chat || !this.server.background)
+            return;
+
+        const done = this.server.background.act(this.chat.chatId, action, id);
+
+        if (done.open)
+            this.openFile(done.open);
+
+        if (done.problem)
+            this.note(done.problem);
+    }
+
+    /**
+     * A turn is over - see `ChatHost.turnOver`. On the next round of the
+     * event loop, so whatever starts the chat's next turn at once (SDD's
+     * next wave) goes first.
+     */
+    turnOver(): void {
+
+        const background = this.server.background;
+
+        if (background)
+            setImmediate(() => background.refresh());
+    }
+
+    /** A message the person sent went to the agent - see `ChatHost.personSent`. */
+    personSent(): void {
+
+        if (this.chat)
+            this.server.background?.personSent(this.chat.chatId);
+    }
+
+    /** The line under a message the person sends - see `ChatHost.backgroundOut`. */
+    backgroundOut(): string | undefined {
+
+        return this.chat ? this.server.background?.outLine(this.chat.chatId) : undefined;
+    }
+
+    /** The chat went back - see `ChatHost.wentBack`. */
+    wentBack(since: number, lastKept?: number): void {
+
+        if (this.chat)
+            this.server.background?.wentBack(this.chat.chatId, since, lastKept);
     }
 
     /**
@@ -470,8 +551,9 @@ export class ServerChatHost implements ChatHost {
 
         const servers: Record<string, unknown> = {};
 
-        // One server for both: the connectors' tools and the memory's.
-        if (this.server.connectors.connected() || this.ownMemory())
+        // One server for all of them: the connectors' tools, the memory's
+        // and the background ones.
+        if (this.server.connectors.connected() || this.ownMemory() || this.server.background?.tools().length)
             servers[CONNECTORS_SERVER_NAME] = { command: process.execPath, args: [this.server.cliPath, "mcp", "--chat", this.chat.chatId] };
 
         return servers;
@@ -480,17 +562,22 @@ export class ServerChatHost implements ChatHost {
     /**
      * In this order: on a Kiro runtime, the line that says it runs in
      * Eesha Code; Eesha Code's own text about its chat page and the
-     * connectors connected; `.eesha/system.md` in each folder of the
-     * chat, `kiro.md` beside it on a Kiro runtime, and a line naming the
-     * tools turned off; the workspace's work item; the memory. See
-     * instructions.ts.
+     * connectors connected; with background work on, when to use it -
+     * not in an evaluation's variant, which may not; in a chat with no
+     * folder picked, the text that says it has no folder on disk;
+     * `.eesha/system.md` in each
+     * folder of the chat, `kiro.md` beside it on a Kiro runtime, and a
+     * line naming the tools turned off; the workspace's work item; the
+     * memory. See instructions.ts.
      */
     systemInstructions(provider: string): string | undefined {
 
         const app = [
             isKiroRuntime(provider) ? KIRO_PLACE : undefined,
             APP_INSTRUCTIONS,
-            connectorsNote(this.server.connectors.connectedIds())
+            connectorsNote(this.server.connectors.connectedIds()),
+            this.server.background?.tools().length && !this.unattended() ? BACKGROUND_NOTE : undefined,
+            this.folderList.length ? undefined : NO_FOLDER_NOTE
         ].filter(Boolean).join("\n\n");
         const standing = standingInstructions(this.folderList, provider, readServerSettings().runtimes[provider]);
         const link = this.link();

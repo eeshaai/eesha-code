@@ -170,6 +170,15 @@ type AgentInputs = {
     shown?: unknown;
 
     /**
+     * Nobody typed this message: Eesha Code sent it itself - a wakeup, a
+     * background job's end (see `server/background`). So no `@name` in
+     * it pulls in a steering file: a command's output is full of `@`
+     * words, and none of them is the person asking for one. Not in the
+     * manifest: only the chat puts it here.
+     */
+    automatic?: unknown;
+
+    /**
      * A person is watching this session in a panel and can answer a
      * question the agent asks.
      *
@@ -274,7 +283,7 @@ async function steeringFlag(deps: AgentPluginDeps): Promise<boolean> {
 const OWN_ARGS = new Set([
     "prompt", "provider", "model",
     "context", "attachments", "detach", "cleanup", "target", "title",
-    "allowedEnv", "mcp", "keep", "continueSession", "interactive", "verbatim", "shown",
+    "allowedEnv", "mcp", "keep", "continueSession", "interactive", "verbatim", "shown", "automatic",
     "systemInstructions", "plan", "checkPlan", "files", "refuseWrites", "agentMode", "effort"
 ]);
 
@@ -723,9 +732,11 @@ export function createExecute(deps: AgentPluginDeps) {
 
             // A message a person typed (`verbatim`) can name a `manual`
             // steering file as `@name`, for this message only - on a new
-            // chat or a continued one.
-            const mentioned = args.verbatim && steeringOn
-                ? await mentionedSteering(args.prompt, [ctx.cwd, ...deps.providers.directories()])
+            // chat or a continued one. Only in what they typed (`shown`
+            // when the prompt has more): the lines Eesha Code puts under
+            // it - `>` paths, folders, background work - are not theirs.
+            const mentioned = args.verbatim && steeringOn && args.automatic !== true
+                ? await mentionedSteering(typeof args.shown === "string" ? args.shown : args.prompt, [ctx.cwd, ...deps.providers.directories()])
                 : { attachments: [], unknown: [] };
 
             const notFound = unknownMentions(mentioned.unknown);

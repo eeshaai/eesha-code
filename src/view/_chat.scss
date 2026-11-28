@@ -657,3 +657,39 @@
         border-top: 1px solid var(--color-border);
     }
 }
+
+// The strip above the message box (see chat/BackgroundStrip.tsx): this
+// chat's wakeups waiting and jobs running, one row each - what it is,
+// when, its reason or name, and its two buttons at the right.
+.background-strip {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-xs);
+    margin-bottom: var(--spacing-sm);
+    padding: var(--spacing-xs) var(--spacing-sm);
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    background: var(--color-bg-elevated);
+    font-size: var(--font-size-sm);
+}
+
+.background-strip__row {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-sm);
+    min-width: 0;
+}
+
+.background-strip__when {
+    flex-shrink: 0;
+    color: var(--color-text-secondary);
+    white-space: nowrap;
+}
+
+.background-strip__text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}

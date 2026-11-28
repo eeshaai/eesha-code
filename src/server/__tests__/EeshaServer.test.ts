@@ -64,6 +64,9 @@ const { FakeChat, made } = vi.hoisted(() => {
 
         async settingsChanged(): Promise<void> { this.settingsChangedCalls++; }
 
+        /** The strip of background work - drawn again after a settings change. */
+        postBackground(): void { /* nothing to draw */ }
+
         /** What `exportText()` answers - a test sets it. */
         exported?: { title: string; text: string };
 
@@ -329,8 +332,8 @@ describe("who may talk to the server", () => {
         const status = await call("GET", "/control/status", { "x-eesha-key": KEY });
 
         expect(status.status).toBe(200);
-        // working and specsWorking: what `eesha restart` refuses on.
-        expect(JSON.parse(status.text)).toMatchObject({ pid: process.pid, port, chats: 0, working: 0, specsWorking: 0 });
+        // working, specsWorking and jobs: what `eesha restart` refuses on.
+        expect(JSON.parse(status.text)).toMatchObject({ pid: process.pid, port, chats: 0, working: 0, specsWorking: 0, jobs: 0 });
 
         expect((await call("POST", "/control/stop", { "x-eesha-key": KEY })).status).toBe(200);
         expect(onStop).toHaveBeenCalledTimes(1);

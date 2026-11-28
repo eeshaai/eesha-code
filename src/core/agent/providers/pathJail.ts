@@ -29,10 +29,10 @@ import { WORKFLOWS_DIR } from "../../loader/constants";
  * `blockedPath`, and Copilot's shell permission request lists
  * `possiblePaths` (see {@link copilotRequestPaths}); each is honoured
  * like any other path. Real
- * containment of a shell is an OS sandbox (`sandbox: { enabled: true }`
- * on the Claude SDK, `sandboxConfig` on Copilot's), not switched on
- * here because on Windows it runs as a separate user and needs
- * installing first.
+ * containment of a shell is an OS sandbox (`sandbox` on the Claude
+ * SDK, `sandboxConfig` on Copilot's). That is the runtime's own, and
+ * Eesha Code does not switch it on: where it cannot start, asking for
+ * it contains nothing and only refuses commands.
  *
  * In short: file arguments are confined; a shell command is confined
  * only as far as the vendor detects it.

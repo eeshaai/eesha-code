@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { LogLine, RuntimeCommand, TurnChanges } from "../../core/models/run";
-import type { PromptRef, SavedAnswerRow, ToChatHost, ToChatView, ToolsetChoice } from "../../shared/chatMessages";
+import type { BackgroundItem, PromptRef, SavedAnswerRow, ToChatHost, ToChatView, ToolsetChoice } from "../../shared/chatMessages";
 import type { ComposeTools } from "../ChatView";
 import { runtimeLabel, usageFrom } from "../ChatView";
 import SessionPanel, { type SessionExtras } from "./SessionPanel";
+import BackgroundStrip from "./BackgroundStrip";
 import type { AiChoiceMessage, StageAi } from "../../shared/runMessages";
 import ChatView from "../ChatView";
 import { repoFolderName, turnHover, turnTitle, withNames } from "../text/changedFiles";
@@ -138,6 +139,9 @@ export default function ChatPane({ emptyText, side, sessionExtras, onAgentFiles,
     /** The saved answers list, open: the rows the host sent last. */
     const [saved, setSaved] = useState<{ answers: SavedAnswerRow[]; chat: string; folder: string } | undefined>();
 
+    /** This chat's wakeups waiting and jobs running - the strip above the message box. */
+    const [background, setBackground] = useState<BackgroundItem[]>([]);
+
     useEffect(() => {
 
         /*
@@ -202,6 +206,7 @@ export default function ChatPane({ emptyText, side, sessionExtras, onAgentFiles,
                 setLines([]);
                 setAddedFiles(undefined);
                 setSaved(undefined);
+                setBackground([]);
             }
 
             // The chat on screen: the page keeps its id in the address.
@@ -255,6 +260,9 @@ export default function ChatPane({ emptyText, side, sessionExtras, onAgentFiles,
 
             else if (message.type === "commands")
                 setCommands(message.commands);
+
+            else if (message.type === "background")
+                setBackground(message.items);
 
             // Sent when the list is opened, and again after a removal.
             else if (message.type === "savedAnswers")
@@ -430,18 +438,27 @@ export default function ChatPane({ emptyText, side, sessionExtras, onAgentFiles,
                         onClose: () => setSaved(undefined)
                     }
                     : undefined}
-                composeHeader={pending.length && !running
+                composeHeader={(pending.length && !running) || background.length
                     ? (
-                        <ChangedFiles
-                            repos={pendingRows}
-                            onDiff={(repo, path) => post({ type: "diffFile", changed: turnOf(repo.changed), path })}
-                            onUndo={(repo, paths) => post({ type: "undoFiles", changed: repo.changed, paths })}
-                            onReviewAll={left => post({ type: "reviewFiles", changes: left.map(one => ({ ...one.repo.changed, files: one.files.map(file => ({ path: file.path, status: file.status })) })) })}
-                            onKeep={() => {
+                        <>
+                            {/* Wakeups waiting and jobs running - a variant has none. */}
+                            {!variant && <BackgroundStrip items={background} onAct={(action, id) => post({ type: "background", action, id })} />}
 
-                                for (const repo of pending)
-                                    post({ type: "keepFiles", changed: turnOf(repo.changed) });
-                            }} />
+                            {pending.length && !running
+                                ? (
+                                    <ChangedFiles
+                                        repos={pendingRows}
+                                        onDiff={(repo, path) => post({ type: "diffFile", changed: turnOf(repo.changed), path })}
+                                        onUndo={(repo, paths) => post({ type: "undoFiles", changed: repo.changed, paths })}
+                                        onReviewAll={left => post({ type: "reviewFiles", changes: left.map(one => ({ ...one.repo.changed, files: one.files.map(file => ({ path: file.path, status: file.status })) })) })}
+                                        onKeep={() => {
+
+                                            for (const repo of pending)
+                                                post({ type: "keepFiles", changed: turnOf(repo.changed) });
+                                        }} />
+                                )
+                                : null}
+                        </>
                     )
                     : undefined}
                 composeAiInToolbar

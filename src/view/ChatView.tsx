@@ -487,6 +487,16 @@ type Turn =
     | { id: string; shape: "handover"; agent?: string; text: string; file?: string }
 
     /**
+     * A line across the thread about background work (see
+     * `server/background`): a wakeup set, a job started or stopped - and
+     * a message Eesha Code sent itself (a wakeup, a job's end), drawn as
+     * this line, not as the person's. `file`: what the Output button
+     * under it opens - a job's whole output. `prompt`: it is such a
+     * message, which started a turn.
+     */
+    | { id: string; shape: "background"; agent?: string; text: string; file?: string; prompt?: boolean }
+
+    /**
      * The agent asking, and waiting. Open, it carries the answer box;
      * answered, it carries the answer. An `answer` line closes the
      * question it names and is drawn inside it, not as its own turn.
@@ -998,6 +1008,22 @@ export function turnsFrom(entries: readonly LogEntry[]): Turn[] {
             continue;
         }
 
+        // Background work: a divider too. A message Eesha Code sent
+        // itself is one, with its own line: the person did not type it.
+        if (entry.category === "background" || (entry.category === "prompt" && entry.automatic)) {
+
+            const text = entry.category === "background" ? cleanText(entry.message) : entry.automatic!.trim();
+
+            if (text)
+                turns.push({
+                    id: entry.id, shape: "background", text,
+                    ...(entry.detail ? { file: entry.detail } : {}),
+                    ...(entry.category === "prompt" ? { prompt: true } : {})
+                });
+
+            continue;
+        }
+
         /*
          * A request allowed without a card marks the row of the call it
          * was for, found by the call's id - not a row of its own, which
@@ -1470,6 +1496,12 @@ export function retrySend(turns: readonly Turn[]): { text: string; files?: SentF
         for (let index = turns.length - 2; index >= 0; index--) {
 
             const turn = turns[index];
+
+            // The turn was Eesha Code's own message (a wakeup, a job's
+            // end): the person's message before it is not what failed,
+            // so the agent is asked to carry on instead.
+            if (turn.shape === "background" && turn.prompt)
+                break;
 
             if (turn.shape !== "user" || !turn.prompt)
                 continue;
@@ -3534,11 +3566,11 @@ function sameTurn(a: Turn, b: Turn): boolean {
             && JSON.stringify(a.options) === JSON.stringify(b.options)
             && JSON.stringify(a.permission) === JSON.stringify(b.permission);
 
-    if (a.shape === "handover" && b.shape === "handover")
+    if ((a.shape === "handover" && b.shape === "handover") || (a.shape === "background" && b.shape === "background"))
         return a.text === b.text && a.file === b.file;
 
-    if (a.shape !== "tools" && a.shape !== "ask" && a.shape !== "handover"
-        && b.shape !== "tools" && b.shape !== "ask" && b.shape !== "handover")
+    if (a.shape !== "tools" && a.shape !== "ask" && a.shape !== "handover" && a.shape !== "background"
+        && b.shape !== "tools" && b.shape !== "ask" && b.shape !== "handover" && b.shape !== "background")
         return a.text === b.text && a.at === b.at && a.prompt === b.prompt && a.live === b.live
             && a.pending === b.pending
             && JSON.stringify(a.attachments) === JSON.stringify(b.attachments)
@@ -3601,6 +3633,20 @@ const TurnRow = memo(function TurnRow({ turn, named, stamped, askLive, canAnswer
     // transcript behind a click.
     if (turn.shape === "handover")
         return <ChatHandoverLine text={turn.text} file={turn.file} onOpenFile={onOpenFile} />;
+
+    // Background work: the same line across, and a job's output behind
+    // Output. The line's own link says "transcript", so it is not used.
+    if (turn.shape === "background")
+        return (
+            <>
+                <ChatHandoverLine text={turn.text} />
+                {turn.file && onOpenFile && (
+                    <div className="ee-chat-acts">
+                        <Button type="button" size="sm" variant="secondary" fill="outline" title={turn.file} onClick={() => onOpenFile(turn.file!)}>Output</Button>
+                    </div>
+                )}
+            </>
+        );
 
     return (
         <ChatTurn shape={turn.shape} agent={named ? turn.agent : undefined}>

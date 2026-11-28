@@ -1090,6 +1090,49 @@ describe("retryTurnId", () => {
  * What Retry sends: your last message again, whatever the agent did with
  * it; "continue" only when there is no message of yours.
  */
+describe("turnsFrom with background work", () => {
+
+    it("draws a message Eesha Code sent itself as a line across, never as yours", () => {
+
+        const turns = turnsFrom([
+            entry({ category: "prompt", message: "Run the tests." }, 0),
+            entry({ category: "background", message: "Background job \"tests\" started in D:\\repo: npm test" }, 1),
+            entry({ category: "message", message: "Started." }, 2),
+            entry({
+                category: "prompt",
+                message: "Automatic message from Eesha Code, not from the person. Your background job ...",
+                automatic: "Background job \"tests\" ended - exit code 1, after 80 s.",
+                detail: "C:\\scratch\\jobs\\j-1.log"
+            }, 3),
+            entry({ category: "message", message: "One test failed." }, 4)
+        ]);
+
+        expect(turns.map(turn => turn.shape)).toEqual(["user", "background", "ai", "background", "ai"]);
+        expect(turns[1]).toMatchObject({ text: "Background job \"tests\" started in D:\\repo: npm test" });
+        expect(turns[1]).not.toHaveProperty("prompt");
+        expect(turns[3]).toMatchObject({ text: "Background job \"tests\" ended - exit code 1, after 80 s.", file: "C:\\scratch\\jobs\\j-1.log", prompt: true });
+    });
+
+    it("retries a failed turn that Eesha Code started by asking the agent to carry on, not by sending your older message", () => {
+
+        expect(retrySend(turnsFrom([
+            entry({ category: "prompt", message: "Watch PR 12." }, 0),
+            entry({ category: "message", message: "I will look again in 5 minutes." }, 1),
+            entry({ category: "prompt", message: "Automatic message ...", automatic: "Wakeup set by the AI at 14:00: PR 12" }, 2),
+            entry({ category: "error", message: "fetch failed" }, 3)
+        ]))).toEqual({ text: RETRY_MESSAGE, again: false });
+    });
+
+    it("still sends your message again when only a background line came after it", () => {
+
+        expect(retrySend(turnsFrom([
+            entry({ category: "prompt", message: "Build it." }, 0),
+            entry({ category: "background", message: "Wakeup set for at 14:05: check the build" }, 1),
+            entry({ category: "error", message: "fetch failed" }, 2)
+        ]))).toEqual({ text: "Build it.", again: true });
+    });
+});
+
 describe("retrySend", () => {
 
     it("sends your last message again, with its files, when the error came straight after it", () => {

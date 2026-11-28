@@ -9,6 +9,7 @@ import { chatAddress } from "./pageRoute";
 import { isMac, modName } from "./shortcuts";
 import { loadClosedGroups, saveClosedGroups, type SessionGroupKey } from "./sideState";
 import { useShownPlace } from "./WorkspacePicker";
+import { dueText } from "../view/chat/BackgroundStrip";
 
 /*
  * The Sessions section of the workspace panel on the left (see
@@ -37,7 +38,18 @@ import { useShownPlace } from "./WorkspacePicker";
  * and Delete.
  */
 
-type Row = Pick<ChatRow, "chatId" | "title" | "folders" | "workspace" | "working" | "waiting" | "unseen" | "mark" | "spec">;
+type Row = Pick<ChatRow, "chatId" | "title" | "folders" | "workspace" | "working" | "waiting" | "unseen" | "later" | "mark" | "spec">;
+
+/** "wakes at 14:20 · 1 job running" - what waits in a chat, for its row's hover text. */
+export function laterText(later: NonNullable<ChatRow["later"]>, now: number): string {
+
+    const parts = [
+        ...(later.next !== undefined ? [`wakes ${dueText(later.next, now)}`] : []),
+        ...(later.jobs ? [`${later.jobs} job${later.jobs === 1 ? "" : "s"} running`] : [])
+    ];
+
+    return parts.join(" · ");
+}
 
 /**
  * The dot in front of a chat's name. Waiting for an answer comes first:
@@ -238,12 +250,13 @@ export default function ChatList({ chats, loaded, current, place, open, onToggle
 
         const menu = menuItems(chat);
         const phase = chat.spec ? `\nPhase chat of spec ${chat.spec.spec}` : "";
+        const later = chat.later ? `\nBackground: ${laterText(chat.later, Date.now())}` : "";
 
         return {
             id: chat.chatId,
             title: chat.title,
             href: chatAddress(chat.chatId),
-            tip: `${chat.title}${phase}\n${chat.folders.join("\n") || "No workspace - works in its own scratch folder"}`,
+            tip: `${chat.title}${phase}${later}\n${chat.folders.join("\n") || "No workspace - works in its own scratch folder"}`,
             state: chat,
             active: chat.chatId === current,
             menu,
@@ -305,6 +318,9 @@ export default function ChatList({ chats, loaded, current, place, open, onToggle
     const waitingChats = live.filter(chat => chat.waiting !== undefined && !ofListedSpec(chat) && matches(chat.title));
     const otherChats = live.filter(chat => !chat.spec && matches(chat.title));
 
+    // Waiting: a wakeup or a background job is out in it.
+    const laterChats = here.filter(chat => chat.later !== undefined && chat.mark !== "archived" && matches(chat.title));
+
     // Kiro's own sessions: in the newest workspace on their folder (a new
     // session there goes in it), else in "No workspace".
     const kiroPlace = (cwd: string): string => {
@@ -332,6 +348,18 @@ export default function ChatList({ chats, loaded, current, place, open, onToggle
                 onToggle: () => toggleGroup("needs-you"),
                 toggleTitle: closed.includes("needs-you") ? "Show what waits for you" : "Hide what waits for you",
                 rows: [...waitingSpecs.map(specRow), ...waitingChats.map(row)]
+            }]
+            : []),
+        ...(laterChats.length
+            ? [{
+                key: "waiting",
+                label: "Waiting",
+                icon: "hourglass" as const,
+                tip: "A wakeup the AI set or a background job is out in these sessions. Hover one to see when it wakes.",
+                open: !closed.includes("waiting"),
+                onToggle: () => toggleGroup("waiting"),
+                toggleTitle: closed.includes("waiting") ? "Show what waits to run" : "Hide what waits to run",
+                rows: laterChats.map(row)
             }]
             : []),
         ...(workspace && !workspace.archived

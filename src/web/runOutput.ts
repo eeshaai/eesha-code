@@ -2,22 +2,8 @@ import type { RunDone, ShellChoice } from "../server/protocol";
 
 /* What the page shows of a command started from a Run button (CommandBlock.tsx). */
 
-/**
- * What a run printed, the way a terminal would show it: colour codes
- * taken out, and a line a progress bar rewrote with "\r" shown as it
- * ended.
- */
-export function shownOutput(text: string): string {
-
-    // eslint-disable-next-line no-control-regex
-    const plain = text.replace(/\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "");
-
-    return plain
-        .replace(/\r\n/g, "\n")
-        .split("\n")
-        .map(line => line.slice(line.lastIndexOf("\r") + 1))
-        .join("\n");
-}
+// The server cleans a background job's output the same way.
+export { shownOutput } from "../shared/terminalText";
 
 /** How a finished run ended, in a few words. */
 export function endText(done: RunDone): string {
