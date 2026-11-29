@@ -21,7 +21,7 @@ import FindFileDialog from "./FindFileDialog";
 import FolderPicker from "./FolderPicker";
 import GitPane from "./GitPane";
 import Fold from "./Fold";
-import { chatAddress, evalAddress, goTo, pageInAddress, sddInAddress, setAddressBook, type SettingsSection, settingsAddress, specInAddress, type SpecInAddress, workspaceAddress, workspaceInAddress } from "./pageRoute";
+import { chatAddress, evalAddress, FIRST_SECTION, goTo, pageInAddress, sddInAddress, setAddressBook, type SettingsSection, settingsAddress, showsFeatures, specInAddress, type SpecInAddress, workspaceAddress, workspaceInAddress } from "./pageRoute";
 import { CHAT_MAX, CHAT_MIN, editorFits, type Fold as FoldName, loadPanels, loadWidths, NAV_MAX, NAV_MIN, PAGE_MIN, PAGE_WIDTH, PANEL_ON_LOAD, pageWidth, type PanelState, savePanels, saveWidths, showFold, toggleFold, Widths } from "./sideState";
 import { noticeText, pageTitle, showNotice } from "./notices";
 import CopyStyleDialog from "./CopyStyleDialog";
@@ -103,19 +103,21 @@ function fileName(file: string): string {
 /**
  * The Settings section the address names. The short address `/settings`
  * is swapped in place for the section's own one, so the address always
- * shows which section is open.
+ * shows which section is open. `/settings/features` with no `?showFF`
+ * opens General: Features is hidden without it.
  */
 function readAddress(): SettingsSection | undefined {
 
-    const section = pageInAddress();
+    const named = pageInAddress();
 
-    if (section !== undefined) {
+    if (named === undefined)
+        return undefined;
 
-        const address = settingsAddress(section);
+    const section = named === "features" && !showsFeatures(location.search) ? FIRST_SECTION : named;
+    const address = settingsAddress(section);
 
-        if (location.pathname !== address)
-            history.replaceState(null, "", address);
-    }
+    if (location.pathname !== address)
+        history.replaceState(null, "", address);
 
     return section;
 }

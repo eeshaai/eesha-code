@@ -4,7 +4,7 @@ import "./homeGuard";
 import { describe, expect, it } from "vitest";
 
 import { folderKey } from "../protocol";
-import { chatAddress, columnAddress, columnOfAddress, EVAL_PATH, evalAddress, evalOfAddress, evalShownOfAddress, PAGE_PATHS, pageOfPath, routeOf, SDD_PATH, sddAddress, sddOfAddress, setAddressBook, SETTINGS_PATHS, SETTINGS_SECTIONS, settingsAddress, WORKSPACE_PATH, workspaceAddress, workspaceOfAddress } from "../../web/pageRoute";
+import { chatAddress, columnAddress, columnOfAddress, EVAL_PATH, evalAddress, evalOfAddress, evalShownOfAddress, PAGE_PATHS, pageOfPath, routeOf, SDD_PATH, sddAddress, sddOfAddress, setAddressBook, SETTINGS_PATHS, SETTINGS_SECTIONS, settingsAddress, showsFeatures, WORKSPACE_PATH, workspaceAddress, workspaceOfAddress } from "../../web/pageRoute";
 
 describe("the Settings addresses", () => {
 
@@ -39,6 +39,17 @@ describe("the Settings addresses", () => {
 
         expect(settingsAddress("connectors")).toBe("/settings/connectors");
         expect(settingsAddress()).toBe("/settings/general");
+    });
+
+    it("shows Features only when the query has showFF, with any value", () => {
+
+        expect(showsFeatures("?showFF")).toBe(true);
+        expect(showsFeatures("?showFF=1")).toBe(true);
+        expect(showsFeatures("?a=b&showFF")).toBe(true);
+
+        expect(showsFeatures("")).toBe(false);
+        expect(showsFeatures("?showff")).toBe(false);
+        expect(showsFeatures("?other=showFF")).toBe(false);
     });
 
 

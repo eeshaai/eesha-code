@@ -23,7 +23,9 @@ import { applyFontSize } from "./theme";
  *   Runtimes    one card per runtime: its program, Set as default,
  *               the Enabled / Disabled switch, and its denied tools. Add a runtime below
  *               them, and Remove on the ones added.
- *   Features    the feature flags that matter here.
+ *   Features    the feature flags that matter here. Hidden: it opens
+ *               only at /settings/features?showFF typed by hand, and
+ *               only then is it in the menu.
  *   Storage     what the trash and old scratch folders hold.
  *
  * The UI library draws it: SettingsFrame for the menu and heading, and
@@ -306,7 +308,11 @@ export default function SettingsPage({ section }: {
         await send(what === "trash" ? API.emptyTrash : API.removeScratch, {});
     };
 
-    const sections = SECTIONS.map(one => ({ id: one.section, label: one.label, href: settingsAddress(one.section) }));
+    // Features is in the menu only while its own page is open, which needs
+    // `?showFF` typed by hand (App.tsx). No link here carries it.
+    const sections = SECTIONS
+        .filter(one => one.section !== "features" || section === "features")
+        .map(one => ({ id: one.section, label: one.label, href: settingsAddress(one.section) }));
     const title = SECTIONS.find(one => one.section === section)!.label;
 
     const frame = (body: React.ReactNode) => (

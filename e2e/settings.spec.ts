@@ -55,18 +55,26 @@ test("every settings section opens", async ({ page }) => {
     const errors = consoleErrors(page);
 
     await page.goto(eesha.url);
-    await page.goto(`${eesha.origin}/settings/general`);
+
+    // Features opens only with ?showFF typed in the address.
+    await page.goto(`${eesha.origin}/settings/features?showFF`);
+    await expect(page).toHaveURL(/\/settings\/features\?showFF$/);
+    await expect(page.getByRole("main").getByText(/Features/).first()).toBeVisible();
+
+    // Without it, its address opens General and the menu has no Features.
+    await page.goto(`${eesha.origin}/settings/features`);
+    await expect(page).toHaveURL(/\/settings\/general$/);
+    await expect(page.getByRole("link", { name: "Features (Experimental)", exact: true })).toHaveCount(0);
 
     for (const [link, address] of [
         ["Runtimes", "/settings/runtimes"],
-        ["Features (Experimental)", "/settings/features"],
         ["Storage", "/settings/storage"],
         ["Connectors", "/settings/connectors"]
     ] as const) {
 
         await page.getByRole("link", { name: link, exact: true }).click();
         await expect(page).toHaveURL(new RegExp(`${address}$`));
-        await expect(page.getByRole("main").getByText(link === "Features (Experimental)" ? /Features/ : link).first()).toBeVisible();
+        await expect(page.getByRole("main").getByText(link).first()).toBeVisible();
     }
 
     // The connectors page checks the az and gh sign-ins first, which can take a while.

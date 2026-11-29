@@ -14,6 +14,8 @@
  *                        a session in no workspace
  *   /settings/<section>  Settings: general, connectors, memory, runtimes,
  *                        features, storage. Plain /settings is General.
+ *                        Features opens only with `?showFF` typed by
+ *                        hand: no link adds it.
  *   /eval                the Evaluator: every evaluation, and a form to
  *                        make one.
  *   /eval/<name>         one evaluation: its variants' chats side by side.
@@ -167,6 +169,19 @@ export function specInAddress(): SpecInAddress | undefined {
     const folder = query.get("specFolder") || undefined;
 
     return spec && location.pathname.replace(/\/+$/, "") !== SDD_PATH ? { spec, ...(folder ? { folder } : {}) } : undefined;
+}
+
+/**
+ * The query word that opens the Features section of Settings. Only typed
+ * by hand: no link in the app adds it. Without it, `/settings/features`
+ * opens General.
+ */
+export const SHOW_FEATURES = "showFF";
+
+/** Whether a query has `showFF` in it. Any value counts, an empty one too. */
+export function showsFeatures(search: string): boolean {
+
+    return new URLSearchParams(search).has(SHOW_FEATURES);
 }
 
 /** A Settings section's address. */
