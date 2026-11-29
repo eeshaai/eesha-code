@@ -199,7 +199,7 @@ const GITHUB_ISSUES: GithubSourceModule = {
             name: "gh_comment_issue",
             description: "Add a comment to a GitHub issue. The person is asked first.",
             inputSchema: schema({ repo: REPO_INPUT, number: NUMBER_INPUT, body: { type: "string", description: "Markdown." } }, ["number", "body"]),
-            describe: args => `Comment on issue ${String(args.repo ?? "")}#${String(args.number)}:\n\n${String(args.body ?? "")}`,
+            describe: (args, context) => `Comment on issue ${repoFor(context.config, args.repo)}#${String(args.number)}:\n\n${String(args.body ?? "")}`,
             run: async (args, context) => {
 
                 const repo = repoFor(context.config, args.repo);
@@ -224,7 +224,7 @@ const GITHUB_ISSUES: GithubSourceModule = {
                 labels: LIST_INPUT("Label names."),
                 assignees: LIST_INPUT("GitHub logins.")
             }, ["title"]),
-            describe: args => `Open an issue in ${String(args.repo ?? "")}: "${String(args.title)}"${Array.isArray(args.labels) && args.labels.length ? ` labelled ${args.labels.join(", ")}` : ""}${args.body ? `\n\n${String(args.body)}` : ""}`,
+            describe: (args, context) => `Open an issue in ${repoFor(context.config, args.repo)}: "${String(args.title)}"${Array.isArray(args.labels) && args.labels.length ? ` labelled ${args.labels.join(", ")}` : ""}${args.body ? `\n\n${String(args.body)}` : ""}`,
             run: async (args, context) => {
 
                 const repo = repoFor(context.config, args.repo);
@@ -255,7 +255,7 @@ const GITHUB_ISSUES: GithubSourceModule = {
                 labels: LIST_INPUT("Label names - replace the old ones."),
                 assignees: LIST_INPUT("GitHub logins - replace the old ones.")
             }, ["number"]),
-            describe: args => {
+            describe: (args, context) => {
 
                 const changes = [
                     args.state ? `state to ${String(args.state)}${args.reason ? ` (${String(args.reason)})` : ""}` : "",
@@ -265,7 +265,7 @@ const GITHUB_ISSUES: GithubSourceModule = {
                     Array.isArray(args.assignees) ? `assignees to ${args.assignees.join(", ") || "none"}` : ""
                 ].filter(Boolean);
 
-                return `Change issue ${String(args.repo ?? "")}#${String(args.number)}: ${changes.join("; ") || "nothing"}`;
+                return `Change issue ${repoFor(context.config, args.repo)}#${String(args.number)}: ${changes.join("; ") || "nothing"}`;
             },
             run: async (args, context) => {
 

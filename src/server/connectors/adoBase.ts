@@ -68,6 +68,16 @@ export function projectFor(config: AdoConfig, given: unknown): AdoProject {
     return found;
 }
 
+/**
+ * The project a write's question names, worked out by the same check the
+ * write uses. A project out of reach is refused here, before the person
+ * is asked.
+ */
+export function projectNamed(config: AdoConfig, given: unknown): string {
+
+    return projectLabel(projectFor(config, given));
+}
+
 /** Whether a name holds what is typed, with dashes, spaces and case not counting. */
 export function matches(name: string, query: string): boolean {
 

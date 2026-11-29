@@ -521,7 +521,7 @@ const GITHUB_ACTIONS: GithubSourceModule = {
                 ref: { type: "string", description: "A branch or tag. Default: the default branch." },
                 inputs: { type: "object", description: "The workflow's inputs, name to value." }
             }, ["workflow"]),
-            describe: args => `Start the ${String(args.workflow)} workflow${args.repo ? ` in ${String(args.repo)}` : ""}${args.ref ? ` on ${String(args.ref)}` : ""}${args.inputs ? ` with ${JSON.stringify(args.inputs)}` : ""}`,
+            describe: (args, context) => `Start the ${String(args.workflow)} workflow in ${repoFor(context.config, args.repo)}${args.ref ? ` on ${String(args.ref)}` : ""}${args.inputs ? ` with ${JSON.stringify(args.inputs)}` : ""}`,
             run: async (args, context) => {
 
                 const repo = repoFor(context.config, args.repo);
@@ -544,7 +544,7 @@ const GITHUB_ACTIONS: GithubSourceModule = {
             name: "gh_rerun_workflow_run",
             description: "Run a GitHub Actions run again - only its failed jobs by default. The person is asked first.",
             inputSchema: schema({ repo: REPO_INPUT, run: RUN_INPUT, all: { type: "boolean", description: "Run every job again, not only the failed ones." } }, ["run"]),
-            describe: args => `Run ${args.all ? "all jobs" : "the failed jobs"} of run ${String(args.run)} again${args.repo ? ` in ${String(args.repo)}` : ""}`,
+            describe: (args, context) => `Run ${args.all ? "all jobs" : "the failed jobs"} of run ${String(args.run)} again in ${repoFor(context.config, args.repo)}`,
             run: async (args, context) => {
 
                 const repo = repoFor(context.config, args.repo);
@@ -560,7 +560,7 @@ const GITHUB_ACTIONS: GithubSourceModule = {
             name: "gh_cancel_workflow_run",
             description: "Cancel a GitHub Actions run that is still going. The person is asked first.",
             inputSchema: schema({ repo: REPO_INPUT, run: RUN_INPUT }, ["run"]),
-            describe: args => `Cancel run ${String(args.run)}${args.repo ? ` in ${String(args.repo)}` : ""}`,
+            describe: (args, context) => `Cancel run ${String(args.run)} in ${repoFor(context.config, args.repo)}`,
             run: async (args, context) => {
 
                 const repo = repoFor(context.config, args.repo);
@@ -711,7 +711,7 @@ const GITHUB_RELEASES: GithubSourceModule = {
                 draft: { type: "boolean", description: "Default true." },
                 prerelease: { type: "boolean" }
             }, ["tag"]),
-            describe: args => `Make ${args.draft === false ? "and publish " : "a draft of "}release ${String(args.tag)}${args.repo ? ` in ${String(args.repo)}` : ""}${args.name ? ` "${String(args.name)}"` : ""}${args.target ? ` from ${String(args.target)}` : ""}${args.notes ? `:\n\n${String(args.notes)}` : ""}`,
+            describe: (args, context) => `Make ${args.draft === false ? "and publish " : "a draft of "}release ${String(args.tag)} in ${repoFor(context.config, args.repo)}${args.name ? ` "${String(args.name)}"` : ""}${args.target ? ` from ${String(args.target)}` : ""}${args.notes ? `:\n\n${String(args.notes)}` : ""}`,
             run: async (args, context) => {
 
                 const repo = repoFor(context.config, args.repo);

@@ -1,6 +1,6 @@
 import type { PathMatch } from "../../shared/composeFiles";
 import {
-    adoTool as tool, API_VERSION, branchRef, enc, matches, orgApi, PROJECT, projectApi, projectFor, projectLabel, searchApi, web,
+    adoTool as tool, API_VERSION, branchRef, enc, matches, orgApi, PROJECT, projectApi, projectFor, projectLabel, projectNamed, searchApi, web,
     type AdoContext, type AdoSourceModule
 } from "./adoBase";
 import { pathKey, pathName, type AdoProject } from "./config";
@@ -438,7 +438,7 @@ const ADO_PULLS: AdoSourceModule = {
                 file: { type: "string", description: "A changed file's path, like /src/app.ts, to comment on a line." },
                 line: { type: "integer", description: "The line in the new version of the file." }
             }, ["id", "text"]),
-            describe: args => `Comment on pull request ${String(args.id)}${args.file ? ` at ${String(args.file)}${args.line ? `:${String(args.line)}` : ""}` : ""}:\n\n${String(args.text ?? "")}`,
+            describe: (args, context) => `Comment on pull request ${String(args.id)} in ${projectNamed(context.config, args.project)}${args.file ? ` at ${String(args.file)}${args.line ? `:${String(args.line)}` : ""}` : ""}:\n\n${String(args.text ?? "")}`,
             run: async (args, context) => {
 
                 const project = projectFor(context.config, args.project);
@@ -471,7 +471,7 @@ const ADO_PULLS: AdoSourceModule = {
                 description: { type: "string", description: "Markdown." },
                 draft: { type: "boolean" }
             }, ["repo", "title", "from"]),
-            describe: args => `Open a ${args.draft ? "draft " : ""}pull request in ${String(args.repo)}: "${String(args.title)}" from ${String(args.from)}${args.into ? ` into ${String(args.into)}` : ""}`,
+            describe: (args, context) => `Open a ${args.draft ? "draft " : ""}pull request in ${String(args.repo)} of ${projectNamed(context.config, args.project)}: "${String(args.title)}" from ${String(args.from)}${args.into ? ` into ${String(args.into)}` : ""}`,
             run: async (args, context) => {
 
                 const project = projectFor(context.config, args.project);
@@ -504,7 +504,7 @@ const ADO_PULLS: AdoSourceModule = {
                 id: { type: "integer" },
                 vote: { type: "string", enum: ["approve", "approve-with-suggestions", "wait-for-author", "reject", "reset"] }
             }, ["id", "vote"]),
-            describe: args => `Vote "${String(args.vote)}" on pull request ${String(args.id)}`,
+            describe: (args, context) => `Vote "${String(args.vote)}" on pull request ${String(args.id)} in ${projectNamed(context.config, args.project)}`,
             run: async (args, context) => {
 
                 const project = projectFor(context.config, args.project);
@@ -533,7 +533,7 @@ const ADO_PULLS: AdoSourceModule = {
                 mergeStrategy: { type: "string", enum: ["noFastForward", "squash", "rebase", "rebaseMerge"], description: "Default: the repo's own." },
                 deleteSourceBranch: { type: "boolean" }
             }, ["id"]),
-            describe: args => `Complete (merge) pull request ${String(args.id)}${args.mergeStrategy ? ` with ${String(args.mergeStrategy)}` : ""}${args.deleteSourceBranch ? ", deleting its branch" : ""}`,
+            describe: (args, context) => `Complete (merge) pull request ${String(args.id)} in ${projectNamed(context.config, args.project)}${args.mergeStrategy ? ` with ${String(args.mergeStrategy)}` : ""}${args.deleteSourceBranch ? ", deleting its branch" : ""}`,
             run: async (args, context) => {
 
                 const project = projectFor(context.config, args.project);

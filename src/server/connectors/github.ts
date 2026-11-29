@@ -400,11 +400,18 @@ export const GITHUB_TOOLS: readonly GithubTool[] = [
         name: "gh_comment_pull_request",
         description: "Add a comment to a GitHub pull request. The person is asked first.",
         inputSchema: schema({ repo: REPO_INPUT, number: { type: "integer" }, body: { type: "string", description: "Markdown." } }, ["number", "body"]),
-        describe: args => `Comment on pull request ${String(args.repo ?? "")}#${String(args.number)}:\n\n${String(args.body ?? "")}`,
+        describe: (args, context) => `Comment on pull request ${repoFor(context.config, args.repo)}#${String(args.number)}:\n\n${String(args.body ?? "")}`,
         run: async (args, context) => {
 
             const repo = repoFor(context.config, args.repo);
-            const comment = await context.api<{ html_url: string }>(`${repoApi(repo)}/issues/${whole(args, "number", true)}/comments`, {
+            const number = whole(args, "number", true);
+
+            // GitHub takes pull request comments on /issues, which would
+            // also put the comment on an issue that has this number.
+            if (!await pullIn(context, repo, number))
+                throw new ToolError(`${repo}#${number} is not a pull request.`);
+
+            const comment = await context.api<{ html_url: string }>(`${repoApi(repo)}/issues/${number}/comments`, {
                 method: "POST",
                 body: { body: text(args, "body", true) }
             });
@@ -424,7 +431,7 @@ export const GITHUB_TOOLS: readonly GithubTool[] = [
             body: { type: "string", description: "Markdown." },
             draft: { type: "boolean" }
         }, ["title", "head"]),
-        describe: args => `Open a ${args.draft ? "draft " : ""}pull request in ${String(args.repo ?? "")}: "${String(args.title)}" from ${String(args.head)}${args.base ? ` into ${String(args.base)}` : ""}`,
+        describe: (args, context) => `Open a ${args.draft ? "draft " : ""}pull request in ${repoFor(context.config, args.repo)}: "${String(args.title)}" from ${String(args.head)}${args.base ? ` into ${String(args.base)}` : ""}`,
         run: async (args, context) => {
 
             const repo = repoFor(context.config, args.repo);
@@ -446,7 +453,7 @@ export const GITHUB_TOOLS: readonly GithubTool[] = [
         name: "gh_approve_pull_request",
         description: "Approve a GitHub pull request, with an optional comment. The person is asked first.",
         inputSchema: schema({ repo: REPO_INPUT, number: { type: "integer" }, body: { type: "string" } }, ["number"]),
-        describe: args => `Approve pull request ${String(args.repo ?? "")}#${String(args.number)}${args.body ? `:\n\n${String(args.body)}` : ""}`,
+        describe: (args, context) => `Approve pull request ${repoFor(context.config, args.repo)}#${String(args.number)}${args.body ? `:\n\n${String(args.body)}` : ""}`,
         run: async (args, context) => {
 
             const repo = repoFor(context.config, args.repo);

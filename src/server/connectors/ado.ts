@@ -1,7 +1,7 @@
 import type { PathMatch } from "../../shared/composeFiles";
 import { pathKey, pathName, sameText, type Access, type AdoConfig, type AdoProject, type AdoSource } from "./config";
 import {
-    adoTool as tool, API_VERSION, branchRef, enc, matches, orgApi, PROJECT, projectApi, projectFor, projectLabel, releaseApi, web,
+    adoTool as tool, API_VERSION, branchRef, enc, matches, orgApi, PROJECT, projectApi, projectFor, projectLabel, projectNamed, releaseApi, web,
     type AdoContext, type AdoSourceModule, type AdoTool
 } from "./adoBase";
 import { ADO_CODE_MODULES } from "./adoCode";
@@ -731,7 +731,7 @@ export const ADO_TOOLS: readonly AdoTool[] = [
         name: "ado_add_work_item_comment",
         description: "Add a comment to an Azure DevOps work item. The person is asked first.",
         inputSchema: schema({ project: PROJECT, id: { type: "integer" }, text: { type: "string", description: "Plain text. Line breaks are kept." } }, ["id", "text"]),
-        describe: args => `Add a comment to work item ${String(args.id)}:\n\n${String(args.text ?? "")}`,
+        describe: (args, context) => `Add a comment to work item ${String(args.id)} in ${projectNamed(context.config, args.project)}:\n\n${String(args.text ?? "")}`,
         run: async (args, context) => {
 
             const project = projectFor(context.config, args.project);
@@ -756,7 +756,7 @@ export const ADO_TOOLS: readonly AdoTool[] = [
             id: { type: "integer" },
             fields: { type: "object", description: "Field name to new value, like { \"System.State\": \"Resolved\" }." }
         }, ["id", "fields"]),
-        describe: args => `Change work item ${String(args.id)}:\n\n${JSON.stringify(args.fields, undefined, 2)}`,
+        describe: (args, context) => `Change work item ${String(args.id)} in ${projectNamed(context.config, args.project)}:\n\n${JSON.stringify(args.fields, undefined, 2)}`,
         run: async (args, context) => {
 
             const project = projectFor(context.config, args.project);
@@ -784,7 +784,7 @@ export const ADO_TOOLS: readonly AdoTool[] = [
             title: { type: "string" },
             fields: { type: "object", description: "More fields, like { \"System.Description\": \"...\" }." }
         }, ["type", "title"]),
-        describe: args => `Create a ${String(args.type)}: "${String(args.title)}"${args.fields ? `\n\n${JSON.stringify(args.fields, undefined, 2)}` : ""}`,
+        describe: (args, context) => `Create a ${String(args.type)} in ${projectNamed(context.config, args.project)}: "${String(args.title)}"${args.fields ? `\n\n${JSON.stringify(args.fields, undefined, 2)}` : ""}`,
         run: async (args, context) => {
 
             const project = projectFor(context.config, args.project);
@@ -897,7 +897,7 @@ export const ADO_TOOLS: readonly AdoTool[] = [
             branch: { type: "string", description: "main or refs/heads/main. Default: the pipeline's own." },
             parameters: { type: "object", description: "The pipeline's runtime parameters, name to value." }
         }, ["pipelineId"]),
-        describe: args => `Start a run of build pipeline ${String(args.pipelineId)}${args.branch ? ` on ${String(args.branch)}` : ""}${args.parameters ? `\n\n${JSON.stringify(args.parameters, undefined, 2)}` : ""}`,
+        describe: (args, context) => `Start a run of build pipeline ${String(args.pipelineId)} in ${projectNamed(context.config, args.project)}${args.branch ? ` on ${String(args.branch)}` : ""}${args.parameters ? `\n\n${JSON.stringify(args.parameters, undefined, 2)}` : ""}`,
         run: async (args, context) => {
 
             const project = projectFor(context.config, args.project);
@@ -923,7 +923,7 @@ export const ADO_TOOLS: readonly AdoTool[] = [
         name: "ado_cancel_build_run",
         description: "Cancel an Azure DevOps build run that is still going. The person is asked first.",
         inputSchema: schema({ project: PROJECT, id: { type: "integer" } }, ["id"]),
-        describe: args => `Cancel build run ${String(args.id)}`,
+        describe: (args, context) => `Cancel build run ${String(args.id)} in ${projectNamed(context.config, args.project)}`,
         run: async (args, context) => {
 
             const project = projectFor(context.config, args.project);
@@ -1013,7 +1013,7 @@ export const ADO_TOOLS: readonly AdoTool[] = [
         name: "ado_start_release",
         description: "Create and start a new Azure DevOps release from a release pipeline, with its default artifact versions. The person is asked first.",
         inputSchema: schema({ project: PROJECT, pipelineId: { type: "integer" }, description: { type: "string" } }, ["pipelineId"]),
-        describe: args => `Start a new release of release pipeline ${String(args.pipelineId)}${args.description ? `: ${String(args.description)}` : ""}`,
+        describe: (args, context) => `Start a new release of release pipeline ${String(args.pipelineId)} in ${projectNamed(context.config, args.project)}${args.description ? `: ${String(args.description)}` : ""}`,
         run: async (args, context) => {
 
             const project = projectFor(context.config, args.project);
@@ -1030,7 +1030,7 @@ export const ADO_TOOLS: readonly AdoTool[] = [
         name: "ado_retry_release_stage",
         description: "Deploy one stage of an Azure DevOps release again - for a stage that failed or was not deployed. The person is asked first.",
         inputSchema: schema({ project: PROJECT, releaseId: { type: "integer" }, stageId: { type: "integer", description: "From ado_read_release." }, comment: { type: "string" } }, ["releaseId", "stageId"]),
-        describe: args => `Deploy stage ${String(args.stageId)} of release ${String(args.releaseId)} again`,
+        describe: (args, context) => `Deploy stage ${String(args.stageId)} of release ${String(args.releaseId)} again in ${projectNamed(context.config, args.project)}`,
         run: async (args, context) => {
 
             const project = projectFor(context.config, args.project);

@@ -519,15 +519,15 @@ export class Connectors {
 
         try {
 
+            const context = found.connector === "ado" ? this.adoContext(config) : this.githubContext(config);
+
             if (found.write) {
 
-                const allowed = await ask({ connector: found.connector, tool: found.name, text: found.describe?.(input) ?? found.name });
+                const allowed = await ask({ connector: found.connector, tool: found.name, text: found.describe?.(input, context!) ?? found.name });
 
                 if (!allowed)
                     return { text: "The person said no. Nothing was changed.", isError: true };
             }
-
-            const context = found.connector === "ado" ? this.adoContext(config) : this.githubContext(config);
 
             try {
 

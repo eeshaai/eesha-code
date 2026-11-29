@@ -22,8 +22,13 @@ export interface ToolDef<Context = unknown> {
 
     write: boolean;
 
-    /** For a write: what it will do, said to the person before it runs. */
-    describe?(args: Record<string, unknown>): string;
+    /**
+     * For a write: what it will do, said to the person before it runs.
+     * It gets the context so it can name the repo a write goes to when
+     * the AI left it out. A ToolError here refuses the call before the
+     * person is asked.
+     */
+    describe?(args: Record<string, unknown>, context: Context): string;
 
     run(args: Record<string, unknown>, context: Context): Promise<unknown>;
 }

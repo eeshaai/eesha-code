@@ -5,9 +5,11 @@ import * as fs from "fs";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ADO_SOURCES, checkConnector, GITHUB_SOURCES, readConnectors, saveConnector, type ConnectorsConfig } from "../connectors/config";
+import { accessAllowed, ADO_SOURCES, checkConnector, GITHUB_SOURCES, readConnectors, saveConnector, type ConnectorsConfig } from "../connectors/config";
 import type { AdoChoices, ConnectorAccess, GithubChoices } from "../protocol";
+import { adoToolsFor } from "../connectors/ado";
 import { Connectors, pathsIn } from "../connectors/Connectors";
+import { githubToolsFor } from "../connectors/github";
 import { parseRemote } from "../connectors/remotes";
 import { eeshaPath } from "../paths";
 
@@ -19,13 +21,14 @@ import { eeshaPath } from "../paths";
 /** A fake fetch: the first route whose pattern the URL matches answers. Text is sent as it is, anything else as JSON. */
 function fakeFetch(routes: [RegExp, unknown, number?][]) {
 
-    const calls: { url: string; method: string; body?: unknown }[] = [];
+    const calls: { url: string; method: string; body?: unknown; contentType?: string }[] = [];
 
     const fetcher = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
 
         const text = String(url);
+        const contentType = (init?.headers as Record<string, string> | undefined)?.["Content-Type"];
 
-        calls.push({ url: text, method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : undefined });
+        calls.push({ url: text, method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : undefined, ...(contentType ? { contentType } : {}) });
 
         const found = routes.find(([pattern]) => pattern.test(text));
 
@@ -196,7 +199,7 @@ describe("Connectors", () => {
 
         const no = await service.call("ado_add_work_item_comment", { id: 12345, text: "Fixed <b>it</b>\nin 1.2" }, async question => {
 
-            expect(question).toEqual({ connector: "ado", tool: "ado_add_work_item_comment", text: "Add a comment to work item 12345:\n\nFixed <b>it</b>\nin 1.2" });
+            expect(question).toEqual({ connector: "ado", tool: "ado_add_work_item_comment", text: "Add a comment to work item 12345 in contoso/Web App:\n\nFixed <b>it</b>\nin 1.2" });
 
             return false;
         });
@@ -396,7 +399,7 @@ describe("ADO sources beyond work items and pipelines", () => {
         const result = await service.call("ado_vote_pull_request", { id: 41, vote: "approve" }, ask);
 
         expect(result.isError).toBeUndefined();
-        expect(ask).toHaveBeenCalledWith(expect.objectContaining({ text: "Vote \"approve\" on pull request 41" }));
+        expect(ask).toHaveBeenCalledWith(expect.objectContaining({ text: "Vote \"approve\" on pull request 41 in contoso/Shop" }));
         expect(calls.at(-1)).toEqual(expect.objectContaining({ method: "PUT", body: { vote: 10 } }));
         expect(calls.at(-1)!.url).toContain("/git/repositories/r1/pullRequests/41/reviewers/me-1");
     });
@@ -606,5 +609,503 @@ describe("mine", () => {
         expect(await service.search(["ado", "mine", "pulls"], "")).toEqual([{ name: "contoso/Web-App#41", detail: "web - Fix login - mine, review", leaf: true }]);
         expect((await service.references(">ado>mine>pulls>contoso/Web-App#41")).lines[0]).toContain("ADO pull request 41 in contoso/Web App");
         expect((await service.references(">ado>mine>pulls>41")).note).toContain("write it as org/project#id");
+    });
+});
+
+/** Every source at the most it may have: write, or read for a source that is read only. */
+function highest<Source extends string>(connector: "ado" | "github", sources: readonly Source[]): Record<Source, ConnectorAccess> {
+
+    return Object.fromEntries(sources.map(source => [source, accessAllowed(connector, source, "write") ? "write" : "read"])) as Record<Source, ConnectorAccess>;
+}
+
+/** Every source read only. */
+function readOnly<Source extends string>(sources: readonly Source[]): Record<Source, ConnectorAccess> {
+
+    return Object.fromEntries(sources.map(source => [source, "read"])) as Record<Source, ConnectorAccess>;
+}
+
+const ADO_ALL: ConnectorsConfig = { ado: { reach: [{ org: "contoso", project: "Web App" }], sources: highest("ado", ADO_SOURCES) } };
+
+const GITHUB_ALL: ConnectorsConfig = { github: { reach: ["octocat/hello"], sources: highest("github", GITHUB_SOURCES) } };
+
+/** Every tool that changes something in ADO or GitHub. A new one fails the first test below until it is added here and given its own test. */
+const WRITE_TOOLS = [
+    "ado_add_work_item_comment", "ado_update_work_item", "ado_create_work_item",
+    "ado_start_build_run", "ado_cancel_build_run", "ado_start_release", "ado_retry_release_stage",
+    "ado_comment_pull_request", "ado_create_pull_request", "ado_vote_pull_request", "ado_complete_pull_request",
+    "gh_comment_pull_request", "gh_create_pull_request", "gh_approve_pull_request",
+    "gh_run_workflow", "gh_rerun_workflow_run", "gh_cancel_workflow_run", "gh_create_release",
+    "gh_comment_issue", "gh_create_issue", "gh_update_issue"
+];
+
+const JSON_BODY = "application/json";
+
+describe("connector writes", () => {
+
+    it("are exactly the tools listed here", () => {
+
+        const writes = [...adoToolsFor(ADO_ALL.ado!.sources), ...githubToolsFor(GITHUB_ALL.github!.sources)].filter(one => one.write).map(one => one.name);
+
+        expect([...writes].sort()).toEqual([...WRITE_TOOLS].sort());
+    });
+
+    it("are never offered when every source is on Read", () => {
+
+        expect([...adoToolsFor(readOnly(ADO_SOURCES)), ...githubToolsFor(readOnly(GITHUB_SOURCES))].filter(one => one.write)).toEqual([]);
+    });
+
+    it("each asks the person first, and sends nothing on a no", async () => {
+
+        for (const name of WRITE_TOOLS) {
+
+            const ado = name.startsWith("ado_");
+            const { service, calls } = connectors(ado ? ADO_ALL : GITHUB_ALL);
+            const ask = vi.fn(async () => false);
+
+            expect(await service.call(name, {}, ask), name).toEqual({ text: "The person said no. Nothing was changed.", isError: true });
+            expect(ask, name).toHaveBeenCalledTimes(1);
+            expect(ask, name).toHaveBeenCalledWith({ connector: ado ? "ado" : "github", tool: name, text: expect.stringMatching(/\S/) });
+            expect(calls, name).toEqual([]);
+        }
+    });
+
+    it("change nothing outside reach, even after a yes", async () => {
+
+        const ado = connectors(ADO_ALL);
+        const adoAsk = vi.fn(async () => true);
+        const outsideProject = await ado.service.call("ado_create_work_item", { project: "fabrikam/Ops", type: "Bug", title: "x" }, adoAsk);
+
+        expect(outsideProject).toEqual({ text: "fabrikam/Ops is not in reach. In reach: contoso/Web App.", isError: true });
+        expect(ado.calls).toEqual([]);
+
+        // The question names the project, so a project out of reach is refused before it.
+        expect(adoAsk).not.toHaveBeenCalled();
+
+        const github = connectors(GITHUB_ALL);
+        const githubAsk = vi.fn(async () => true);
+        const outsideRepo = await github.service.call("gh_create_issue", { repo: "someone/else", title: "x" }, githubAsk);
+
+        expect(outsideRepo).toEqual({ text: "someone/else is not in reach. In reach: octocat/hello.", isError: true });
+        expect(github.calls).toEqual([]);
+
+        // The question names the repo, so a repo out of reach is refused before it.
+        expect(githubAsk).not.toHaveBeenCalled();
+    });
+
+    it("name the project on every ADO question, also when the AI leaves it out", async () => {
+
+        const twoProjects: ConnectorsConfig = { ado: { reach: [{ org: "contoso", project: "Web App" }, { org: "contoso", project: "Shop" }], sources: highest("ado", ADO_SOURCES) } };
+
+        for (const name of WRITE_TOOLS.filter(one => one.startsWith("ado_"))) {
+
+            const ask = vi.fn(async () => false);
+
+            await connectors(ADO_ALL).service.call(name, {}, ask);
+            expect(ask, name).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining("contoso/Web App") }));
+
+            const named = vi.fn(async () => false);
+
+            await connectors(twoProjects).service.call(name, { project: "contoso/Shop" }, named);
+            expect(named, name).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining("contoso/Shop") }));
+
+            const unnamed = vi.fn(async () => true);
+            const { service, calls } = connectors(twoProjects);
+
+            expect(await service.call(name, {}, unnamed), name).toEqual({ text: "Say which project: contoso/Web App, contoso/Shop.", isError: true });
+            expect(unnamed, name).not.toHaveBeenCalled();
+            expect(calls, name).toEqual([]);
+        }
+    });
+
+    it("name the repo on every GitHub question, also when the AI leaves it out", async () => {
+
+        const twoRepos: ConnectorsConfig = { github: { reach: ["octocat/hello", "octocat/tools"], sources: highest("github", GITHUB_SOURCES) } };
+
+        for (const name of WRITE_TOOLS.filter(one => one.startsWith("gh_"))) {
+
+            const ask = vi.fn(async () => false);
+
+            await connectors(GITHUB_ALL).service.call(name, {}, ask);
+            expect(ask, name).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining("octocat/hello") }));
+
+            const named = vi.fn(async () => false);
+
+            await connectors(twoRepos).service.call(name, { repo: "octocat/tools" }, named);
+            expect(named, name).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining("octocat/tools") }));
+
+            const unnamed = vi.fn(async () => true);
+            const { service, calls } = connectors(twoRepos);
+
+            expect(await service.call(name, {}, unnamed), name).toEqual({ text: "Say which repo, as owner/name. In reach: octocat/hello, octocat/tools.", isError: true });
+            expect(unnamed, name).not.toHaveBeenCalled();
+            expect(calls, name).toEqual([]);
+        }
+    });
+
+    it("forget the kept lists afterwards, also after a write that failed", async () => {
+
+        const { service, calls } = connectors(ADO_ALL, [
+            [/repositories\/r1\/pullrequests/, { message: "An active pull request for the source and target branch already exists." }, 409],
+            [/git\/repositories\?/, { value: [{ id: "r1", name: "web", defaultBranch: "refs/heads/main" }] }]
+        ]);
+        const listed = () => calls.filter(call => /git\/repositories\?/.test(call.url)).length;
+
+        await service.search(["ado", "repos"], "");
+        await service.search(["ado", "repos"], "");
+
+        expect(listed()).toBe(1);
+
+        const failed = await service.call("ado_create_pull_request", { repo: "web", title: "Fix", from: "fix" }, async () => true);
+
+        expect(failed.isError).toBe(true);
+        expect(failed.text).toContain("409");
+
+        await service.search(["ado", "repos"], "");
+
+        expect(listed()).toBe(2);
+    });
+});
+
+describe("ADO writes", () => {
+
+    const API = "https://dev.azure.com/contoso/Web%20App/_apis";
+    const RELEASE_API = "https://vsrm.dev.azure.com/contoso/Web%20App/_apis";
+
+    const PULL = {
+        pullRequestId: 41, title: "Fix login", status: "active", sourceRefName: "refs/heads/fix", targetRefName: "refs/heads/main",
+        repository: { id: "r1", name: "web" }, lastMergeSourceCommit: { commitId: "abc" }
+    };
+
+    it("changes a work item's fields with one JSON patch", async () => {
+
+        const { service, calls } = connectors(ADO_ALL, [[/wit\/workitems\/12345/, WORK_ITEM]]);
+        const ask = vi.fn(async () => true);
+
+        const result = await service.call("ado_update_work_item", { id: 12345, fields: { "System.State": "Resolved", "System.AssignedTo": "ana@contoso.com" } }, ask);
+
+        expect(result.isError).toBeUndefined();
+        expect(ask).toHaveBeenCalledWith(expect.objectContaining({
+            text: "Change work item 12345 in contoso/Web App:\n\n{\n  \"System.State\": \"Resolved\",\n  \"System.AssignedTo\": \"ana@contoso.com\"\n}"
+        }));
+        expect(calls.at(-1)).toEqual({
+            url: "https://dev.azure.com/contoso/_apis/wit/workitems/12345?api-version=7.1",
+            method: "PATCH",
+            body: [
+                { op: "add", path: "/fields/System.State", value: "Resolved" },
+                { op: "add", path: "/fields/System.AssignedTo", value: "ana@contoso.com" }
+            ],
+            contentType: "application/json-patch+json"
+        });
+    });
+
+    it("will not change a work item of a project out of reach, or a field that is not a name", async () => {
+
+        const elsewhere = { ...WORK_ITEM, fields: { ...WORK_ITEM.fields, "System.TeamProject": "Shop" } };
+        const { service, calls } = connectors(ADO_ALL, [[/wit\/workitems\/12345/, elsewhere]]);
+
+        const other = await service.call("ado_update_work_item", { id: 12345, fields: { "System.State": "Closed" } }, async () => true);
+
+        expect(other).toEqual({ text: "Work item 12345 is not in contoso/Web App, or cannot be read.", isError: true });
+        expect(calls.map(call => call.method)).toEqual(["GET"]);
+
+        calls.length = 0;
+
+        expect((await service.call("ado_update_work_item", { id: 12345, fields: { "System.State; drop": "x" } }, async () => true)).text).toBe("System.State; drop is not a field name.");
+        expect((await service.call("ado_update_work_item", { id: 12345, fields: {} }, async () => true)).text).toBe("Give at least one field to change.");
+        expect(calls).toEqual([]);
+    });
+
+    it("creates a work item with its title first, then the other fields", async () => {
+
+        const { service, calls } = connectors(ADO_ALL, [[/wit\/workitems\/\$/, { id: 77, fields: { "System.Title": "Slow login", "System.WorkItemType": "User Story", "System.State": "New" } }]]);
+
+        const result = await service.call("ado_create_work_item", { type: "User Story", title: "Slow login", fields: { "System.Description": "Takes 9 s" } }, async () => true);
+
+        expect(JSON.parse(result.text)).toEqual(expect.objectContaining({ created: true, link: "https://dev.azure.com/contoso/Web%20App/_workitems/edit/77" }));
+        expect(calls).toEqual([{
+            url: `${API}/wit/workitems/$User%20Story?api-version=7.1`,
+            method: "POST",
+            body: [
+                { op: "add", path: "/fields/System.Title", value: "Slow login" },
+                { op: "add", path: "/fields/System.Description", value: "Takes 9 s" }
+            ],
+            contentType: "application/json-patch+json"
+        }]);
+    });
+
+    it("starts a build run on a branch with its parameters, and refuses parameters that are not an object", async () => {
+
+        const { service, calls } = connectors(ADO_ALL, [[/build\/builds\?/, { id: 9, buildNumber: "20261129.1", status: "notStarted", definition: { name: "Web-CI" } }]]);
+        const ask = vi.fn(async () => true);
+
+        const result = await service.call("ado_start_build_run", { pipelineId: 3, branch: "main", parameters: { env: "test" } }, ask);
+
+        expect(JSON.parse(result.text)).toEqual(expect.objectContaining({ action: "started", id: 9, link: "https://dev.azure.com/contoso/Web%20App/_build/results?buildId=9" }));
+        expect(ask).toHaveBeenCalledWith(expect.objectContaining({ text: "Start a run of build pipeline 3 in contoso/Web App on main\n\n{\n  \"env\": \"test\"\n}" }));
+        expect(calls).toEqual([{
+            url: `${API}/build/builds?api-version=7.1`,
+            method: "POST",
+            body: { definition: { id: 3 }, sourceBranch: "refs/heads/main", templateParameters: { env: "test" } },
+            contentType: JSON_BODY
+        }]);
+
+        const wrong = await service.call("ado_start_build_run", { pipelineId: 3, parameters: ["env=test"] }, async () => true);
+
+        expect(wrong).toEqual({ text: "parameters must be an object of name to value.", isError: true });
+        expect(calls).toHaveLength(1);
+    });
+
+    it("cancels a build run", async () => {
+
+        const { service, calls } = connectors(ADO_ALL, [[/build\/builds\/9\?/, { id: 9, status: "cancelling" }]]);
+
+        expect(JSON.parse((await service.call("ado_cancel_build_run", { id: 9 }, async () => true)).text)).toEqual(expect.objectContaining({ cancelling: true, id: 9 }));
+        expect(calls).toEqual([{ url: `${API}/build/builds/9?api-version=7.1`, method: "PATCH", body: { status: "cancelling" }, contentType: JSON_BODY }]);
+    });
+
+    it("starts a release on the release address, not a draft", async () => {
+
+        const { service, calls } = connectors(ADO_ALL, [[/release\/releases\?/, { id: 5, name: "Release-5", status: "active" }]]);
+
+        const result = await service.call("ado_start_release", { pipelineId: 2 }, async () => true);
+
+        expect(JSON.parse(result.text)).toEqual({
+            started: true, id: 5, name: "Release-5",
+            link: "https://dev.azure.com/contoso/Web%20App/_releaseProgress?_a=release-pipeline-progress&releaseId=5"
+        });
+        expect(calls).toEqual([{
+            url: `${RELEASE_API}/release/releases?api-version=7.1`,
+            method: "POST",
+            body: { definitionId: 2, description: "Started from Eesha Code", isDraft: false },
+            contentType: JSON_BODY
+        }]);
+    });
+
+    it("deploys one stage of a release again", async () => {
+
+        const { service, calls } = connectors(ADO_ALL, [[/environments\/7/, { id: 7, name: "Prod", status: "queued" }]]);
+        const ask = vi.fn(async () => true);
+
+        const result = await service.call("ado_retry_release_stage", { releaseId: 5, stageId: 7, comment: "Disk was full" }, ask);
+
+        expect(JSON.parse(result.text)).toEqual({ deploying: true, stage: "Prod", status: "queued" });
+        expect(ask).toHaveBeenCalledWith(expect.objectContaining({ text: "Deploy stage 7 of release 5 again in contoso/Web App" }));
+        expect(calls).toEqual([{
+            url: `${RELEASE_API}/release/releases/5/environments/7?api-version=7.1-preview.7`,
+            method: "PATCH",
+            body: { status: "inProgress", scheduledDeploymentTime: null, comment: "Disk was full" },
+            contentType: JSON_BODY
+        }]);
+    });
+
+    it("comments on a line of a pull request's file, or on the whole request", async () => {
+
+        const { service, calls } = connectors(ADO_ALL, [[/threads/, { id: 3 }], [/git\/pullrequests\/41/, PULL]]);
+        const ask = vi.fn(async () => true);
+        const threads = `${API}/git/repositories/r1/pullRequests/41/threads?api-version=7.1`;
+
+        const onLine = await service.call("ado_comment_pull_request", { id: 41, text: "Use a const", file: "/src/app.ts", line: 12 }, ask);
+
+        expect(JSON.parse(onLine.text)).toEqual({ added: true, thread: 3, link: "https://dev.azure.com/contoso/Web%20App/_git/web/pullrequest/41" });
+        expect(ask).toHaveBeenCalledWith(expect.objectContaining({ text: "Comment on pull request 41 in contoso/Web App at /src/app.ts:12:\n\nUse a const" }));
+        expect(calls.at(-1)).toEqual({
+            url: threads,
+            method: "POST",
+            body: {
+                comments: [{ parentCommentId: 0, content: "Use a const", commentType: 1 }],
+                status: 1,
+                threadContext: { filePath: "/src/app.ts", rightFileStart: { line: 12, offset: 1 }, rightFileEnd: { line: 12, offset: 1 } }
+            },
+            contentType: JSON_BODY
+        });
+
+        await service.call("ado_comment_pull_request", { id: 41, text: "Thanks" }, async () => true);
+
+        expect(calls.at(-1)).toEqual({
+            url: threads,
+            method: "POST",
+            body: { comments: [{ parentCommentId: 0, content: "Thanks", commentType: 1 }], status: 1 },
+            contentType: JSON_BODY
+        });
+    });
+
+    it("opens a pull request into the repo's default branch, and refuses a repo that is not there", async () => {
+
+        const { service, calls } = connectors(ADO_ALL, [
+            [/repositories\/r1\/pullrequests/, { pullRequestId: 42, title: "Fix login", status: "active", repository: { id: "r1", name: "web app" } }],
+            [/git\/repositories\?/, { value: [{ id: "r1", name: "web app", defaultBranch: "refs/heads/main" }] }]
+        ]);
+        const ask = vi.fn(async () => true);
+
+        const result = await service.call("ado_create_pull_request", { repo: "web-app", title: "Fix login", from: "fix/login", draft: true }, ask);
+
+        expect(JSON.parse(result.text)).toEqual({ created: true, id: 42, link: "https://dev.azure.com/contoso/Web%20App/_git/web%20app/pullrequest/42" });
+        expect(ask).toHaveBeenCalledWith(expect.objectContaining({ text: "Open a draft pull request in web-app of contoso/Web App: \"Fix login\" from fix/login" }));
+        expect(calls.at(-1)).toEqual({
+            url: `${API}/git/repositories/r1/pullrequests?api-version=7.1`,
+            method: "POST",
+            body: { sourceRefName: "refs/heads/fix/login", targetRefName: "refs/heads/main", title: "Fix login", description: "", isDraft: true },
+            contentType: JSON_BODY
+        });
+
+        const before = calls.length;
+        const missing = await service.call("ado_create_pull_request", { repo: "nope", title: "x", from: "x" }, async () => true);
+
+        expect(missing).toEqual({ text: "nope is not a repo in contoso/Web App. List them with ado_list_repos.", isError: true });
+        expect(calls.slice(before).filter(call => call.method !== "GET")).toEqual([]);
+    });
+
+    it("says on the question when completing a pull request deletes its branch", async () => {
+
+        const { service, calls } = connectors(ADO_ALL, [[/pullrequests\/41/, PULL]]);
+        const ask = vi.fn(async () => true);
+
+        await service.call("ado_complete_pull_request", { id: 41, deleteSourceBranch: true }, ask);
+
+        expect(ask).toHaveBeenCalledWith(expect.objectContaining({ text: "Complete (merge) pull request 41 in contoso/Web App, deleting its branch" }));
+        expect(calls.at(-1)!.body).toEqual({ status: "completed", lastMergeSourceCommit: { commitId: "abc" }, completionOptions: { deleteSourceBranch: true } });
+    });
+});
+
+describe("GitHub writes", () => {
+
+    const REPO = "https://api.github.com/repos/octocat/hello";
+
+    const ISSUE = { number: 12, title: "Crash on start", state: "open", html_url: "https://github.com/octocat/hello/issues/12", repository_url: REPO, body: "" };
+
+    /** What GitHub answers for a pull request asked for as an issue. */
+    const PULL_AS_ISSUE = { number: 7, title: "Add a test", state: "open", html_url: "https://github.com/octocat/hello/pull/7", repository_url: REPO, pull_request: {} };
+
+    it("comments on a pull request through its issue thread, and refuses an issue's number", async () => {
+
+        const { service, calls } = connectors(GITHUB_ALL, [
+            [/issues\/7\/comments$/, { html_url: "https://github.com/octocat/hello/pull/7#issuecomment-1" }],
+            [/pulls\/7$/, { number: 7, title: "Add a test", state: "open", html_url: "https://github.com/octocat/hello/pull/7", head: { ref: "test", sha: "abc" }, base: { ref: "main" } }]
+        ]);
+        const ask = vi.fn(async () => true);
+
+        const result = await service.call("gh_comment_pull_request", { number: 7, body: "Looks good" }, ask);
+
+        expect(JSON.parse(result.text)).toEqual({ added: true, link: "https://github.com/octocat/hello/pull/7#issuecomment-1" });
+        expect(ask).toHaveBeenCalledWith(expect.objectContaining({ text: "Comment on pull request octocat/hello#7:\n\nLooks good" }));
+        expect(calls.at(-1)).toEqual({ url: `${REPO}/issues/7/comments`, method: "POST", body: { body: "Looks good" }, contentType: JSON_BODY });
+
+        calls.length = 0;
+
+        // Issue 12 has no pull request: GitHub answers 404 on /pulls/12.
+        expect(await service.call("gh_comment_pull_request", { number: 12, body: "x" }, async () => true)).toEqual({ text: "octocat/hello#12 is not a pull request.", isError: true });
+        expect(calls.map(call => call.method)).toEqual(["GET"]);
+    });
+
+    it("opens a pull request into the default branch when no base is given", async () => {
+
+        const { service, calls } = connectors(GITHUB_ALL, [
+            [/pulls$/, { number: 8, html_url: "https://github.com/octocat/hello/pull/8" }],
+            [/repos\/octocat\/hello$/, { full_name: "octocat/hello", default_branch: "trunk", html_url: "https://github.com/octocat/hello" }]
+        ]);
+
+        const result = await service.call("gh_create_pull_request", { title: "Add tests", head: "tests", body: "Adds tests" }, async () => true);
+
+        expect(JSON.parse(result.text)).toEqual({ created: true, number: 8, link: "https://github.com/octocat/hello/pull/8" });
+        expect(calls.at(-1)).toEqual({
+            url: `${REPO}/pulls`,
+            method: "POST",
+            body: { title: "Add tests", head: "tests", base: "trunk", body: "Adds tests", draft: false },
+            contentType: JSON_BODY
+        });
+    });
+
+    it("approves a pull request with a comment", async () => {
+
+        const { service, calls } = connectors(GITHUB_ALL, [[/pulls\/7\/reviews$/, { state: "APPROVED", html_url: "https://github.com/octocat/hello/pull/7#pullrequestreview-1" }]]);
+
+        const result = await service.call("gh_approve_pull_request", { number: 7, body: "Ship it" }, async () => true);
+
+        expect(JSON.parse(result.text)).toEqual({ approved: true, link: "https://github.com/octocat/hello/pull/7#pullrequestreview-1" });
+        expect(calls).toEqual([{ url: `${REPO}/pulls/7/reviews`, method: "POST", body: { event: "APPROVE", body: "Ship it" }, contentType: JSON_BODY }]);
+    });
+
+    it("runs only the failed jobs again unless told all, and cancels a run", async () => {
+
+        const { service, calls } = connectors(GITHUB_ALL, [[/actions\/runs\/900\//, {}]]);
+        const ask = vi.fn(async () => true);
+
+        await service.call("gh_rerun_workflow_run", { run: 900 }, ask);
+        await service.call("gh_rerun_workflow_run", { run: 900, all: true }, ask);
+        await service.call("gh_cancel_workflow_run", { run: 900 }, ask);
+
+        expect(ask.mock.calls.map(call => (call as unknown[])[0])).toEqual([
+            expect.objectContaining({ text: "Run the failed jobs of run 900 again in octocat/hello" }),
+            expect.objectContaining({ text: "Run all jobs of run 900 again in octocat/hello" }),
+            expect.objectContaining({ text: "Cancel run 900 in octocat/hello" })
+        ]);
+        expect(calls.map(call => `${call.method} ${call.url}`)).toEqual([
+            `POST ${REPO}/actions/runs/900/rerun-failed-jobs`,
+            `POST ${REPO}/actions/runs/900/rerun`,
+            `POST ${REPO}/actions/runs/900/cancel`
+        ]);
+    });
+
+    it("says on the question when a release is published, not kept as a draft", async () => {
+
+        const { service, calls } = connectors(GITHUB_ALL, [[/releases$/, { id: 2, tag_name: "v2.0.0", draft: false, html_url: "u" }]]);
+        const ask = vi.fn(async () => true);
+
+        await service.call("gh_create_release", { tag: "v2.0.0", name: "Two", draft: false, target: "main" }, ask);
+
+        expect(ask).toHaveBeenCalledWith(expect.objectContaining({ text: "Make and publish release v2.0.0 in octocat/hello \"Two\" from main" }));
+        expect(calls.at(-1)!.body).toEqual({ tag_name: "v2.0.0", name: "Two", target_commitish: "main", generate_release_notes: false, draft: false, prerelease: false });
+    });
+
+    it("comments on an issue, and refuses a pull request's number", async () => {
+
+        const { service, calls } = connectors(GITHUB_ALL, [
+            [/issues\/12\/comments$/, { html_url: "https://github.com/octocat/hello/issues/12#issuecomment-2" }],
+            [/issues\/12$/, ISSUE],
+            [/issues\/7$/, PULL_AS_ISSUE]
+        ]);
+
+        const result = await service.call("gh_comment_issue", { number: 12, body: "Seen on Windows too" }, async () => true);
+
+        expect(JSON.parse(result.text)).toEqual({ added: true, link: "https://github.com/octocat/hello/issues/12#issuecomment-2" });
+        expect(calls.at(-1)).toEqual({ url: `${REPO}/issues/12/comments`, method: "POST", body: { body: "Seen on Windows too" }, contentType: JSON_BODY });
+
+        calls.length = 0;
+
+        expect(await service.call("gh_comment_issue", { number: 7, body: "x" }, async () => true)).toEqual({ text: "octocat/hello#7 is not an issue.", isError: true });
+        expect(calls.map(call => call.method)).toEqual(["GET"]);
+    });
+
+    it("opens an issue with its labels and assignees", async () => {
+
+        const { service, calls } = connectors(GITHUB_ALL, [[/issues$/, { number: 13, html_url: "https://github.com/octocat/hello/issues/13" }]]);
+
+        const result = await service.call("gh_create_issue", { title: "Crash", body: "On start", labels: ["bug"], assignees: ["octocat"] }, async () => true);
+
+        expect(JSON.parse(result.text)).toEqual({ created: true, number: 13, link: "https://github.com/octocat/hello/issues/13" });
+        expect(calls).toEqual([{
+            url: `${REPO}/issues`,
+            method: "POST",
+            body: { title: "Crash", body: "On start", labels: ["bug"], assignees: ["octocat"] },
+            contentType: JSON_BODY
+        }]);
+    });
+
+    it("closes an issue and clears its labels, and refuses a change of nothing or a pull request", async () => {
+
+        const { service, calls } = connectors(GITHUB_ALL, [[/issues\/12$/, ISSUE], [/issues\/7$/, PULL_AS_ISSUE]]);
+        const ask = vi.fn(async () => true);
+
+        const result = await service.call("gh_update_issue", { number: 12, state: "closed", reason: "completed", labels: [] }, ask);
+
+        expect(result.isError).toBeUndefined();
+        expect(ask).toHaveBeenCalledWith(expect.objectContaining({ text: "Change issue octocat/hello#12: state to closed (completed); labels to none" }));
+        expect(calls.at(-1)).toEqual({ url: `${REPO}/issues/12`, method: "PATCH", body: { state: "closed", state_reason: "completed", labels: [] }, contentType: JSON_BODY });
+
+        calls.length = 0;
+
+        expect(await service.call("gh_update_issue", { number: 12 }, async () => true)).toEqual({ text: "Give at least one thing to change.", isError: true });
+        expect(await service.call("gh_update_issue", { number: 7, state: "closed" }, async () => true)).toEqual({ text: "octocat/hello#7 is not an issue.", isError: true });
+        expect(calls.filter(call => call.method !== "GET")).toEqual([]);
     });
 });
