@@ -24,8 +24,8 @@ import { applyFontSize } from "./theme";
  *               the Enabled / Disabled switch, and its denied tools. Add a runtime below
  *               them, and Remove on the ones added.
  *   Features    the feature flags that matter here. Hidden: it opens
- *               only at /settings/features?showFF typed by hand, and
- *               only then is it in the menu.
+ *               only at /settings/features?showFF typed by hand, and it
+ *               is never in the menu.
  *   Storage     what the trash and old scratch folders hold.
  *
  * The UI library draws it: SettingsFrame for the menu and heading, and
@@ -308,10 +308,10 @@ export default function SettingsPage({ section }: {
         await send(what === "trash" ? API.emptyTrash : API.removeScratch, {});
     };
 
-    // Features is in the menu only while its own page is open, which needs
-    // `?showFF` typed by hand (App.tsx). No link here carries it.
+    // Features is never in the menu, not even on its own page: that page
+    // opens only with `?showFF` typed by hand (App.tsx).
     const sections = SECTIONS
-        .filter(one => one.section !== "features" || section === "features")
+        .filter(one => one.section !== "features")
         .map(one => ({ id: one.section, label: one.label, href: settingsAddress(one.section) }));
     const title = SECTIONS.find(one => one.section === section)!.label;
 

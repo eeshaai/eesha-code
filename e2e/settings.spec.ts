@@ -61,6 +61,9 @@ test("every settings section opens", async ({ page }) => {
     await expect(page).toHaveURL(/\/settings\/features\?showFF$/);
     await expect(page.getByRole("main").getByText(/Features/).first()).toBeVisible();
 
+    // The menu has no Features item, not even on the Features page.
+    await expect(page.getByRole("link", { name: "Features (Experimental)", exact: true })).toHaveCount(0);
+
     // Without it, its address opens General and the menu has no Features.
     await page.goto(`${eesha.origin}/settings/features`);
     await expect(page).toHaveURL(/\/settings\/general$/);
