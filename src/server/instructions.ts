@@ -63,7 +63,10 @@ export const NO_FOLDER_NOTE = "This session has no folder on disk. Do not create
  * What a session is told about background work, with the
  * `backgroundTasks` flag on - see `server/background`. The AI decides
  * for itself when a command goes to the background; this says when it
- * should. Its own shell's background option is ruled out because Eesha
+ * should. Only when waiting is not an option: a job's end comes back as
+ * a new message, and on Copilot and Kiro each message costs the person
+ * one more prompt, while waiting on a command costs nothing. Its own
+ * shell's background option is ruled out because Eesha
  * Code cannot see it: no strip shows it, and nothing wakes the chat when
  * it ends. Then `OUT_LINE_START`: the line under the person's message
  * that lists what is still out, so the AI stops what the message makes
@@ -72,9 +75,11 @@ export const NO_FOLDER_NOTE = "This session has no folder on disk. Do not create
  * quotes as the person's words.
  */
 export const BACKGROUND_NOTE = "Background work. Decide for yourself, for each command, whether to wait for it or run it in the background. "
-    + "For a command that may take more than about a minute (a full test run, a build, an install) or that waits on something outside "
-    + "(CI checks, a deploy), start it with Eesha Code's job_start tool and end your turn: this chat is sent its exit code and last lines when it ends. "
-    + "Run short commands as usual. Do not use a background option of your own shell tool for this: Eesha Code cannot see it, "
+    + "Run a command with your own shell tool and wait for it, even when it takes a few minutes: waiting costs nothing. "
+    + "Start it with Eesha Code's job_start tool and end your turn only when one of these is true: it may run longer than your shell tool's time limit; "
+    + "it waits on something outside for an unknown time (CI checks, a deploy, a review); or the person asks for it to run in the background. "
+    + "When a job ends, this chat is sent its exit code and last lines as a new message, and each new message can cost the person a prompt. "
+    + "Do not use a background option of your own shell tool for this: Eesha Code cannot see it, "
     + "so nothing wakes this chat when it ends. To look at something again later, use wakeup_set.\n"
     + `While jobs run or wakeups wait, a message from the person ends with a line that starts "${OUT_LINE_START}" and lists them. `
     + "If the person's new message makes one of them useless or wrong, "

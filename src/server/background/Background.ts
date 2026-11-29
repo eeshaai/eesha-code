@@ -316,7 +316,9 @@ export class Background {
                 name: "job_start",
                 description: "Run a shell command in the background in one of this chat's folders, and end your turn. When the command ends, Eesha Code sends this chat "
                     + `a message with its exit code and its last ${END_LINES} lines, and you carry on from there. Nothing is spent while it runs. `
-                    + "Use it for a long build or test run, or to wait for something: `gh pr checks 123 --watch` ends when the checks finish. "
+                    + "Use it only for a command that may run longer than your own shell tool's time limit, or that waits on something outside for an unknown time "
+                    + "(`gh pr checks 123 --watch` ends when the checks finish), or when the person asks for it. Otherwise run the command with your own shell tool and wait: "
+                    + "waiting costs nothing, and each job's end is one more message to you. "
                     + `It runs in ${shell ? shell.label : "the shell of this machine"}, with no input: a command that waits for an answer gets end-of-input. `
                     + "The command is checked like any command you run. "
                     + `At most ${JOBS_PER_CHAT} jobs run in a chat at once. They stop when Eesha Code stops.`,
