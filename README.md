@@ -2,6 +2,23 @@
 
 A session with AI coding agents in a normal browser tab, served by a small server on your own machine. Claude, Copilot, Kiro and other agents, one session page for all of them, with nothing else to install or keep open.
 
+## Why Eesha Code
+
+1. **You get locked in to one vendor.** AI coding tools all work much the same way. The trouble is that your setup lives inside one vendor's tool: your instructions for the agent, your permission rules, its links to your work tools, your past chats. Moving to another vendor means building all of that again, so you stay.
+   - **How Eesha Code solves it:** your setup lives in Eesha Code, and every runtime uses the same one: Claude, Copilot, Kiro and the others. The same instructions file (3.7), the same permission check, the same connectors and memory (3.6), the same specs (3.3). Handover carries a chat on to another runtime and model. Changing vendor is picking another runtime.
+2. **Big jobs go off track.** An AI agent does well on a small, clear job. On a big job the chat grows, what was decided early gets lost, and the work gets worse.
+   - **How Eesha Code solves it:** a big job becomes a spec that goes through phases: requirements, design, tasks, then implementation (3.3). Each phase starts in a new chat with a fixed prompt and only the documents it needs, so no phase carries the clutter of the one before. Implementation works the plan one wave at a time, so the agent always has a small, clear job.
+3. **Every job gets the same heavy process.** Tools that plan before they build often have one fixed flow, so a one-line fix gets the same documents as a new feature. Long documents for small work get approved without being read.
+   - **How Eesha Code solves it:** the flow is a style: files that say which phases each kind of work goes through, what each phase's prompt says, and which runtime and model each phase uses (3.3). The built-in Bug fix skips design. Copy a style, cut it down for small changes, and commit it with your code. Small work gets small documents.
+4. **You keep an expensive IDE running.** Agents with a proper screen mostly live inside an IDE, so a heavy IDE window stays open, often one per project, the whole time the agent works.
+   - **How Eesha Code solves it:** Eesha Code is a small server on your machine and a normal browser tab. The agents run as their own command-line programs (section 2), so no IDE has to be open. Sessions open in browser tabs.
+
+### Why not just Spec Kit?
+
+1. [Spec Kit](https://github.com/github/spec-kit) gives a spec format and the commands that write it. Eesha Code does not replace it: it runs Spec Kit's own commands, each step in a new chat, from the spec page (Spec Kit in 3.3).
+2. Spec Kit leaves to you what happens around those commands: which chat each step runs in, what the agent changed, and what waits for you. That part is what Eesha Code adds.
+3. For a flow of your own, an Eesha style lets you pick the phases for each kind of work, write their prompts, and pick a runtime and model for each phase.
+
 ## 1. Install
 
 You need Node.js 20.19 or later (22.12 or later on Node 22).
