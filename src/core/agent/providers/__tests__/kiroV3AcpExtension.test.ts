@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Spend } from "../../../models/run";
 import { ACP_EXTENSIONS } from "../acpExtensions";
 import { AGENT_CAPABILITIES } from "../acpNotes";
-import { KIRO_V3_INFO, KIRO_V3_MCP_GOVERNANCE, KIRO_V3_MCP_RESET, KIRO_V3_MCP_STATUS, KIRO_V3_MODE_NOT_FOUND, KIRO_V3_OPEN_URL, KIRO_V3_RATE_LIMIT, KIRO_V3_SYSTEM_NOTIFY, KIRO_V3_USAGE, askKiroV3Usage, kiroV3Extension, compactKiroV3, KIRO_V3_COMPACT, kiroV3FallbackText, kiroV3GovernanceText, kiroV3Lists, kiroV3McpList, kiroV3McpText, kiroV3ModeNotFoundText, kiroV3QueuedText, kiroV3RateLimitText, kiroV3SystemText, kiroV3TurnApproval, openKiroV3SignInPage, readKiroV3Info, readKiroV3McpGovernance, readKiroV3McpStatus, signInKiroV3Mcp, withoutSignInLinks } from "../kiroV3AcpExtension";
+import { KIRO_V3_INFO, KIRO_V3_MCP_GOVERNANCE, KIRO_V3_MCP_RESET, KIRO_V3_MCP_STATUS, KIRO_V3_MODE_NOT_FOUND, KIRO_V3_OPEN_URL, KIRO_V3_RATE_LIMIT, KIRO_V3_SYSTEM_NOTIFY, KIRO_V3_USAGE, askKiroV3Usage, kiroV3Extension, compactKiroV3, KIRO_V3_COMPACT, kiroV3FallbackText, kiroV3GovernanceText, kiroV3Lists, kiroV3McpList, kiroV3McpText, kiroV3ModeNotFoundText, kiroV3QueuedText, kiroV3RateLimitText, kiroV3SystemText, kiroV3TurnApproval, openKiroV3SignInPage, readKiroV3Info, KIRO_V3_SHELL_OUTPUT, readKiroV3ShellOutput, endKiroV3ShellOutput,readKiroV3McpGovernance, readKiroV3McpStatus, signInKiroV3Mcp, withoutSignInLinks } from "../kiroV3AcpExtension";
 
 /*
  * Kiro's v3 engine (KAS 0.66.8), in the shapes observed: its credits
@@ -223,12 +223,13 @@ describe("askKiroV3Usage", () => {
 
 describe("the kiro-v3 extension", () => {
 
-    it("is registered under kiro-v3, reads session_info_update, its MCP status, MCP governance and warnings, and nothing on v2's channels", () => {
+    it("is registered under kiro-v3, reads session_info_update, tool call ends, its MCP status, MCP governance, warnings and command output, and nothing on v2's channels", () => {
 
         expect(ACP_EXTENSIONS["kiro-v3"]).toBe(kiroV3Extension);
-        expect(Object.keys(kiroV3Extension.updates ?? {})).toEqual([KIRO_V3_INFO]);
+        expect(Object.keys(kiroV3Extension.updates ?? {})).toEqual([KIRO_V3_INFO, "tool_call_update"]);
         expect(Object.keys(kiroV3Extension.notifications ?? {})).toEqual([
-            KIRO_V3_MCP_STATUS, KIRO_V3_MCP_GOVERNANCE, KIRO_V3_SYSTEM_NOTIFY, KIRO_V3_RATE_LIMIT, KIRO_V3_MODE_NOT_FOUND, "_kiro/customAgent/config_error"
+            KIRO_V3_MCP_STATUS, KIRO_V3_MCP_GOVERNANCE, KIRO_V3_SYSTEM_NOTIFY, KIRO_V3_RATE_LIMIT, KIRO_V3_MODE_NOT_FOUND, "_kiro/customAgent/config_error",
+            KIRO_V3_SHELL_OUTPUT
         ]);
         expect(Object.keys(kiroV3Extension.notifications ?? {}).some(method => method.startsWith("_kiro.dev/"))).toBe(false);
     });
@@ -500,7 +501,7 @@ describe("MCP sign-in", () => {
 
         expect(kiroV3Extension.signInMcp).toBeDefined();
         expect(Object.keys(kiroV3Extension.requests ?? {})).toEqual([KIRO_V3_OPEN_URL]);
-        expect(kiroV3Extension.clientMeta).toEqual({ kiro: { openExternalUrl: true } });
+        expect(kiroV3Extension.clientMeta).toMatchObject({ kiro: { openExternalUrl: true } });
     });
 });
 
@@ -734,5 +735,92 @@ describe("compactKiroV3", () => {
     it("is what the kiro-v3 extension compacts with", () => {
 
         expect(kiroV3Extension.compact).toBeDefined();
+    });
+});
+/*
+ * `_kiro/tools/content_chunk`, in the shape kiro-cli 3.7.1's own code
+ * sends: each piece only the new text.
+ */
+describe("Kiro v3 command output while it runs", () => {
+
+    const chunk = (text: string, toolCallId = "call-1") =>
+        ({ sessionId: "S2", toolCallId, content: { type: "content", content: { type: "text", text } } });
+
+    const end = (status: string, toolCallId = "call-1") =>
+        ({ sessionUpdate: "tool_call_update", toolCallId, status });
+
+    it("tells Kiro it takes the output while a command runs", () => {
+
+        expect(kiroV3Extension.clientMeta).toEqual({ kiro: { openExternalUrl: true, streamingShellContent: true } });
+    });
+
+    it("shows everything so far on the call's row, pieces joined", () => {
+
+        const t = turn();
+
+        expect(readKiroV3ShellOutput(chunk("one\n"), t, 1000)).toEqual({
+            name: KIRO_V3_SHELL_OUTPUT, raw: chunk("one\n"), kind: "tool.output", callId: "call-1", text: "one\n"
+        });
+        expect(readKiroV3ShellOutput(chunk("two\n"), t, 2000)).toMatchObject({ callId: "call-1", text: "one\ntwo\n" });
+    });
+
+    it("keeps pieces that come too soon and shows them with the next one", () => {
+
+        const t = turn();
+
+        readKiroV3ShellOutput(chunk("a"), t, 1000);
+
+        expect(readKiroV3ShellOutput(chunk("b"), t, 1050)).toBeUndefined();
+        expect(readKiroV3ShellOutput(chunk("c"), t, 1100)).toMatchObject({ text: "abc" });
+    });
+
+    it("keeps only the newest part of a long output", () => {
+
+        const t = turn();
+
+        readKiroV3ShellOutput(chunk("x".repeat(7990)), t, 1000);
+
+        const event = readKiroV3ShellOutput(chunk("0123456789abcdefghij"), t, 2000) as { text: string };
+
+        expect(event.text).toHaveLength(8000);
+        expect(event.text.endsWith("0123456789abcdefghij")).toBe(true);
+    });
+
+    it("keeps each call's output apart", () => {
+
+        const t = turn();
+
+        readKiroV3ShellOutput(chunk("first", "call-1"), t, 1000);
+
+        expect(readKiroV3ShellOutput(chunk("second", "call-2"), t, 1010)).toMatchObject({ callId: "call-2", text: "second" });
+    });
+
+    it("drops a piece for a call that has ended, and the end itself is no event", () => {
+
+        const t = turn();
+
+        readKiroV3ShellOutput(chunk("running"), t, 1000);
+
+        expect(endKiroV3ShellOutput(end("in_progress"), t)).toBeUndefined();
+        expect(readKiroV3ShellOutput(chunk(" more"), t, 2000)).toMatchObject({ text: "running more" });
+
+        expect(kiroV3Extension.updates!.tool_call_update(end("completed"), t)).toBeUndefined();
+        expect(readKiroV3ShellOutput(chunk("late"), t, 3000)).toBeUndefined();
+    });
+
+    it("drops what it does not know: no call id, no text, not text", () => {
+
+        const t = turn();
+
+        expect(readKiroV3ShellOutput(undefined, t)).toBeUndefined();
+        expect(readKiroV3ShellOutput({ toolCallId: "call-1" }, t)).toBeUndefined();
+        expect(readKiroV3ShellOutput(chunk(""), t)).toBeUndefined();
+        expect(readKiroV3ShellOutput({ ...chunk("x"), toolCallId: "" }, t)).toBeUndefined();
+        expect(readKiroV3ShellOutput({ toolCallId: "call-1", content: { type: "content", content: { type: "image", data: "x" } } }, t)).toBeUndefined();
+    });
+
+    it("is read through the extension like Kiro's other messages", () => {
+
+        expect(kiroV3Extension.notifications![KIRO_V3_SHELL_OUTPUT](chunk("hi"), turn())).toMatchObject({ kind: "tool.output", text: "hi" });
     });
 });
