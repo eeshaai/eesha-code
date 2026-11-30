@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
     AcpActiveSession, AcpAgentContext, AcpAgentSession, AcpConnection, AcpPromptResponse, AcpSessionMessage,
     acpStderrStream, acpTokens, describeAcpCost, describeAcpSession, describeAcpUsage, describeCharge, describeStopReason, forwardableMcpServers,
-    isKnownAcpNoise, loadSession, offersLoad, awaitConfigOptions, sdkMessage, takesImages
+    isKnownAcpNoise, loadSession, offersLoad, awaitConfigOptions, sdkMessage, settingsStillMissing, startTimesLine, takesImages
 } from "../AcpProvider";
 import { ACP_EXTENSIONS, AcpExtension, extensionsFor } from "../acpExtensions";
 import { readKiroV3Info } from "../kiroV3AcpExtension";
@@ -1922,5 +1922,42 @@ describe("AcpAgentSession - a message sent while a turn runs", () => {
 
         expect(fake.promptCalls).toHaveLength(1);
         expect(events.some(e => e.kind === "notice" && e.text === "Kiro did not take your message. Send it again.")).toBe(true);
+    });
+});
+
+/*
+ * A slow session start must say which step took the time, and a wait
+ * for settings that runs out must say what never came.
+ */
+describe("session start times", () => {
+
+    const MODE = { id: "mode", name: "Mode", category: "mode", type: "select" as const, currentValue: "vibe", options: [{ value: "vibe", name: "Default" }] };
+    const AUTOPILOT = { id: "autopilot", name: "Autopilot", type: "select" as const, currentValue: "on", options: [{ value: "off", name: "Supervised" }] };
+    const MODEL = { id: "model", name: "Model", category: "model", type: "select" as const, currentValue: "auto", options: [{ value: "auto", name: "Auto" }] };
+
+    it("lists each step's time and the total, in seconds", () => {
+
+        expect(startTimesLine([["Eesha setup", 40], ["kiro-cli start", 1260], ["session open", 970]], 2270))
+            .toBe("Start times: Eesha setup 0.04 s, kiro-cli start 1.26 s, session open 0.97 s. Total 2.27 s before the first message.");
+    });
+
+    it("finds nothing missing when the answer has everything wanted", () => {
+
+        expect(settingsStillMissing(
+            { configOptions: [MODE, AUTOPILOT, MODEL] },
+            { model: true, mode: true, switchId: "autopilot" })).toEqual([]);
+    });
+
+    it("names each wanted setting the agent has not sent", () => {
+
+        expect(settingsStillMissing(
+            { configOptions: [] },
+            { model: true, mode: true, switchId: "autopilot" }))
+            .toEqual(["the model list", "the mode list", "the 'autopilot' switch"]);
+    });
+
+    it("does not wait for a model list when no model was picked", () => {
+
+        expect(settingsStillMissing({ configOptions: [MODE, AUTOPILOT] }, { model: false, mode: true, switchId: "autopilot" })).toEqual([]);
     });
 });

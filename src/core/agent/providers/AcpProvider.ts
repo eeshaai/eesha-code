@@ -312,6 +312,9 @@ export class AcpProvider implements AgentProvider {
 
     public async createSession(config: AgentSessionConfig): Promise<AgentSession> {
 
+        // When each start step ended - see `startTimesLine`.
+        const startedAt = Date.now();
+
         // Read fresh per session, before anything is spawned - same
         // reasoning as CopilotProvider and ClaudeProvider: the file can
         // change while the provider lives.
@@ -390,7 +393,12 @@ export class AcpProvider implements AgentProvider {
         // every argument after it.
         const startServers = mcp ? await startMcpFile(extensions, localMcpServers(mcp, env.PATH)) : undefined;
 
+        const spawnedAt = Date.now();
+
         const child = spawnAgent(agent.command, [...agent.args, ...startServers?.args ?? [], ...launchArgs], cwd, env, config.log);
+
+        // The step the start is in, named if it fails - see the `catch` below.
+        let step = `${this.agentId} start`;
 
         // The file may hold a server's `env` values, so it goes as soon
         // as the program has read it: when the session exists (below),
@@ -704,6 +712,10 @@ export class AcpProvider implements AgentProvider {
                 clientCapabilities
             });
 
+            const answeredAt = Date.now();
+
+            step = "session open";
+
             // `env.PATH` - the same one the agent's own child process
             // just got - not `process.env.PATH`: resolving an MCP
             // server's command against a PATH the agent will not
@@ -780,19 +792,39 @@ export class AcpProvider implements AgentProvider {
             // mode that was asked for, and the extension's permission
             // switch (Kiro v3's Autopilot, which must be turned off for
             // the folder boundary to see any call).
-            const wantsModel = config.model !== undefined && config.model.trim() !== "" && config.model.trim() !== "auto";
             const guard = modeGuardOf(extensions);
-            const wantsMode = (config.agentMode !== undefined && config.agentMode.trim() !== "") || guard !== undefined;
-            const switchId = extensions.map(extension => extension.permissionOption?.id).find(Boolean);
+            const wants: WantedSettings = {
+                model: config.model !== undefined && config.model.trim() !== "" && config.model.trim() !== "auto",
+                mode: (config.agentMode !== undefined && config.agentMode.trim() !== "") || guard !== undefined,
+                switchId: extensions.map(extension => extension.permissionOption?.id).find(Boolean)
+            };
+
+            const opened = loaded ?? await builder.start();
+
+            const openedAt = Date.now();
+
+            step = "settings wait";
 
             const activeSession = await awaitConfigOptions(
-                loaded ?? await builder.start(),
-                response => (!wantsModel || modelList(response) !== undefined)
-                    && (!wantsMode || modeOption(response.configOptions) !== undefined)
-                    && (!switchId || (response.configOptions ?? []).some(option => option.id === switchId)),
+                opened,
+                response => settingsStillMissing(response, wants).length === 0,
                 CONFIG_OPTIONS_WAIT_MS);
 
+            const waitedAt = Date.now();
+
+            // Said, because a wait that runs out is otherwise silent: the
+            // lines below then just report what they could not set.
+            const neverSent = settingsStillMissing(activeSession.newSessionResponse, wants);
+
+            if (neverSent.length)
+                config.log?.(
+                    `Waited ${seconds(waitedAt - openedAt)} for the agent to send ${neverSent.join(", ")}. `
+                    + "It never did, so the session went on without it.",
+                    "system");
+
             removeStartFile();
+
+            step = "settings set";
 
             // The model, once the session exists to set it on. A wrong
             // id fails here, before the first prompt, naming what the
@@ -808,6 +840,16 @@ export class AcpProvider implements AgentProvider {
             const effort = await applyEffort(ctx, activeSession, config.effort, config.log);
             await applyPermissionOption(
                 ctx, activeSession, extensions, config.log);
+
+            const doneAt = Date.now();
+
+            config.log?.(startTimesLine([
+                ["Eesha setup", spawnedAt - startedAt],
+                [`${this.agentId} start`, answeredAt - spawnedAt],
+                [loaded ? "session reopen" : "session open", openedAt - answeredAt],
+                ["settings wait", waitedAt - openedAt],
+                ["settings set", doneAt - waitedAt]
+            ], doneAt - startedAt), "system");
 
             session = new AcpAgentSession(
                 child, connection, ctx, activeSession, config.signal, resumeFailure,
@@ -831,6 +873,9 @@ export class AcpProvider implements AgentProvider {
             return session;
 
         } catch (error) {
+
+            // A slow start that then fails still says where the time went.
+            config.log?.(`The start stopped after ${seconds(Date.now() - startedAt)}, during: ${step}.`, "system");
 
             // A session that never came into being has nobody to stop
             // the child process later.
@@ -1462,6 +1507,54 @@ export async function awaitConfigOptions(
 
 /** How long a session waits for config options its `session/new` answer left out - see {@link awaitConfigOptions}. */
 const CONFIG_OPTIONS_WAIT_MS = 10_000;
+
+/** What a new session waits for before its first message - see {@link settingsStillMissing}. */
+export interface WantedSettings {
+
+    /** A model was picked, so the model list must be in. */
+    model: boolean;
+
+    /** A mode was picked, or the runtime guards its modes, so the mode list must be in. */
+    mode: boolean;
+
+    /** The runtime's permission switch (Kiro v3's `autopilot`), which must be in to be turned off. */
+    switchId?: string;
+}
+
+/**
+ * The settings a new session still has not sent, in words for the log.
+ * Empty means the session is ready to be set up.
+ *
+ * Exported for tests.
+ */
+export function settingsStillMissing(response: Partial<AcpSessionResponse>, wants: WantedSettings): string[] {
+
+    return [
+        ...(wants.model && modelList(response) === undefined ? ["the model list"] : []),
+        ...(wants.mode && modeOption(response.configOptions) === undefined ? ["the mode list"] : []),
+        ...(wants.switchId && !(response.configOptions ?? []).some(option => option.id === wants.switchId)
+            ? [`the '${wants.switchId}' switch`]
+            : [])
+    ];
+}
+
+/** A time in seconds, two decimals: `1.26 s`. */
+function seconds(ms: number): string {
+
+    return `${(Math.max(0, ms) / 1000).toFixed(2)} s`;
+}
+
+/**
+ * One log line with how long each step of a session start took, so a
+ * slow start says where its time went without a second run.
+ *
+ * Exported for tests.
+ */
+export function startTimesLine(steps: readonly (readonly [string, number])[], totalMs: number): string {
+
+    return `Start times: ${steps.map(([name, ms]) => `${name} ${seconds(ms)}`).join(", ")}. `
+        + `Total ${seconds(totalMs)} before the first message.`;
+}
 
 /**
  * The select that lists the agent's modes, if it returned one - the
