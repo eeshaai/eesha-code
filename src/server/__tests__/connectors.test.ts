@@ -78,9 +78,9 @@ describe("parseRemote", () => {
 
     it("reads the ADO and GitHub remote forms", () => {
 
-        expect(parseRemote("https://contoso@dev.azure.com/contoso/Web%20App/_git/web")).toEqual({ kind: "ado", org: "contoso", project: "Web App" });
-        expect(parseRemote("https://contoso.visualstudio.com/DefaultCollection/Web/_git/web")).toEqual({ kind: "ado", org: "contoso", project: "Web" });
-        expect(parseRemote("git@ssh.dev.azure.com:v3/contoso/Web/web")).toEqual({ kind: "ado", org: "contoso", project: "Web" });
+        expect(parseRemote("https://contoso@dev.azure.com/contoso/Web%20App/_git/web")).toEqual({ kind: "ado", org: "contoso", project: "Web App", repo: "web" });
+        expect(parseRemote("https://contoso.visualstudio.com/DefaultCollection/Web/_git/web")).toEqual({ kind: "ado", org: "contoso", project: "Web", repo: "web" });
+        expect(parseRemote("git@ssh.dev.azure.com:v3/contoso/Web/web")).toEqual({ kind: "ado", org: "contoso", project: "Web", repo: "web" });
         expect(parseRemote("https://github.com/octocat/hello.git")).toEqual({ kind: "github", owner: "octocat", repo: "hello" });
         expect(parseRemote("git@github.com:octocat/hello.git")).toEqual({ kind: "github", owner: "octocat", repo: "hello" });
         expect(parseRemote("https://gitlab.com/a/b.git")).toBeUndefined();

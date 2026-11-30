@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { runtimeLabel } from "../view/ChatView";
 import { dueText } from "../view/chat/BackgroundStrip";
 import { Button, Checkbox, Input, Modal, Select, Textarea } from "../view/ui";
-import { type AiOptions, API, type ScheduleAsk, type ScheduleView, type Workspace, workspaceKey } from "../server/protocol";
+import { type AiOptions, API, type ScheduleAsk, type ScheduleView, type Workspace, workspaceKey, worktreeOpen } from "../server/protocol";
 import { bridge } from "./bridge";
 import { chatAddress } from "./pageRoute";
 
@@ -173,7 +173,8 @@ export default function SchedulesDialog({ workspace, onClose }: { workspace: Wor
                                                             onClick={() => setEditing({
                                                                 id: one.id, name: one.name, text: one.text, days: [...one.days], time: one.time, on: one.on,
                                                                 ...(one.runtime ? { runtime: one.runtime } : {}),
-                                                                ...(one.model ? { model: one.model } : {})
+                                                                ...(one.model ? { model: one.model } : {}),
+                                                                ...(one.sharedFolder ? { sharedFolder: true } : {})
                                                             })}>Edit</Button>
                                                         <Button type="button" size="sm" variant="secondary" fill="outline" disabled={busy}
                                                             onClick={() => {
@@ -329,6 +330,17 @@ function ScheduleForm({ value, onChange, workspace }: { value: ScheduleAsk; onCh
             </div>
 
             <Checkbox size="sm" label="On - off keeps it, but it never runs" checked={value.on} onChange={event => set({ on: event.target.checked })} />
+
+            {worktreeOpen(workspace.worktree)
+                ? (
+                    <>
+                        <Checkbox size="sm" label="Own branch" checked={value.sharedFolder !== true} onChange={event => set({ sharedFolder: !event.target.checked })} />
+                        <p className="eesha-workspace-quiet">
+                            On: each run gets a branch of its own from {workspace.worktree.branch}, so it never edits the files you work on. Off: it works in the work item's folder.
+                        </p>
+                    </>
+                )
+                : null}
 
             <p className="eesha-workspace-quiet">
                 It runs at the Permissions level its runtime has then - the same one the message box shows. A card that asks waits for you.

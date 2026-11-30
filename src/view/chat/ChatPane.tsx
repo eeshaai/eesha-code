@@ -97,8 +97,11 @@ export function promptIndexOf(lines: readonly LogLine[], entryIds: readonly stri
  *                    as `>spec>new`), so nothing is drawn and nothing
  *                    goes to the agent.
  */
-export default function ChatPane({ emptyText, side, sessionExtras, onAgentFiles, onTurnMessages, variant, takeSend }: {
+export default function ChatPane({ emptyText, side, sessionExtras, onAgentFiles, onTurnMessages, variant, takeSend, composeTop }: {
     emptyText: string;
+
+    /** Drawn first above the message box, always - the work item line of a workspace with its own worktree. */
+    composeTop?: React.ReactNode;
     takeSend?(text: string): boolean;
     variant?: boolean;
     side: { logs?: HTMLElement; changes?: HTMLElement; session?: HTMLElement };
@@ -455,9 +458,11 @@ export default function ChatPane({ emptyText, side, sessionExtras, onAgentFiles,
                         onClose: () => setSaved(undefined)
                     }
                     : undefined}
-                composeHeader={(pending.length && !running) || background.length
+                composeHeader={(pending.length && !running) || background.length || composeTop
                     ? (
                         <>
+                            {composeTop}
+
                             {/* Wakeups waiting and jobs running - a variant has none. */}
                             {!variant && <BackgroundStrip items={background} onAct={(action, id) => post({ type: "background", action, id })} />}
 

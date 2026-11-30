@@ -76,6 +76,11 @@ const { FakeChat, made } = vi.hoisted(() => {
         deleteCalls: { chatIds: readonly string[]; question: string }[] = [];
 
         async deleteChats(chatIds: readonly string[], question: string): Promise<void> { this.deleteCalls.push({ chatIds, question }); }
+
+        /** The lines put across its thread - see `backgroundLine`. */
+        lines: string[] = [];
+
+        backgroundLine(text: string): void { this.lines.push(text); }
     }
 
     return { FakeChat, made };
@@ -90,7 +95,8 @@ import { chatEventsPath } from "../../core/events/eventFile";
 import { EeshaServer, deleteQuestion, emptiedFolder, PAGE_PATHS, rowDeleteQuestion } from "../EeshaServer";
 import { FileStore } from "../fileStore";
 import { eeshaPath } from "../paths";
-import { type ChatRow, folderKey } from "../protocol";
+import { type ChatRow, folderKey, type WorkspaceWorktree } from "../protocol";
+import { makeWorktree } from "../worktrees";
 import { saveWorkspace } from "../workspaces";
 import { PAGE_PATHS as PAGE_ROUTES } from "../../web/pageRoute";
 import { readSession, writeSession } from "../sessions";
@@ -2838,5 +2844,109 @@ describe("the Evaluator", () => {
 
         expect(json(await post("/api/eval/list", {})).evals).toEqual([]);
         expect((await post("/api/eval/delete", { name: "gone" })).status).toBe(404);
+    });
+});
+
+describe("worktrees behind the phase2 flag", () => {
+
+    it("refuses every worktree step while the flag is off", async () => {
+
+        const offer = await post("/api/workspaces/worktree-offer", { folder: temporaryFolder() });
+
+        expect(offer.status).toBe(409);
+        expect(offer.text).toContain("phase2 feature flag");
+        expect((await post("/api/worktrees", {})).status).toBe(409);
+        expect((await post("/api/session", { folders: [], ownBranch: true })).status).toBe(409);
+    });
+});
+
+describe("the line in the thread after Finish", () => {
+
+    // The flag on, written by hand into settings.json - it is not on the
+    // settings page. Every tab is told.
+    beforeEach(async () => {
+
+        const tab = await events("view-phase2");
+
+        expect((await post("/api/settings/save", { text: JSON.stringify({ features: { phase2: true } }) })).status).toBe(200);
+        expect(await tab.next("eesha.phase2")).toMatchObject({ on: true });
+    });
+
+    afterEach(async () => {
+
+        await post("/api/settings/save", { text: JSON.stringify({ features: { phase2: false } }) });
+    });
+
+    it("is not a switch on the settings page, and the page cannot turn it on", async () => {
+
+        const view = JSON.parse((await post("/api/settings", {})).text) as { flags?: { name: string }[] };
+
+        expect(view.flags?.length).toBeGreaterThan(0);
+
+        expect(view.flags?.some(flag => flag.name === "phase2")).toBe(false);
+        expect((await post("/api/settings/change", { flag: { name: "phase2", on: true } })).status).toBe(400);
+    });
+
+    /** A git clone with one commit, and a work item workspace with its own worktree on it. */
+    async function workItem(): Promise<{ clone: string; key: string; worktree: WorkspaceWorktree }> {
+
+        const clone = fs.realpathSync(temporaryFolder());
+        const git = (...args: string[]) => execFileSync("git", args, { cwd: clone, windowsHide: true });
+
+        git("init", "-q", "-b", "master");
+        git("config", "user.name", "t");
+        git("config", "user.email", "t@t.invalid");
+        fs.writeFileSync(path.join(clone, "a.txt"), "one\n");
+        git("add", "-A");
+        git("commit", "-q", "-m", "first");
+
+        const worktree = await makeWorktree({ mainFolder: clone, branch: "12-fix", folderName: "12", label: "12 Fix" });
+
+        await saveWorkspace(server.store, { name: "12 Fix", folders: [clone], worktree });
+
+        return { clone, key: folderKey(clone), worktree };
+    }
+
+    it("tells each session of the work item how it ended, and skips a session with nothing said", async () => {
+
+        const { key, worktree } = await workItem();
+
+        saveChat("fin-said", [worktree.folder], false, key);
+        writeChatFile("fin-said", "hello", 1);
+        saveChat("fin-empty", [worktree.folder], false, key);
+
+        const answer = await post("/api/workspaces/worktree-finish", { key, ending: "discard" });
+
+        expect(answer.status).toBe(200);
+        expect(made.find(chat => chat.chatId === "fin-said")?.lines).toEqual(["Worktree and branch 12-fix removed."]);
+        expect(made.some(chat => chat.chatId === "fin-empty")).toBe(false);
+    });
+
+    it("tells a session on its own branch, and its Go back copy, how the branch ended", async () => {
+
+        const { clone, key } = await workItem();
+        const started = await post("/api/session", { folder: clone, workspace: key, ownBranch: true, text: "try a cache" });
+
+        expect(started.status).toBe(200);
+
+        const owner = (JSON.parse(started.text) as { chatId: string }).chatId;
+        const branch = readSession(owner)!.branch!;
+
+        expect(branch.branch).toMatch(/^try-a-cache-[a-z0-9]{6}$/);
+        expect(readSession(owner)!.folders[0]).toBe(branch.folder);
+
+        writeChatFile(owner, "try a cache", 1);
+        writeSession("fin-copy", { folders: [branch.folder], scratch: false, workspace: key, branchOf: owner });
+        writeChatFile("fin-copy", "try a cache", 2);
+
+        const answer = await post("/api/workspaces/worktree-finish", { key, chatId: "fin-copy", ending: "discard" });
+
+        expect(answer.status).toBe(200);
+        expect(readSession(owner)!.branch!.state).toBe("discarded");
+
+        const line = `The branch ${branch.branch} and its folder were removed. Its last commit is kept for 14 days.`;
+
+        expect(made.find(chat => chat.chatId === owner)?.lines).toEqual([line]);
+        expect(made.find(chat => chat.chatId === "fin-copy")?.lines).toEqual([line]);
     });
 });

@@ -39,6 +39,25 @@ export function eeshaPath(...segments: string[]): string {
     return path.join(eeshaHome(), ...segments);
 }
 
+/** `~/.eesha/wt`: where the workspaces' git worktrees are made - see worktrees.ts. */
+export function worktreesHome(): string {
+
+    return eeshaPath("wt");
+}
+
+/** Whether a folder is in one of the workspaces' worktrees, or is one. */
+export function inWorktrees(folder: string): boolean {
+
+    const windows = process.platform === "win32";
+    const one = path.resolve(folder);
+    const home = worktreesHome();
+
+    const a = windows ? one.toLowerCase() : one;
+    const b = windows ? home.toLowerCase() : home;
+
+    return a.startsWith(b + path.sep);
+}
+
 /**
  * Writes a file whole or not at all: to a temporary name first, then
  * renamed over the real one, so a crash mid-write never leaves half a

@@ -145,6 +145,12 @@ export interface ChatHost {
      */
     unattended?(): boolean;
 
+    /**
+     * Why nothing may be sent to this chat any more - its work item's
+     * worktree, or its own branch, was finished. Nothing when it may.
+     */
+    closed?(): string | undefined;
+
     /** A message typed in the compose box was sent - a phase chat is marked for the session list's Recent. */
     typedIn?(): void;
 

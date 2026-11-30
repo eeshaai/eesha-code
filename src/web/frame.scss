@@ -231,6 +231,17 @@
     color: var(--color-fg-muted);
 }
 
+// A worktree workspace's branch, after its name: cut short when long.
+.eesha-place__branch {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 24ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--eesha-mono-font-family);
+}
+
 .eesha-place__search {
     width: 100%;
     height: 26px;
@@ -501,6 +512,139 @@
 
 .eesha-ws-temp {
     margin-top: 14px;
+}
+
+// The worktree's branch field, under its switch.
+.eesha-ws-worktree {
+    margin-top: 10px;
+
+    .eesha-ws-hint {
+        margin-bottom: 4px;
+    }
+}
+
+// A work item's worktree, above the message box (WorktreeLine.tsx): the
+// branch, what it started from, what is on it so far, and Finish.
+.eesha-worktree-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    padding: 4px 8px;
+    border: 1px solid var(--color-border);
+    border-radius: 4px;
+    font-size: var(--font-size-xs, 12px);
+    color: var(--color-fg-muted);
+
+    .eesha-ws-tag {
+        color: var(--color-fg-default, inherit);
+        font-family: var(--eesha-mono-font-family);
+    }
+
+    // Finish work item, at the right end.
+    > button:last-of-type {
+        margin-left: auto;
+    }
+
+    // The setup command's last lines, under the line's parts.
+    .eesha-worktree-setup-output {
+        flex-basis: 100%;
+        max-height: 160px;
+        overflow: auto;
+        margin: 0;
+        padding: 6px 8px;
+        border-radius: 4px;
+        background: var(--color-bg-subtle, transparent);
+        font-family: var(--eesha-mono-font-family);
+        white-space: pre-wrap;
+    }
+}
+
+// Settings › Storage: the folders under ~/.eesha/wt (WorktreeLine.tsx).
+.eesha-worktree-folders {
+    margin-top: 24px;
+
+    h3 {
+        margin: 0 0 4px;
+        font-size: var(--font-size-md, 14px);
+    }
+
+    ul {
+        margin: 8px 0 0;
+        padding: 0;
+        list-style: none;
+    }
+
+    li {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 6px 0;
+        border-bottom: 1px solid var(--color-border);
+        font-size: var(--font-size-xs, 12px);
+        color: var(--color-fg-muted);
+    }
+
+    .eesha-ws-path {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        color: var(--color-fg-default, inherit);
+    }
+
+    .eesha-ws-tag {
+        font-family: var(--eesha-mono-font-family);
+    }
+}
+
+// The Finish work item window (WorktreeLine.tsx).
+.eesha-finish-modal {
+    --ee-modal-max-width: min(560px, 94vw);
+
+    .eesha-finish-files {
+        max-height: 160px;
+        overflow: auto;
+        margin: 4px 0 12px;
+        padding: 6px 8px;
+        border: 1px solid var(--color-border);
+        border-radius: 4px;
+        font-family: var(--eesha-mono-font-family);
+        font-size: var(--font-size-xs, 12px);
+        white-space: pre;
+    }
+
+    .eesha-finish-choice {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 4px 12px;
+        padding: 10px 0;
+        border-top: 1px solid var(--color-border);
+
+        p {
+            margin: 0;
+            color: var(--color-fg-muted);
+            font-size: var(--font-size-xs, 12px);
+        }
+    }
+
+    // A choice with fields: the fields under its text, the buttons at the top right.
+    .eesha-finish-choice--wide {
+        align-items: start;
+
+        > div:first-child {
+            display: grid;
+            gap: 6px;
+        }
+    }
+
+    .eesha-finish-buttons {
+        display: flex;
+        gap: 6px;
+        justify-content: flex-end;
+    }
 }
 
 // A workspace's schedules (SchedulesDialog.tsx): one row each, then the form.

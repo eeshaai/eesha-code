@@ -9,6 +9,7 @@ import MemoryPage, { MemoryConnector } from "./MemoryPage";
 import { type SettingsSection, settingsAddress } from "./pageRoute";
 import { shortPath } from "./shortPath";
 import { applyFontSize } from "./theme";
+import { WorktreeFolders } from "./WorktreeLine";
 
 /*
  * Settings, in place of the chat. A menu on the left opens one section at
@@ -63,10 +64,13 @@ const SECTIONS: { section: SettingsSection; label: string }[] = [
     { section: "storage", label: "Storage" }
 ];
 
-export default function SettingsPage({ section }: {
+export default function SettingsPage({ section, phase2 }: {
 
     /** The section on screen. Each section is its own page load. */
     section: SettingsSection;
+
+    /** The phase2 flag is on: Storage lists the worktrees. */
+    phase2: boolean;
 }) {
 
     const [view, setView] = useState<SettingsView | undefined>();
@@ -510,6 +514,8 @@ export default function SettingsPage({ section }: {
                         onConfirm={what => void clear(what)} />
                 )
                 : null}
+
+            {section === "storage" && phase2 ? <WorktreeFolders /> : null}
         </>
     );
 }

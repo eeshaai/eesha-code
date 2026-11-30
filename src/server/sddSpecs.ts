@@ -23,7 +23,7 @@ import type { SessionPlace } from "./memory/Memory";
 import type { ChatStore } from "../chat/chatStore";
 import type { PhaseOwner } from "../chat/chatHost";
 import type { ChatSpecLink } from "../shared/chatMessages";
-import { type CopyStyleAsk, type CopyStyleOffers, folderKey, type NewSpecAnswer, type NewSpecAsk, type NewSpecOffers, type PromptRequest, mainFolderOf, type RecentSpecsView, type RecentSpecView, type SpecExplorerView, type SpecFolderView, type SpecListView, type SpecRowView, type SpecSessionView, type SpecSort, type SpecTreeRow, type SpecWidgetView, type ToPage, type Workspace, workspaceKey } from "./protocol";
+import { type CopyStyleAsk, type CopyStyleOffers, folderKey, type NewSpecAnswer, type NewSpecAsk, type NewSpecOffers, type PromptRequest, mainFolderOf, type RecentSpecsView, type RecentSpecView, type SpecExplorerView, type SpecFolderView, type SpecListView, type SpecRowView, type SpecSessionView, type SpecSort, type SpecTreeRow, type SpecWidgetView, type ToPage, type Workspace, workFoldersOf, workspaceKey } from "./protocol";
 import type { PlacedSpec } from "./sddPaths";
 import { specWidget } from "./sddWidget";
 import { readWorkspaces } from "./workspaces";
@@ -154,7 +154,7 @@ export function placeOf(workspace: Workspace): SddPlace {
     return {
         key: workspaceKey(workspace),
         mainFolder: mainFolderOf(workspace),
-        folders: [...workspace.folders]
+        folders: workFoldersOf(workspace)
     };
 }
 
@@ -381,7 +381,7 @@ export class SddSpecs {
         const byFolder = new Map<string, { folder: string; owners: Workspace[] }>();
 
         for (const workspace of all.filter(one => !one.archived))
-            for (const folder of workspace.folders) {
+            for (const folder of workFoldersOf(workspace)) {
 
                 const known = byFolder.get(folderKey(folder));
 
@@ -406,7 +406,7 @@ export class SddSpecs {
                         return [];
 
                     // The owner's own spelling, so a running phase is found.
-                    const own = owner.folders.find(one => folderKey(one) === folderKey(folder)) ?? folder;
+                    const own = workFoldersOf(owner).find(one => folderKey(one) === folderKey(folder)) ?? folder;
                     const main = folderKey(own) === folderKey(mainFolderOf(owner));
                     const place = main ? placeOf(owner) : inFolder(placeOf(owner), own);
                     const facts = specRow(spec);

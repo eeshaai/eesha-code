@@ -6,7 +6,7 @@ import type { AgentFile } from "../view/chat/pendingChanges";
 import type { SessionConnector, SessionExtras } from "../view/chat/SessionPanel";
 import { CommandBlockContext } from "../view/commandBlock";
 import { AppFooter, AppHeader, AppShell, Button, type FileEntry, type FileSelection, HeaderButton, languageOf, LibraryMenu, Modal, PanelButton, PanelView, PopoverDefaults, SidePanel, UiIcon } from "../view/ui";
-import { API, type UpgradedView, ChatInfo, ChatMark, ChatRow, type ConnectorCard, folderKey, GitDiffAsk, GitStatus, KiroRow, PromptRequest, ReviewFile, SearchHit, type SessionInfo, type SettingsView, type SpecSessionView, type Workspace, workspaceKey } from "../server/protocol";
+import { API, type UpgradedView, ChatInfo, ChatMark, ChatRow, type ConnectorCard, folderKey, GitDiffAsk, GitStatus, KiroRow, PromptRequest, ReviewFile, SearchHit, type SessionInfo, type SettingsView, type SpecSessionView, type Workspace, workspaceKey, worktreeOpen } from "../server/protocol";
 import { focusSdd } from "../sdd/view/host";
 import { bridge } from "./bridge";
 import ChatList from "./ChatList";
@@ -41,6 +41,7 @@ import { isMac, modName, shortcutList, shortcutOf, typesText } from "./shortcuts
 import { applyFontSize, applyTheme } from "./theme";
 import UpdateDialog from "./UpdateDialog";
 import WorkspaceDialog from "./WorkspaceDialog";
+import { FinishWorkItem, WorktreeLine } from "./WorktreeLine";
 import { type SddPlace, sddPlace } from "./workspacePick";
 
 /*
@@ -68,6 +69,14 @@ type Shown = { kind: "review"; files: ReviewFile[] };
 const REPO_URL = "https://github.com/eeshaai/eesha-code";
 
 /** A git diff tab's hover text - what the two sides are, as the Git list says it. */
+/** A workspace as the page shows it with the phase2 flag off: no worktree. The server keeps it. */
+function withoutWorktree(workspace: Workspace): Workspace {
+
+    const { worktree: _worktree, ...rest } = workspace;
+
+    return rest;
+}
+
 function gitWhere(ask: GitDiffAsk): string {
 
     switch (ask.side) {
@@ -238,7 +247,19 @@ export default function App() {
     const [folderAliases, setAliases] = useState<Aliases>(() => lastLists?.aliases ?? NO_ALIASES);
 
     /** The workspaces - sent with the chat list. */
-    const [workspaces, setWorkspaces] = useState<readonly Workspace[]>(() => lastLists?.workspaces ?? []);
+    const [listedWorkspaces, setWorkspaces] = useState<readonly Workspace[]>(() => lastLists?.workspaces ?? []);
+
+    /**
+     * Phase 2 work is on (the `phase2` flag). Off, the page shows every
+     * workspace as if it had no worktree, so no worktree part is drawn:
+     * not the work item line, Finish, the header's branch, Own branch, or
+     * the worktree parts of the workspace and schedule windows.
+     */
+    const [phase2, setPhase2] = useState(false);
+
+    const workspaces = useMemo(
+        () => phase2 ? listedWorkspaces : listedWorkspaces.map(one => one.worktree ? withoutWorktree(one) : one),
+        [phase2, listedWorkspaces]);
 
     /** The names every list shows: each workspace's own name, and the aliases of other folders. */
     const aliases = useMemo(() => namesOf(folderAliases, workspaces), [folderAliases, workspaces]);
@@ -255,6 +276,10 @@ export default function App() {
      * one, `{ next }` adds one like `next` for the next work item.
      */
     const [folderWindow, setFolderWindow] = useState<{ editing?: Workspace; next?: Workspace } | undefined>();
+
+    /** The workspace whose Finish window is open. `chatId`: for that session's own branch, not the work item. */
+    const [finishing, setFinishing] = useState<Workspace | undefined>();
+    const [finishingSession, setFinishingSession] = useState<string | undefined>();
 
     /** The module panel's width. Not kept: every page load starts at the narrowest. */
     const [navWidth, setNavWidth] = useState(NAV_MIN);
@@ -681,6 +706,10 @@ export default function App() {
 
     /** The session's workspace, for the header row: its name, "No workspace", or its first folder and how many more. */
     const chatPlace = chat?.workspace;
+
+    /** The session's workspace when it has an open worktree: the work item line shows above the message box. */
+    const chatWorktree = chatPlace ? workspaces.find(one => workspaceKey(one) === chatPlace && worktreeOpen(one.worktree)) : undefined;
+
     const folderLabel = chat
         ? chat.folders.length ? `${(chatPlace ? aliases.get(chatPlace) : undefined) ?? folderName(chat.folders[0], aliases)}${chat.folders.length > 1 ? ` +${chat.folders.length - 1}` : ""}` : "No workspace"
         : "";
@@ -713,6 +742,7 @@ export default function App() {
                     applyTheme(message.theme);
                     applyFontSize(message.fontSize);
                     setEvalsOn(message.evals === true);
+                    setPhase2(message.phase2 === true);
                     setVersion(message.version);
                     setInstall(message.install);
 
@@ -727,6 +757,9 @@ export default function App() {
 
                 case "eesha.fontSize":
                     return applyFontSize(message.fontSize);
+
+                case "eesha.phase2":
+                    return setPhase2(message.on);
 
                 case "eesha.chat":
                     return setChat(message.chat);
@@ -1623,7 +1656,17 @@ export default function App() {
                             sessionExtras={sessionExtras}
                             onAgentFiles={setAgentFiles}
                             onTurnMessages={setTurnMessages}
-                            takeSend={takeSend} />
+                            takeSend={takeSend}
+                            composeTop={chatWorktree
+                                ? (
+                                    <WorktreeLine
+                                        workspace={chatWorktree}
+                                        chatId={chat?.chatId}
+                                        again={repos}
+                                        onFinish={session => { setFinishingSession(session ? chat?.chatId : undefined); setFinishing(chatWorktree); }}
+                                        onNote={text => addToast(text)} />
+                                )
+                                : undefined} />
                     </CommandBlockContext.Provider>
                 </PopoverDefaults>
             );
@@ -1797,10 +1840,12 @@ export default function App() {
                         aliases={aliases}
                         workspaces={workspaces}
                         place={herePlace}
+                        {...(chat && branch ? { branch } : {})}
                         onAddFolder={() => setFolderWindow({})}
                         onEditFolder={folder => setFolderWindow({ editing: folder })}
                         onRemoveFolder={key => void removeFolder(key)}
                         onNextItem={workspace => setFolderWindow({ next: workspace })}
+                        onFinishWorkItem={workspace => { setFinishingSession(undefined); setFinishing(workspace); }}
                         onArchiveWorkspace={(key, archived) => void archiveWorkspace(key, archived)}
                         onAlias={(folder, key) => setAliasFor({ folder, ...(key ? { key } : {}) })}
                         onDeleteMany={(ids, where) => void deleteMany(ids, where)} />
@@ -1983,7 +2028,7 @@ export default function App() {
                         ? (
                             <div className="eesha-page eesha-page--settings">
                                 <main className="eesha-main eesha-scroll">
-                                    <SettingsPage section={page} />
+                                    <SettingsPage section={page} phase2={phase2} />
                                 </main>
                             </div>
                         )
@@ -2137,7 +2182,28 @@ export default function App() {
                         editing={folderWindow.editing}
                         editKey={folderWindow.editing && workspaces.some(one => workspaceKey(one) === workspaceKey(folderWindow.editing!)) ? workspaceKey(folderWindow.editing) : undefined}
                         next={folderWindow.next}
+                        phase2={phase2}
                         onClose={() => setFolderWindow(undefined)} />
+                )
+                : null}
+
+            {finishing
+                ? (
+                    <FinishWorkItem
+                        workspace={workspaces.find(one => workspaceKey(one) === workspaceKey(finishing)) ?? finishing}
+                        {...(finishingSession ? { chatId: finishingSession } : {})}
+                        ai={chat?.workspace === workspaceKey(finishing)}
+                        onClose={() => { setFinishing(undefined); setFinishingSession(undefined); }}
+                        onDone={(text, ended) => {
+
+                            if (ended) {
+
+                                setFinishing(undefined);
+                                setFinishingSession(undefined);
+                            }
+
+                            addToast(text);
+                        }} />
                 )
                 : null}
 

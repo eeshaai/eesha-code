@@ -4,8 +4,8 @@ import "./homeGuard";
 import { describe, expect, it } from "vitest";
 
 import type { ChatStore } from "../../chat/chatStore";
-import { folderKey, mainFolderOf, newestAt, placeKey, type Workspace, workspaceKey } from "../protocol";
-import { archiveWorkspace, newWorkspaceId, readWorkspaces, removeWorkspace, saveWorkspace, sessionFolders, sessionWorkspace, workspaceAt, workspaceByKey, WORKSPACES_KEY } from "../workspaces";
+import { branchNameFor, folderKey, mainFolderOf, newestAt, placeKey, workFoldersOf, type Workspace, workspaceKey, type WorkspaceWorktree, worktreeOpen } from "../protocol";
+import { archiveWorkspace, checkWorkspace, newWorkspaceId, readWorkspaces, removeWorkspace, saveWorkspace, sessionFolders, sessionWorkspace, workspaceAt, workspaceByKey, WORKSPACES_KEY } from "../workspaces";
 import { pickedWorkspace, sddPlace } from "../../web/workspacePick";
 
 /*
@@ -64,7 +64,7 @@ describe("finding a workspace by its main folder", () => {
 
 describe("the SDD folder", () => {
 
-    it("is always the main folder", () => {
+    it("is the main folder when the workspace has no worktree", () => {
 
         expect(mainFolderOf({ folders: [API, SHARED] })).toBe(API);
     });
@@ -102,6 +102,77 @@ describe("a workspace's effort, temp folder and linked work item", () => {
 
         // The effort goes too: it came without a model.
         expect(workspaceAt(store, API)).toEqual({ name: "api", folders: [API] });
+    });
+});
+
+describe("a workspace with its own worktree", () => {
+
+    const WT = "C:\\Users\\me\\.eesha\\wt\\work-3f2a\\12345";
+
+    const worktree: WorkspaceWorktree = {
+        repo: "C:\\work", path: WT, folder: `${WT}\\api`, branch: "12345-login-fails", linked: false,
+        base: { branch: "master", commit: "9c1e4d2" }, made: 1, state: "open"
+    };
+
+    const workspace: Workspace = { name: "12345 Login fails", folders: [API, SHARED], worktree };
+
+    it("starts sessions and keeps specs in the worktree while it is open", () => {
+
+        expect(mainFolderOf(workspace)).toBe(`${WT}\\api`);
+        expect(workFoldersOf(workspace)).toEqual([`${WT}\\api`, SHARED]);
+        expect(sessionFolders("c:/work/API", workspace)).toEqual([`${WT}\\api`, SHARED]);
+        expect(sddPlace(workspace).mainFolder).toBe(`${WT}\\api`);
+
+        // A session started from another folder keeps that folder first.
+        expect(sessionFolders(WEB, workspace)).toEqual([WEB, SHARED]);
+    });
+
+    it("goes back to the main folder once the worktree is finished", () => {
+
+        const kept = { ...workspace, worktree: { ...worktree, state: "kept" as const } };
+
+        expect(worktreeOpen(kept.worktree)).toBe(false);
+        expect(mainFolderOf(kept)).toBe(API);
+        expect(sessionFolders(API, kept)).toEqual([API, SHARED]);
+    });
+
+    it("is read back as saved, and dropped when of the wrong shape", async () => {
+
+        const store = memoryStore();
+
+        await saveWorkspace(store, workspace);
+
+        expect(workspaceAt(store, API)).toEqual(workspace);
+
+        const broken = memoryStore({ [WORKSPACES_KEY]: { [folderKey(API)]: { name: "api", folders: [API], worktree: { ...worktree, state: "lost" } } } });
+
+        expect(workspaceAt(broken, API)).toEqual({ name: "api", folders: [API] });
+    });
+
+    it("is asked for with a branch name, and only that", () => {
+
+        const asked = checkWorkspace({ folders: [process.cwd()], worktree: { branch: " 12345-login-fails " } }, []);
+
+        expect(asked).toMatchObject({ worktreeBranch: "12345-login-fails" });
+        expect(checkWorkspace({ folders: [process.cwd()], worktree: { branch: "  " } }, [])).toEqual({ problem: "Give the worktree's branch a name." });
+        expect(checkWorkspace({ folders: [process.cwd()], worktree: "yes" }, [])).toEqual({ problem: "Send the worktree as { branch }." });
+        expect(checkWorkspace({ folders: [process.cwd()] }, [])).not.toHaveProperty("worktreeBranch");
+    });
+});
+
+describe("the branch name a worktree is offered", () => {
+
+    it("is the work item's number and its title as a short name", () => {
+
+        expect(branchNameFor({ kind: "workitem", id: "12345", title: "Fix the login token!" }, "")).toBe("12345-fix-the-login-token");
+        expect(branchNameFor({ kind: "issue", id: "eeshaai/code#12", title: "Crash on start" }, "")).toBe("12-crash-on-start");
+    });
+
+    it("is the workspace's name with no work item, and cut at a word's end", () => {
+
+        expect(branchNameFor(undefined, "Try the new cache")).toBe("try-the-new-cache");
+        expect(branchNameFor({ kind: "workitem", id: "7", title: "one two three four five six seven eight nine ten" }, "")).toBe("7-one-two-three-four-five-six-seven-eight");
+        expect(branchNameFor(undefined, "!!!")).toBe("");
     });
 });
 

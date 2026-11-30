@@ -228,6 +228,25 @@ export interface MessageJob {
 
     /** The person stopped it. */
     stopped(): boolean;
+
+    /** What the session is told, when it is not `messagePrompt` - a pull request's text. */
+    prompt?: string;
+}
+
+/** What the session is told for a pull request's title and text: the branch's commits against its base. */
+export function pullRequestPrompt(root: string, branch: string, base: string): string {
+
+    return [
+        `Write the title and description of a pull request for the branch ${branch} into ${base}, in the git repository at ${root}.`,
+        "",
+        `Find what the branch changes yourself with read-only git commands run in that folder: \`git log ${base}..${branch}\` and \`git diff ${base}...${branch}\`. `
+        + "Read a file in the repository when a diff alone is not clear.",
+        "",
+        "Do not change any file. Do not run any command that changes the repository.",
+        "",
+        "Reply with the title on the first line, at most 72 characters, then a blank line, then the description in Markdown: "
+        + "what changed and why, in a few short points. No quotes, no code fences around the whole answer, no text before or after it."
+    ].join("\n");
 }
 
 /**
@@ -261,7 +280,7 @@ export async function writeCommitMessage(job: MessageJob): Promise<string> {
     const outcome = await runSession(
         {
             session: "commit-message",
-            prompt: messagePrompt(job.root),
+            prompt: job.prompt ?? messagePrompt(job.root),
             attachments: [],
             title: "commit message",
             ai: {

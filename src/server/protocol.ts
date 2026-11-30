@@ -14,8 +14,11 @@ import type { ChatSpecLink } from "../shared/chatMessages";
 /** Messages only the Eesha Code page knows. Every type starts with `eesha.`, so none clashes with a chat message. */
 export type ToPage =
 
-    /** The stream is open. Sent first, and again after every reconnect. `evals`: the `evals` flag is on. */
-    | { type: "eesha.hello"; view: string; theme: ThemeChoice; fontSize: number; evals: boolean; version: string; install: "npm" | "source"; chat?: ChatInfo; upgraded?: UpgradedView }
+    /** The stream is open. Sent first, and again after every reconnect. `evals`, `phase2`: those flags are on. */
+    | { type: "eesha.hello"; view: string; theme: ThemeChoice; fontSize: number; evals: boolean; phase2: boolean; version: string; install: "npm" | "source"; chat?: ChatInfo; upgraded?: UpgradedView }
+
+    /** The `phase2` flag was turned on or off on the settings page: its parts show or hide at once. */
+    | { type: "eesha.phase2"; on: boolean }
 
     /** A variant of this evaluation started or ended a turn, or the evaluation was made: its page reads it again. */
     | { type: "eesha.evalChanged"; name: string }
@@ -620,6 +623,224 @@ export interface Workspace {
      * `>` list offers it first, and the AI is told it.
      */
     link?: WorkspaceLink;
+
+    /**
+     * The workspace's own git worktree: its own folder and branch, in
+     * the main folder's repository. While it is open, new sessions and
+     * SDD work in it, and the main folder (your clone) is not touched.
+     * Made only when the workspace is added - see server/worktrees.ts.
+     */
+    worktree?: WorkspaceWorktree;
+
+    /** What each new worktree of this workspace gets: files copied in, and a command run first. */
+    worktreeSetup?: WorktreeSetup;
+}
+
+/**
+ * A workspace's git worktree - see `Workspace.worktree`. Level 1 of
+ * docs/phase-2/5-worktrees.md: one per work item.
+ */
+export interface WorkspaceWorktree {
+
+    /** The repository root of your clone - where the worktree was made from. */
+    repo: string;
+
+    /** The worktree's root folder, under ~/.eesha/wt. */
+    path: string;
+
+    /**
+     * Where sessions start: the main folder's place in the worktree. The
+     * same as `path` when the main folder is the repository root.
+     */
+    folder: string;
+
+    /** Its branch. */
+    branch: string;
+
+    /** The branch came from the work item. False: Eesha Code made it. */
+    linked: boolean;
+
+    /** Where it started: the branch your clone had checked out (none when it was on no branch), and its commit then. */
+    base: { branch?: string; commit: string };
+
+    /** When it was made, in ms. */
+    made: number;
+
+    /**
+     * - `open`: in use.
+     * - `pr`: a pull request is open for it; still in use.
+     * - `merged`: merged into the base; the folder is removed.
+     * - `kept`: the folder is removed, the branch is kept.
+     * - `discarded`: the folder and the branch are removed.
+     * - `gone`: the folder and the branch went missing outside Eesha Code.
+     */
+    state: "open" | "pr" | "merged" | "kept" | "discarded" | "gone";
+
+    /** The pull request's link, once one is open. */
+    pr?: string;
+
+    /** The commit it was merged as. */
+    merged?: string;
+
+    /** When it was merged, kept or thrown away, in ms. A thrown-away branch's last commit is kept 14 days from then. */
+    ended?: number;
+}
+
+/**
+ * What every new worktree of a workspace gets, right after it is made -
+ * kept in Eesha Code's store, never read from the repository, because a
+ * file in a repository would run code as soon as you open it. Next work
+ * item copies it.
+ */
+export interface WorktreeSetup {
+
+    /** Files and folders git ignores that the work needs, like `.env` - relative to the main folder, copied when they are there. */
+    copy: string[];
+
+    /** One command run in the worktree, like `npm ci`. A message sent before it ends waits for it. */
+    run?: string;
+}
+
+/** The setup command of a worktree, as it runs - see `WorktreeSetup.run`. */
+export interface WorktreeSetupView {
+
+    command: string;
+
+    state: "running" | "done" | "failed";
+
+    /** Its last lines of output. */
+    last: string;
+}
+
+/** A folder under ~/.eesha/wt, for Settings › Storage. */
+export interface WorktreeFolderView {
+
+    path: string;
+
+    /** The workspace (or session) it belongs to. None: nothing of Eesha Code uses it any more. */
+    owner?: string;
+
+    branch?: string;
+
+    /** Its size on disk, in bytes. `more`: it has more files than were counted. */
+    bytes: number;
+
+    more?: true;
+}
+
+/** Whether a worktree is still in use: its folder is there and new sessions start in it. */
+export function worktreeOpen(worktree: WorkspaceWorktree | undefined): worktree is WorkspaceWorktree {
+
+    return worktree !== undefined && (worktree.state === "open" || worktree.state === "pr");
+}
+
+const WORKTREE_STATES: readonly WorkspaceWorktree["state"][] = ["open", "pr", "merged", "kept", "discarded", "gone"];
+
+/** A saved worktree record - a workspace's or a session branch's - of the right shape. */
+export function isWorktree(value: unknown): value is WorkspaceWorktree {
+
+    if (!value || typeof value !== "object")
+        return false;
+
+    const one = value as Record<string, unknown>;
+    const base = one.base && typeof one.base === "object" ? one.base as Record<string, unknown> : undefined;
+    const text = (field: unknown): boolean => typeof field === "string" && field !== "";
+
+    return text(one.repo) && text(one.path) && text(one.folder) && text(one.branch)
+        && typeof one.linked === "boolean"
+        && base !== undefined && text(base.commit) && (base.branch === undefined || text(base.branch))
+        && typeof one.made === "number"
+        && WORKTREE_STATES.includes(one.state as WorkspaceWorktree["state"])
+        && (one.pr === undefined || typeof one.pr === "string")
+        && (one.merged === undefined || typeof one.merged === "string")
+        && (one.ended === undefined || typeof one.ended === "number");
+}
+
+/**
+ * A session branch's name: the work item's number, a short name from
+ * the first message, and the last 6 letters of the session id - like
+ * `12345-try-cache-k3x9q2`.
+ */
+export function sessionBranchName(link: Pick<WorkspaceLink, "kind" | "id"> | undefined, text: string, chatId: string): string {
+
+    const words = (value: string): string => value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+    const cut = words(text).slice(0, 24);
+    const short = (cut.length === 24 && cut.includes("-") ? cut.slice(0, cut.lastIndexOf("-")) : cut).replace(/-+$/, "");
+    const number = link ? words(link.kind === "workitem" ? link.id : link.id.split("#").pop() ?? "") : "";
+
+    return [number, short || "session", chatId.slice(-6).toLowerCase()].filter(Boolean).join("-");
+}
+
+/**
+ * The branch name a new worktree is offered, the way GitHub's and Azure
+ * DevOps' "Create a branch" name one: the work item's number, then its
+ * title as a short name - `12345-fix-login-token`. With no work item:
+ * the workspace's name the same way. Empty when there is nothing to make
+ * a name from.
+ */
+export function branchNameFor(link: Pick<WorkspaceLink, "kind" | "id" | "title"> | undefined, name: string): string {
+
+    const words = (text: string): string => text
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "");
+
+    const short = (text: string, most: number): string => {
+
+        const cut = words(text).slice(0, most);
+
+        // Cut at a word's end when there is one.
+        return (cut.length === most && cut.includes("-") ? cut.slice(0, cut.lastIndexOf("-")) : cut).replace(/-+$/, "");
+    };
+
+    if (!link)
+        return short(name, 50);
+
+    const number = link.kind === "workitem" ? link.id : link.id.split("#").pop() ?? "";
+
+    return [words(number), short(link.title, 40)].filter(Boolean).join("-");
+}
+
+/** `API.worktreeOffer`'s answer. */
+export type WorktreeOffer =
+
+    /** It can: the repository, the branch your clone has checked out (none: on no branch), its commit, and how many files are not committed there. */
+    | { repo: string; branch?: string; commit: string; uncommitted: number }
+
+    /** It cannot, and why: not in git, no commit yet, or already a worktree. */
+    | { none: string };
+
+/** `API.worktreeState`'s answer: a workspace's worktree, with what is on its branch so far. */
+export interface WorktreeView {
+
+    worktree: WorkspaceWorktree;
+
+    /** Commits on the branch since it started. */
+    commits: number;
+
+    /** Files not committed in the worktree, as `git status --short` shows them: `M src/a.ts`. */
+    files: string[];
+
+    /** Commits the base branch has that the worktree's branch does not: "master moved 3 commits". */
+    behind: number;
+
+    /** The first lines of the branch's own commits, oldest first - what "As one commit" starts its message from. */
+    subjects: string[];
+
+    /** An update from the base stopped at a conflict, and the worktree is still in that merge. */
+    conflict?: true;
+
+    /** Its setup command, while it runs or after it ended in this run of the server. */
+    setup?: WorktreeSetupView;
+
+    /** The worktree's folder is not on disk. */
+    missing?: true;
+
+    /** It is a session's own branch (level 2), not the work item's worktree. */
+    session?: true;
+
+    /** On the work item's: its sessions' open branches - Throw it away takes them too. */
+    sessionBranches?: { chatId: string; title: string; branch: string }[];
 }
 
 /** A workspace's work item or issue - see `Workspace.link`. */
@@ -679,10 +900,20 @@ export function placeKey(chat: Pick<ChatRow, "workspace">): string {
     return chat.workspace ?? "";
 }
 
-/** Where SDD keeps a workspace's specs: always its main folder. */
-export function mainFolderOf(workspace: Pick<Workspace, "folders">): string {
+/**
+ * Where a workspace's work happens: the main folder's place in its open
+ * worktree, else the main folder. New sessions start here, and SDD keeps
+ * the workspace's specs here.
+ */
+export function mainFolderOf(workspace: Pick<Workspace, "folders" | "worktree">): string {
 
-    return workspace.folders[0] ?? "";
+    return worktreeOpen(workspace.worktree) ? workspace.worktree.folder : workspace.folders[0] ?? "";
+}
+
+/** A workspace's folders as its sessions and SDD use them: `mainFolderOf` first, then the extra folders. */
+export function workFoldersOf(workspace: Pick<Workspace, "folders" | "worktree">): string[] {
+
+    return [mainFolderOf(workspace), ...workspace.folders.slice(1)];
 }
 
 /** `POST /api/ai` - the runtimes on offer, and each one's models when its list is known. */
@@ -713,6 +944,9 @@ export interface ScheduleView {
 
     on: boolean;
 
+    /** Each run works in the work item's worktree folder. Unset: each gets its own session branch. */
+    sharedFolder?: true;
+
     /** "weekdays at 09:00". */
     when: string;
 
@@ -741,6 +975,9 @@ export interface ScheduleAsk {
     time: string;
 
     on: boolean;
+
+    /** In a workspace with its own worktree: true runs it in the work item's folder, with no session branch. */
+    sharedFolder?: boolean;
 }
 
 export interface AiOptions {
@@ -1200,7 +1437,9 @@ export const API = {
      * runtime and model, when it is a workspace's main folder (see
      * Workspace). Optional, picked on the start page: `runtime` and
      * `model` beat the workspace's; `level` (`{ runtime, level }`) is
-     * saved as that runtime's Permissions level.
+     * saved as that runtime's Permissions level. `ownBranch: true` in a
+     * workspace with an open worktree: the session gets a branch of its
+     * own, named from `text` (its first message).
      */
     newSession: "/api/session",
 
@@ -1262,6 +1501,74 @@ export const API = {
 
     /** `{ key }` → `{ ok: true }`. Takes the workspace with this key off the list. Its sessions stay. */
     removeWorkspace: "/api/workspaces/remove",
+
+    /**
+     * `{ folder }` → WorktreeOffer. Whether a new workspace on this main
+     * folder can have its own worktree, and what it would start from.
+     */
+    worktreeOffer: "/api/workspaces/worktree-offer",
+
+    /**
+     * `{ key, chatId? }` → WorktreeView or `{ problem }`. A workspace's
+     * worktree as it is now - or, when the session `chatId` has a branch
+     * of its own, that branch (`session: true`). The commit, update,
+     * setup, make-again and finish routes take `chatId` the same way.
+     */
+    worktreeState: "/api/workspaces/worktree",
+
+    /**
+     * `{ key, ending: "merge" | "keep" | "discard", squash?, message? }` →
+     * `{ ok: true, text }` or `{ problem }`. Finish work item: merges the
+     * branch into its base (`squash`: as one commit with `message`), or
+     * keeps the branch, or throws it away; then removes the worktree's
+     * folder and archives the workspace. With `chatId` of a session on
+     * its own branch: `merge` (back into the work item's branch) or
+     * `discard` only, and nothing is archived.
+     */
+    finishWorktree: "/api/workspaces/worktree-finish",
+
+    /**
+     * `{ key }` → `{ ok: true, text }` or `{ problem }`. Update from the
+     * base: merges the base branch into the worktree's branch, inside
+     * the worktree. A conflict stays there, and the answer says so.
+     */
+    updateWorktree: "/api/workspaces/worktree-update",
+
+    /** `{ key, message }` → `{ ok: true }` or `{ problem }`. Commits every file not committed in the worktree. */
+    commitWorktree: "/api/workspaces/worktree-commit",
+
+    /**
+     * `{ key, title, body }` → `{ ok: true, text, url }` or `{ problem }`.
+     * Push and open a pull request: pushes the worktree's branch, then
+     * opens a pull request into its base through the connector of its
+     * remote, linked to the work item. The worktree stays.
+     */
+    pullRequestWorktree: "/api/workspaces/worktree-pr",
+
+    /**
+     * `{ view, key }` → `{ title, body }` or `{ problem }`. A pull
+     * request's title and text, from a hidden session on the runtime and
+     * model of the chat this tab shows, which reads the branch's commits.
+     */
+    worktreePrText: "/api/workspaces/worktree-pr-text",
+
+    /**
+     * `{ link }` → `{ branches: string[] }` or `{ problem }`. The branches
+     * the work item at this `>` path links to - made with its "Create a branch".
+     */
+    worktreeBranches: "/api/workspaces/worktree-branches",
+
+    /** `{ key }` → `{ ok: true }` or `{ problem }`. Runs the workspace's setup command in its worktree again. */
+    runWorktreeSetup: "/api/workspaces/worktree-setup",
+
+    /** `{ key }` → `{ ok: true, text }` or `{ problem }`. Makes the worktree's folder again from its branch, when the folder is gone. */
+    remakeWorktree: "/api/workspaces/worktree-remake",
+
+    /** `{}` → `{ folders: WorktreeFolderView[] }`. Every folder under ~/.eesha/wt, for Settings › Storage. */
+    worktreeFolders: "/api/worktrees",
+
+    /** `{ path }` → `{ ok: true }` or `{ problem }`. Removes a folder under ~/.eesha/wt that nothing uses any more. */
+    removeWorktreeFolder: "/api/worktrees/remove",
 
     /** `{}` → AiOptions. For the workspace window. */
     aiOptions: "/api/ai",

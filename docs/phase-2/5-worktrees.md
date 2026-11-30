@@ -1,13 +1,39 @@
 # Phase 2 · 5. Git worktrees: one per work item, and a branch per session inside it
 
-Status: designed, not built. Build first of the phase 2 items: connector events and hooks will start sessions on their own, and those sessions must never edit the files you have open.
+Status: slices 1 to 5 built (section 10), on branch `phase-2`, behind the `phase2` feature flag. Not committed.
+
+The `phase2` flag is the maintainer's own check before anyone else sees phase 2 work. It is off by default and not on the settings page: turn it on by hand in `~/.eesha/settings.json` with `"features": { "phase2": true }`. Saved through the settings page's text box, open tabs follow at once; edited elsewhere, after a restart. Once the work is checked, the flag and every check of it are deleted. Build first of the phase 2 items: connector events and hooks will start sessions on their own, and those sessions must never edit the files you have open.
+
+With the `phase2` flag off:
+
+1. The page shows every workspace as if it had no worktree: no Own worktree switch, no work item or session line, no Finish, no branch in the header, no Own branch in the start box or the schedule form, and no worktree list in Settings › Storage.
+2. The server refuses every worktree step, and the reason names the flag.
+3. Worktrees already made stay on disk, and their sessions still work in them. Schedules in such a workspace run in the work item's folder, with no branch of their own. Remove from list on such a workspace says to turn the flag on and finish it first.
+4. The checks at server start wait until the flag is on.
+5. Deleting a session that has an open branch still throws the branch away, so no folder is left behind.
+6. Turning the flag on or off through the settings page's text box shows or hides the parts in every open tab at once.
+
+Where the build differs from this note:
+
+1. With no work item, the worktree folder is named from the branch name, not from the workspace id.
+2. Remove from list on a workspace with an open worktree is refused with "Use Finish work item first". It does not ask.
+3. Unarchive on a finished work item is refused: its worktree is gone, and new sessions would land in your clone.
+4. The thread line after Finish goes only into sessions that have something said in them; an empty session would otherwise start to show in the list. A finished session branch puts its line into its session and into the session's Go back copies. The header's branch name is a small tag after the workspace name, cut short when long. A send to a finished work item's session is refused, with the reason.
+5. Finish (both levels), Commit and Update are refused while a session working there, or with a background job running there, is not stopped.
+6. A session branch's record is the same record a workspace's worktree has (5.4 lists fewer fields). Its `base` is the work item's branch.
+7. "Own branch" is in the workspace page's start box only. The start page's box is a UI library part, so it is not there until you approve a change to it.
+8. Merge and Keep the branch on a work item are refused while one of its session branches is open, and name them. Throw it away removes them too (4.8.6 left this open).
+9. Deleting a session with an open branch asks once: the delete question says the branch is thrown away with it. There is no separate Cancel / Throw it away choice.
+10. A finished session branch's session is not moved to Done. It can be read, and a send is refused with the reason.
+11. The setup's state lives only while the server runs: after a restart the line shows no setup until Run again.
+12. The rule "never two work items in one repo at once" is not in code anywhere, so nothing was removed for slice 4. With worktree workspaces it no longer applies (11.5).
 
 The screens are drawn in the Claude design "Eesha Code - Worktrees": https://claude.ai/artifact/84aYGwbiPGZqByD8ivYJi8 (private until shared from its Share menu).
 
 ## 1. What it is
 
 1. **Level 1, the work item.** A workspace can have its own git worktree: its own folder and its own branch, in the same repository. Every session in the workspace works there, spec phase chats too. Your own clone is never touched.
-2. **Level 2, a session branch (a later slice).** A session inside such a workspace can get its own worktree, with a branch made from the work item's branch. It ends by merging back into the work item's branch, or by being thrown away.
+2. **Level 2, a session branch.** A session inside such a workspace can get its own worktree, with a branch made from the work item's branch. It ends by merging back into the work item's branch, or by being thrown away.
 3. One work item is one branch and one pull request. That is how Azure DevOps and GitHub work: both have "Create a branch" on the work item, and the pull request links back to it.
 
 ```
@@ -136,12 +162,12 @@ After merge, keep or throw away:
 
 ## 5. Level 2: a session branch inside the work item
 
-A later slice: built when hand-off (phase 2 item 4) is built, or when you really run two agents on one work item.
+Built in slice 5. See the differences at the top.
 
 1. **The switch.** In a worktree workspace, the start box has "Own branch", off by default (on by default in the schedule form). Under it: "Branches from 12345-fix-login-token at 9c1e4d2. Uncommitted changes stay in the work item's folder."
 2. **The branch.** `<work item number>-<a short name from the text you typed>-<last 6 letters of the session id>`. For example `12345-try-cache-k3x9q2`. It starts from the work item branch's last commit.
 3. **The folder.** `~/.eesha/wt/<repo>-<hash>/<work item number>-<last 6 letters of the session id>`, made and locked the same way as 4.3. The workspace's setup (4.4) runs in it too, before the first message is sent.
-4. **The record.** `SavedSession` in `src/server/sessions.ts:39` gets `branch?: { path, name, from: { branch, commit }, made, state: "open" | "merged" | "discarded" | "gone", merged? }`, and `branchOf?` on a copy made by Go back (it points at the owner and never removes the folder). The session's first folder is the folder of its branch.
+4. **The record.** `SavedSession` in `src/server/sessions.ts` gets `branch?`, the same record as `Workspace.worktree` (its `base` is the work item's branch), and `branchOf?` on a copy made by Go back (it points at the owner and never removes the folder). The session's first folder is the folder of its branch.
 5. **The session line.** Branch, "from 12345-fix-login-token", commits, files not committed, and **Finish…**.
 6. **Its Finish has two choices only:**
    1. **Merge back into the work item's branch.** Update from the work item's branch first, then a fast-forward of the work item's branch in the workspace's worktree (`git merge --ff-only` there). If the workspace's folder has changes in the same files, git refuses and the window lists them. "As one commit" works the same as 4.8.

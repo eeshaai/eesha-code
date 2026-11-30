@@ -5,6 +5,7 @@ import * as path from "path";
 import type {
     GitAction, GitBranch, GitCommit, GitCommitFile, GitDiff, GitDiffAsk, GitFile, GitLists, GitOperation, GitRepo, GitStatus
 } from "./protocol";
+import { inWorktrees } from "./paths";
 
 /*
  * The git panel's side on the server: which repositories a chat's folders
@@ -40,9 +41,9 @@ export class GitError extends Error { }
  * one. `GIT_OPTIONAL_LOCKS=0` keeps a status from taking the index lock
  * while the agent or the person runs git too.
  */
-function git(cwd: string, args: string[], options: { timeout?: number; raw?: false }): Promise<string>;
-function git(cwd: string, args: string[], options: { timeout?: number; raw: true }): Promise<Buffer>;
-function git(cwd: string, args: string[], options: { timeout?: number; raw?: boolean } = {}): Promise<string | Buffer> {
+export function git(cwd: string, args: string[], options: { timeout?: number; raw?: false }): Promise<string>;
+export function git(cwd: string, args: string[], options: { timeout?: number; raw: true }): Promise<Buffer>;
+export function git(cwd: string, args: string[], options: { timeout?: number; raw?: boolean } = {}): Promise<string | Buffer> {
 
     return new Promise((resolve, reject) => {
 
@@ -706,6 +707,17 @@ export async function runAction(repo: GitRepo, action: GitAction, deps: ActionDe
 
     const root = repo.root;
     const run = (args: string[], timeout?: number) => git(root, args, { ...(timeout ? { timeout } : {}) });
+
+    // A work item's worktree stays on its branch: its workspace and
+    // sessions are tied to that branch.
+    if (inWorktrees(root)) {
+
+        const onBranch = async (): Promise<string> => (await run(["symbolic-ref", "--short", "-q", "HEAD"]).catch(() => "")).trim();
+
+        if (action.kind === "switch" || action.kind === "createBranch" || action.kind === "checkoutCommit"
+            || (action.kind === "renameBranch" && checkName(action.from, "branch name") === await onBranch()))
+            throw new GitError("This folder is a work item's worktree, and it stays on its branch. To work on another branch, use another workspace.");
+    }
 
     switch (action.kind) {
 

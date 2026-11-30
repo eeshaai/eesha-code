@@ -25,6 +25,11 @@ export interface StartPickBody {
     model?: string;
 
     level?: { runtime: string; level: string };
+
+    /** "Own branch" in a worktree workspace's start box: the session gets a branch of its own, named from `text`. */
+    ownBranch?: true;
+
+    text?: string;
 }
 
 /** The Permissions picker's props, as the library's start box takes them. */

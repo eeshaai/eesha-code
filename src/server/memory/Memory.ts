@@ -4,6 +4,7 @@ import * as path from "path";
 import type { PathMatch } from "../../shared/composeFiles";
 import { capped, schema, text, ToolError, whole } from "../connectors/tools";
 import { folderKey, type MemoryChoices, type MemoryEdit, type MemoryGroup, type MemoryLevel, type MemoryRow, type MemoryView, type Workspace, workspaceKey } from "../protocol";
+import { cloneFolderOf } from "../worktrees";
 import { readMemoryChoices } from "./config";
 import { MEMORY_LEVELS, type MemoryScope, MemoryStore, textProblem, titleProblem } from "./memoryStore";
 
@@ -133,8 +134,20 @@ export function scopesOf(place: SessionPlace): MemoryScope[] {
     return [
         { level: "global", owner: "" },
         ...(place.workspace ? [{ level: "workspace" as const, owner: place.workspace.key }] : []),
-        ...place.folders.map(folder => ({ level: "folder" as const, owner: folderKey(folder) }))
+        ...place.folders.map(folder => ({ level: "folder" as const, owner: folderOwner(folder).owner }))
     ];
+}
+
+/**
+ * Who a folder memory belongs to. A folder in a work item's worktree
+ * stands for the same folder in your clone, so a session there sees
+ * the same folder memories.
+ */
+function folderOwner(folder: string): { owner: string; place: string } {
+
+    const own = cloneFolderOf(folder);
+
+    return { owner: folderKey(own), place: own };
 }
 
 /** Where a memory belongs, in words: "global", "workspace Login bug", "folder C:\src\api". */
@@ -232,7 +245,7 @@ export class Memory {
             if (place.folders.length > 1)
                 throw new ToolError(`This session has several folders. Give folder as one of: ${place.folders.join(", ")}.`);
 
-            return { owner: folderKey(place.folders[0]!), place: place.folders[0]! };
+            return folderOwner(place.folders[0]!);
         }
 
         const found = place.folders.find(one => folderKey(one) === folderKey(folder));
@@ -240,7 +253,7 @@ export class Memory {
         if (!found)
             throw new ToolError(`${folder} is not one of this session's folders: ${place.folders.join(", ")}.`);
 
-        return { owner: folderKey(found), place: found };
+        return folderOwner(found);
     }
 
     /**

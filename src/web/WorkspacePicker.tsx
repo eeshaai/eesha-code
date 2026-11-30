@@ -1,7 +1,7 @@
 import React, { useMemo } from "react";
 
 import { LibraryMenu, type MenuEntry, StatusDot, UiIcon } from "../view/ui";
-import { type ChatRow, mainFolderOf, type Workspace } from "../server/protocol";
+import { type ChatRow, mainFolderOf, type Workspace, worktreeOpen } from "../server/protocol";
 import { type Aliases, chatsIn, deleteWhere, type FolderGroup, groupChats, NO_FOLDER } from "./chatGroups";
 import { chatAddress, goTo, workspaceAddress } from "./pageRoute";
 import { loadPanelPlace, savePanelPlace } from "./sideState";
@@ -96,6 +96,13 @@ export interface WorkspacePickerProps {
     /** The page's own workspace - see ChatList's `place`. Nothing: a page with none. */
     place?: string;
 
+    /**
+     * The branch the shown session works on - its own branch, or the
+     * work item's. Named after the workspace's name when the workspace has
+     * an open worktree. Nothing: the work item's branch is named.
+     */
+    branch?: string;
+
     /** Add a workspace: the workspace window, empty. */
     onAddFolder(): void;
 
@@ -108,6 +115,9 @@ export interface WorkspacePickerProps {
     /** Next work item: the workspace window, for a new workspace like this one. */
     onNextItem(workspace: Workspace): void;
 
+    /** Finish work item: the window that ends the workspace's own worktree. */
+    onFinishWorkItem(workspace: Workspace): void;
+
     /** Archive workspace, or Unarchive workspace, by its key. */
     onArchiveWorkspace(key: string, archived: boolean): void;
 
@@ -118,7 +128,7 @@ export interface WorkspacePickerProps {
     onDeleteMany(chatIds: string[], where: string): void;
 }
 
-export default function WorkspacePicker({ chats, workspaces, place, onAddFolder, onEditFolder, onRemoveFolder, onNextItem, onArchiveWorkspace, onAlias, onDeleteMany }: WorkspacePickerProps) {
+export default function WorkspacePicker({ chats, workspaces, place, branch, onAddFolder, onEditFolder, onRemoveFolder, onNextItem, onFinishWorkItem, onArchiveWorkspace, onAlias, onDeleteMany }: WorkspacePickerProps) {
 
     const { groups, shownKey, shown } = useShownPlace(chats, workspaces, place);
     const workspace = shown.workspace;
@@ -162,6 +172,7 @@ export default function WorkspacePicker({ chats, workspaces, place, onAddFolder,
             ]
             : []),
         ...(workspace && !workspace.archived ? [{ label: "Next work item", icon: "next-step" as const, onSelect: () => onNextItem(workspace) }] : []),
+        ...(workspace && worktreeOpen(workspace.worktree) ? [{ label: "Finish work item...", icon: "check" as const, onSelect: () => onFinishWorkItem(workspace) }] : []),
         ...(workspace
             ? [workspace.archived
                 ? { label: "Unarchive workspace", icon: "unarchive" as const, onSelect: () => onArchiveWorkspace(shownKey, false) }
@@ -188,6 +199,9 @@ export default function WorkspacePicker({ chats, workspaces, place, onAddFolder,
                 <button type="button" className="eesha-header-place" title={`${tip}\n\nClick to go to another workspace, or for this one's actions`}>
                     <UiIcon name={workspace ? "workspace" : "folder-off"} size="sm" />
                     <span className="eesha-place__label">{shown.label}</span>
+                    {worktreeOpen(workspace?.worktree)
+                        ? <span className="eesha-place__tag eesha-place__branch" title="The branch this works on">{branch ?? workspace.worktree.branch}</span>
+                        : null}
                     {workspace?.archived ? <span className="eesha-place__tag">archived</span> : null}
                     <UiIcon name="expand" size="sm" />
                 </button>

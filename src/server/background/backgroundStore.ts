@@ -103,6 +103,12 @@ export interface Schedule {
     /** Off: kept, but never runs. */
     on: boolean;
 
+    /**
+     * In a workspace with its own worktree: each run works in the work
+     * item's folder. Unset: each run gets a session branch of its own.
+     */
+    sharedFolder?: true;
+
     /** When it was made or last changed, epoch ms. A run is never due before this. */
     madeAt: number;
 
@@ -306,6 +312,7 @@ function scheduleFrom(value: Record<string, unknown>): Schedule {
         time: text(value, "time"),
         on: value.on,
         madeAt: time(value, "madeAt"),
+        ...(value.sharedFolder === true ? { sharedFolder: true as const } : {}),
         ...(lastRun
             ? {
                 last: {

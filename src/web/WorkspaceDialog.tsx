@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 
 import { runtimeLabel } from "../view/ChatView";
-import { Button, Checkbox, Input, Modal, Select, UiIcon } from "../view/ui";
-import { AiOptions, ALIAS_LIMIT, API, Workspace, WorkspaceLink } from "../server/protocol";
+import { Button, Checkbox, Input, Modal, Select, Textarea, UiIcon } from "../view/ui";
+import { AiOptions, ALIAS_LIMIT, API, branchNameFor, Workspace, WorkspaceLink, type WorktreeOffer, worktreeOpen } from "../server/protocol";
 import ConnectorPick from "./ConnectorPick";
 import { bridge } from "./bridge";
 import { FolderChoice, useRecentFolders } from "./WorkspaceFolders";
@@ -27,12 +27,19 @@ import { FolderChoice, useRecentFolders } from "./WorkspaceFolders";
  * "Next work item" (on a workspace's menu) opens it for a new workspace
  * on the same folders and with the same start choices, but no name and
  * no item: the item list opens at once. The main folder stays locked.
+ *
+ * A new workspace whose main folder is in git can have its own worktree
+ * (server/worktrees.ts): its own folder and a new branch, where all its
+ * sessions and specs work. The switch is on when a work item is picked,
+ * until you change it. The branch is named from the work item, and can
+ * be changed before saving. A worktree is only made when the workspace
+ * is added.
  */
 
 /** The runtime and model lists' "no default" choice. */
 const NONE = "";
 
-export default function WorkspaceDialog({ editing, editKey, next, onClose }: {
+export default function WorkspaceDialog({ editing, editKey, next, phase2 = false, onClose }: {
 
     /** The workspace changed - or, for a folder sessions work in that is no workspace yet, the one it becomes. Nothing: a new one. */
     editing?: Workspace;
@@ -42,6 +49,9 @@ export default function WorkspaceDialog({ editing, editKey, next, onClose }: {
 
     /** "Next work item": a new workspace like this one. */
     next?: Workspace;
+
+    /** The phase2 flag is on: a new workspace can have its own worktree. */
+    phase2?: boolean;
 
     onClose(): void;
 }) {
@@ -59,8 +69,15 @@ export default function WorkspaceDialog({ editing, editKey, next, onClose }: {
     const [model, setModel] = useState(base?.model ?? NONE);
     const [effort, setEffort] = useState(base?.effort ?? NONE);
     const [tempFolder, setTempFolder] = useState(base?.tempFolder === true);
+
+    /** The worktree setup: files copied from the clone (one per line), and a command run in it. */
+    const [setupCopy, setSetupCopy] = useState((base?.worktreeSetup?.copy ?? []).join("\n"));
+    const [setupRun, setSetupRun] = useState(base?.worktreeSetup?.run ?? "");
     const [problem, setProblem] = useState<string | undefined>();
     const [saving, setSaving] = useState(false);
+
+    /** Saved, with something to say first: only Close is left. */
+    const [savedNote, setSavedNote] = useState<string | undefined>();
 
     /** The work item or issue this workspace is for. */
     const [link, setLink] = useState<WorkspaceLink | undefined>(editing?.link);
@@ -140,6 +157,62 @@ export default function WorkspaceDialog({ editing, editKey, next, onClose }: {
     const mainFolder = folders[0];
     const extras = folders.slice(1);
 
+    // Its own worktree: only for a new workspace, on a main folder in git,
+    // with the phase2 flag on. `adding` also decides what Save says.
+    const adding = !(editing && editKey);
+    const offering = adding && phase2;
+    const [offer, setOffer] = useState<WorktreeOffer | undefined>();
+
+    /** The switch as you set it. Unset: on when a work item is picked. */
+    const [worktreeSet, setWorktreeSet] = useState<boolean | undefined>();
+    const worktreeOn = offer !== undefined && !("none" in offer) && (worktreeSet ?? link !== undefined);
+
+    /** The branch name as you typed it. Unset: named from the work item, else the name. */
+    const [branchTyped, setBranchTyped] = useState<string | undefined>();
+    const newBranch = branchTyped ?? branchNameFor(link, name.trim() || (mainFolder ? lastPart(mainFolder) : ""));
+
+    /** The branches the work item already has, made with its "Create a branch". Unset: not read yet. */
+    const [linkedBranches, setLinkedBranches] = useState<{ branches: string[]; problem?: string } | undefined>();
+
+    /** The linked branch picked. Unset: the first one; "" a new branch. */
+    const [linkedPick, setLinkedPick] = useState<string | undefined>();
+    const linkedBranch = linkedPick ?? linkedBranches?.branches[0] ?? "";
+    const branch = linkedBranch || newBranch;
+
+    useEffect(() => {
+
+        setLinkedBranches(undefined);
+        setLinkedPick(undefined);
+
+        if (!adding || !link || !worktreeOn)
+            return;
+
+        let live = true;
+
+        void bridge.request<{ branches?: string[] }>(API.worktreeBranches, { link: link.path })
+            .then(answer => { if (live) setLinkedBranches({ branches: answer.branches ?? [], ...(answer.problem ? { problem: answer.problem } : {}) }); })
+            .catch(() => undefined);
+
+        return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [adding, link?.path.join(">"), worktreeOn]);
+
+    useEffect(() => {
+
+        setOffer(undefined);
+
+        if (!offering || !mainFolder)
+            return;
+
+        let live = true;
+
+        void bridge.request<WorktreeOffer>(API.worktreeOffer, { folder: mainFolder })
+            .then(answer => { if (live) setOffer(answer.problem ? { none: answer.problem } : answer); })
+            .catch(() => undefined);
+
+        return () => { live = false; };
+    }, [offering, mainFolder]);
+
     // A new main folder takes the first place. If it was an extra folder,
     // it is no longer one.
     const pickMain = (folder: string) => setFolders(current => [folder, ...current.slice(1).filter(one => !samePath(one, folder))]);
@@ -156,9 +229,14 @@ export default function WorkspaceDialog({ editing, editKey, next, onClose }: {
         setSaving(true);
         setProblem(undefined);
 
+        const copy = setupCopy.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+        const run = setupRun.trim();
+
         try {
 
-            const answer = await bridge.request(API.saveWorkspace, {
+            const answer = await bridge.request<{ problem?: string; note?: string }>(API.saveWorkspace, {
+                // Kept on every workspace, also one without a worktree: Next work item copies it.
+                ...(copy.length || run ? { worktreeSetup: { copy, ...(run ? { run } : {}) } } : {}),
                 ...(editKey ? { key: editKey } : {}),
                 name: name.trim(),
                 folders,
@@ -166,11 +244,15 @@ export default function WorkspaceDialog({ editing, editKey, next, onClose }: {
                 ...(runtime && model ? { model } : {}),
                 ...(runtime && model && effort && efforts?.includes(effort) ? { effort } : {}),
                 ...(tempFolder ? { tempFolder: true } : {}),
-                ...(link ? { link: link.path } : {})
+                ...(link ? { link: link.path } : {}),
+                ...(adding && worktreeOn ? { worktree: { branch: branch.trim(), ...(linkedBranch ? { linked: true } : {}) } } : {})
             });
 
             if (answer.problem)
                 setProblem(answer.problem);
+            else if (answer.note)
+                // Saved, and the worktree made - but its setup did not start. Say so before closing.
+                setSavedNote(answer.note);
             else
                 onClose();
 
@@ -183,6 +265,30 @@ export default function WorkspaceDialog({ editing, editKey, next, onClose }: {
             setSaving(false);
         }
     };
+
+    // What a new worktree gets: files git does not track, and a command like `npm ci`.
+    const setupFields = (
+        <>
+            <label className="eesha-workspace-field eesha-workspace-field--top">
+                <span>Copy in</span>
+                <Textarea
+                    size="sm"
+                    rows={2}
+                    aria-label="Files copied into the worktree"
+                    placeholder={".env\nconfig/local.json"}
+                    value={setupCopy}
+                    onChange={event => setSetupCopy(event.target.value)} />
+            </label>
+            <label className="eesha-workspace-field">
+                <span>Then run</span>
+                <Input size="sm" aria-label="Setup command" placeholder="Like npm ci - empty: nothing" value={setupRun} onChange={event => setSetupRun(event.target.value)} />
+            </label>
+            <p className="eesha-ws-hint">
+                Files your clone has but git does not track, one per line, relative to the main folder - copied into the worktree when it is made.
+                {" "}The command runs there after; a message you send waits until it ends. Next work item keeps both.
+            </p>
+        </>
+    );
 
     return (
         <Modal show onHide={onClose} className="eesha-workspace-modal">
@@ -212,7 +318,7 @@ export default function WorkspaceDialog({ editing, editKey, next, onClose }: {
                         ? (
                             <div className="eesha-ws-folder" title="Sessions are listed under this folder, so it cannot change.">
                                 <span className="eesha-ws-path">{mainFolder}</span>
-                                <span className="eesha-ws-tag">SDD specs here</span>
+                                <span className="eesha-ws-tag">{worktreeOpen(base?.worktree) ? "Its worktree is made from here" : "SDD specs here"}</span>
                             </div>
                         )
                         : (
@@ -376,14 +482,118 @@ export default function WorkspaceDialog({ editing, editKey, next, onClose }: {
 
                 {link ? <p className="eesha-ws-hint">Sessions here tell the AI about it, and the "&gt;" list offers it first.</p> : null}
 
+                {offering && mainFolder
+                    ? (
+                        <>
+                            <h3 className="eesha-ws-heading">Worktree</h3>
+
+                            {!offer
+                                ? <p className="eesha-workspace-quiet">Loading…</p>
+                                : "none" in offer
+                                    ? <p className="eesha-workspace-quiet">No worktree for this workspace: {offer.none}</p>
+                                    : (
+                                        <>
+                                            <Checkbox
+                                                size="sm"
+                                                label="Own worktree: its own folder and branch, so your clone is not touched"
+                                                checked={worktreeOn}
+                                                onChange={event => setWorktreeSet(event.target.checked)} />
+
+                                            {worktreeOn
+                                                ? (
+                                                    <div className="eesha-ws-worktree">
+                                                        {linkedBranches?.branches.length
+                                                            ? (
+                                                                <label className="eesha-workspace-field">
+                                                                    <span>Branch from</span>
+                                                                    <Select
+                                                                        aria-label="Branch from"
+                                                                        size="sm"
+                                                                        sort={false}
+                                                                        hideSearch
+                                                                        items={[
+                                                                            ...linkedBranches.branches.map(one => ({ id: one, label: `The work item's branch ${one}` })),
+                                                                            { id: "", label: "A new branch" }
+                                                                        ]}
+                                                                        labelKey="label"
+                                                                        valueKey="id"
+                                                                        value={linkedBranch}
+                                                                        onChange={id => setLinkedPick(String(id))} />
+                                                                </label>
+                                                            )
+                                                            : null}
+                                                        {linkedBranch
+                                                            ? (
+                                                                <p className="eesha-ws-hint">
+                                                                    The work item's own branch, fetched from the remote first, in its own folder under ~/.eesha/wt.
+                                                                    {" "}Every session and spec of this workspace works there.
+                                                                </p>
+                                                            )
+                                                            : (
+                                                                <>
+                                                                    <label className="eesha-workspace-field">
+                                                                        <span>Branch</span>
+                                                                        <Input size="sm" aria-label="Branch" placeholder="The new branch's name" value={newBranch} onChange={event => setBranchTyped(event.target.value)} />
+                                                                    </label>
+                                                                    <p className="eesha-ws-hint">
+                                                                        A new branch from {offer.branch ? `${offer.branch} at ` : "commit "}{offer.commit.slice(0, 7)}, in its own folder under ~/.eesha/wt.
+                                                                        {" "}Every session and spec of this workspace works there.
+                                                                        {offer.uncommitted
+                                                                            ? ` ${offer.uncommitted === 1 ? "1 file" : `${offer.uncommitted} files`} not committed in your clone stay there and are not in the worktree.`
+                                                                            : ""}
+                                                                    </p>
+                                                                </>
+                                                            )}
+                                                        {linkedBranches?.problem
+                                                            ? <p className="eesha-ws-hint">Could not read the work item's branches: {linkedBranches.problem}</p>
+                                                            : null}
+                                                        {setupFields}
+                                                    </div>
+                                                )
+                                                : null}
+                                        </>
+                                    )}
+                        </>
+                    )
+                    : null}
+
+                {!adding && editing && worktreeOpen(editing.worktree)
+                    ? (
+                        <>
+                            <h3 className="eesha-ws-heading">Worktree</h3>
+                            <div className="eesha-ws-folder" title={editing.worktree.path}>
+                                <span className="eesha-ws-tag">{editing.worktree.branch}</span>
+                                <span className="eesha-ws-path">{editing.worktree.path}</span>
+                            </div>
+                            <p className="eesha-ws-hint">Sessions and specs of this workspace work here. Finish work item on the workspace menu ends it.</p>
+                            <div className="eesha-ws-worktree">{setupFields}</div>
+                        </>
+                    )
+                    : null}
+
                 {problem ? <p className="eesha-new-spec-problem" role="alert">{problem}</p> : null}
+                {savedNote ? <p className="eesha-new-spec-problem" role="alert">{savedNote}</p> : null}
             </Modal.Body>
             <Modal.Footer>
-                <Button variant="secondary" fill="outline" size="sm" onClick={onClose}>Cancel</Button>
-                <Button variant="primary" size="sm" disabled={saving || !mainFolder} onClick={() => void save()}>{editing && editKey ? "Save" : "Add workspace"}</Button>
+                {savedNote
+                    ? <Button variant="primary" size="sm" onClick={onClose}>Close</Button>
+                    : (
+                        <>
+                            <Button variant="secondary" fill="outline" size="sm" onClick={onClose}>Cancel</Button>
+                            <Button variant="primary" size="sm" disabled={saving || !mainFolder || (adding && worktreeOn && !branch.trim())} onClick={() => void save()}>
+                                {!adding ? "Save" : saving && worktreeOn ? "Making the worktree…" : "Add workspace"}
+                            </Button>
+                        </>
+                    )}
             </Modal.Footer>
         </Modal>
     );
+}
+
+/** The last part of a path - `C:\work\api` is `api`. */
+function lastPart(folder: string): string {
+
+    return folder.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || folder;
 }
 
 function samePath(left: string, right: string): boolean {

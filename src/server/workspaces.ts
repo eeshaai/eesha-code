@@ -1,7 +1,7 @@
 import type { ChatStore } from "../chat/chatStore";
 import { isAcpRuntime } from "../chat/permissionLevels";
 import { isPermissionLevel, levelFits, type PermissionLevel } from "../core/models/permissionCard";
-import { ALIAS_LIMIT, folderKey, newestAt, type Workspace, type WorkspaceLink, workspaceKey } from "./protocol";
+import { ALIAS_LIMIT, folderKey, isWorktree, mainFolderOf, newestAt, type Workspace, type WorkspaceLink, workspaceKey, type WorktreeSetup } from "./protocol";
 import { checkFolders } from "./sessions";
 
 /*
@@ -18,6 +18,9 @@ export const WORKSPACES_KEY = "eesha.workspaces";
 
 /** The longest model id taken. */
 const MODEL_LIMIT = 200;
+
+/** The longest worktree branch name taken. */
+const BRANCH_LIMIT = 100;
 
 /** The last part of a path - `C:\work\api` is `api`. */
 function lastPart(folder: string): string {
@@ -55,13 +58,57 @@ function isWorkspaceLink(value: unknown): value is WorkspaceLink {
         && (one.url === undefined || typeof one.url === "string");
 }
 
+/** The most paths a worktree setup copies, and the longest command it runs. */
+const SETUP_COPY_LIMIT = 50;
+const SETUP_RUN_LIMIT = 2000;
+
 /**
- * A stored workspace, checked. An effort, temp folder choice or link
- * of the wrong shape is left out - the workspace itself is kept.
+ * A worktree setup, checked: each path to copy is relative and stays
+ * inside the main folder; the command is one piece of text. Nothing when
+ * it is not one.
+ */
+export function checkSetup(value: unknown): WorktreeSetup | { problem: string } | undefined {
+
+    if (value === undefined || value === null)
+        return undefined;
+
+    const one = typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+
+    if (!one || !Array.isArray(one.copy) || !one.copy.every(item => typeof item === "string"))
+        return { problem: "Send the worktree setup as { copy: [paths], run? }." };
+
+    const copy = (one.copy as string[]).map(item => item.trim().replace(/\\/g, "/")).filter(Boolean);
+
+    if (copy.length > SETUP_COPY_LIMIT)
+        return { problem: `A worktree setup copies at most ${SETUP_COPY_LIMIT} paths.` };
+
+    const outside = copy.find(item => /^([A-Za-z]:|\/)/.test(item) || item.split("/").includes(".."));
+
+    if (outside)
+        return { problem: `'${outside}' is not inside the main folder. Give paths relative to it, like .env.` };
+
+    if (one.run !== undefined && typeof one.run !== "string")
+        return { problem: "Send the setup command as text." };
+
+    const run = typeof one.run === "string" ? one.run.trim() : "";
+
+    if (run.length > SETUP_RUN_LIMIT)
+        return { problem: `The setup command is at most ${SETUP_RUN_LIMIT} characters.` };
+
+    if (!copy.length && !run)
+        return undefined;
+
+    return { copy, ...(run ? { run } : {}) };
+}
+
+/**
+ * A stored workspace, checked. An effort, temp folder choice, link or
+ * worktree of the wrong shape is left out - the workspace itself is kept.
  */
 function current(workspace: Workspace): Workspace {
 
-    const { effort, tempFolder, link, created, archived, ...rest } = workspace;
+    const { effort, tempFolder, link, worktree, worktreeSetup, created, archived, ...rest } = workspace;
+    const setup = checkSetup(worktreeSetup);
 
     return {
         ...rest,
@@ -71,7 +118,9 @@ function current(workspace: Workspace): Workspace {
         ...(tempFolder === true ? { tempFolder } : {}),
         ...(isWorkspaceLink(link) ? {
             link: { connector: link.connector, kind: link.kind, id: link.id, title: link.title, path: [...link.path], ...(link.url ? { url: link.url } : {}) }
-        } : {})
+        } : {}),
+        ...(isWorktree(worktree) ? { worktree: { ...worktree, base: { ...worktree.base } } } : {}),
+        ...(setup && !("problem" in setup) ? { worktreeSetup: setup } : {})
     };
 }
 
@@ -142,8 +191,8 @@ export function newWorkspaceId(store: ChatStore, mainFolder: string, now: number
     return id;
 }
 
-/** A workspace the page sent, checked. `name` is absent when none was given: the server fills it in. */
-export type CheckedWorkspace = Omit<Workspace, "name"> & { name?: string };
+/** A workspace the page sent, checked. `name` is absent when none was given: the server fills it in. The worktree is never sent: the server makes it. */
+export type CheckedWorkspace = Omit<Workspace, "name" | "worktree"> & { name?: string };
 
 /**
  * A workspace the page sent, checked: every folder exists, the runtime
@@ -153,8 +202,13 @@ export type CheckedWorkspace = Omit<Workspace, "name"> & { name?: string };
  * The link comes back only as the `>` path the page sent (`linkPath`):
  * what it points at is asked of the connectors, which this file does
  * not reach - EeshaServer does that.
+ *
+ * `worktree: { branch, linked? }` asks for the workspace's own worktree
+ * on a branch with that name (`worktreeBranch`): a new one, or with
+ * `linked` the work item's own branch (`worktreeLinked`). EeshaServer
+ * makes it.
  */
-export function checkWorkspace(body: unknown, runtimes: readonly string[]): { workspace: CheckedWorkspace; linkPath?: string[] } | { problem: string } {
+export function checkWorkspace(body: unknown, runtimes: readonly string[]): { workspace: CheckedWorkspace; linkPath?: string[]; worktreeBranch?: string; worktreeLinked?: true } | { problem: string } {
 
     const one = body && typeof body === "object" ? body as Record<string, unknown> : {};
 
@@ -200,6 +254,27 @@ export function checkWorkspace(body: unknown, runtimes: readonly string[]): { wo
     if (one.link !== undefined && one.link !== null && (!Array.isArray(one.link) || !one.link.length || !one.link.every(level => typeof level === "string" && level !== "")))
         return { problem: "Send the linked work item or issue as its > path, one level per entry." };
 
+    const worktree = one.worktree && typeof one.worktree === "object" ? one.worktree as Record<string, unknown> : undefined;
+
+    if (one.worktree !== undefined && one.worktree !== null && (!worktree || typeof worktree.branch !== "string"))
+        return { problem: "Send the worktree as { branch }." };
+
+    const worktreeBranch = typeof worktree?.branch === "string" ? worktree.branch.trim() : undefined;
+
+    if (worktree && !worktreeBranch)
+        return { problem: "Give the worktree's branch a name." };
+
+    if (worktreeBranch !== undefined && (worktreeBranch.length > BRANCH_LIMIT || /[\r\n]/.test(worktreeBranch)))
+        return { problem: `A branch name is one line of up to ${BRANCH_LIMIT} characters.` };
+
+    if (worktree?.linked !== undefined && typeof worktree.linked !== "boolean")
+        return { problem: "Send whether the worktree's branch is the work item's as true or false." };
+
+    const setup = checkSetup(one.worktreeSetup);
+
+    if (setup && "problem" in setup)
+        return setup;
+
     return {
         workspace: {
             ...(name ? { name } : {}),
@@ -207,9 +282,11 @@ export function checkWorkspace(body: unknown, runtimes: readonly string[]): { wo
             ...(runtime !== undefined ? { runtime } : {}),
             ...(model !== undefined ? { model } : {}),
             ...(effort !== undefined ? { effort } : {}),
-            ...(one.tempFolder === true ? { tempFolder: true as const } : {})
+            ...(one.tempFolder === true ? { tempFolder: true as const } : {}),
+            ...(setup ? { worktreeSetup: setup } : {})
         },
-        ...(Array.isArray(one.link) ? { linkPath: one.link as string[] } : {})
+        ...(Array.isArray(one.link) ? { linkPath: one.link as string[] } : {}),
+        ...(worktreeBranch ? { worktreeBranch, ...(worktree?.linked === true ? { worktreeLinked: true } : {}) } : {})
     };
 }
 
@@ -259,11 +336,17 @@ export async function archiveWorkspace(store: ChatStore, key: string, archived: 
 /**
  * What a new session started from a folder works in: the folder first,
  * then the rest of its workspace's folders when it is a workspace's
- * main folder.
+ * main folder. A workspace's main folder stands for where its work
+ * happens: its open worktree when it has one (see `mainFolderOf`).
  */
 export function sessionFolders(folder: string, workspace: Workspace | undefined): string[] {
 
-    return workspace ? [folder, ...workspace.folders.slice(1)] : [folder];
+    if (!workspace)
+        return [folder];
+
+    const first = folderKey(folder) === folderKey(workspace.folders[0] ?? "") ? mainFolderOf(workspace) : folder;
+
+    return [first, ...workspace.folders.slice(1)];
 }
 
 /** What the start page picked for a new session. */

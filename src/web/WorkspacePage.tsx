@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from "react";
 
 import { startAgoText } from "../view/start/startText";
-import { Button, PermissionLevelPicker, ProviderLine, type StartCard, StartCardView } from "../view/ui";
-import { type ChatRow, type Workspace, workspaceKey } from "../server/protocol";
+import { Button, Checkbox, PermissionLevelPicker, ProviderLine, type StartCard, StartCardView } from "../view/ui";
+import { type ChatRow, type Workspace, workspaceKey, worktreeOpen } from "../server/protocol";
 import { chatAddress, goTo } from "./pageRoute";
 import { type StartPickBody, useStartPicks } from "./startPicks";
 import { useNow } from "./StartPage";
@@ -186,7 +186,12 @@ function ShownWorkspace({ workspace, chats, onStart, onNextItem, onNewSpec }: Wo
     ];
 
     const runtime = runtimeText(workspace);
-    const send = (): void => onStart(workspace, text, picks.pickBody());
+
+    // "Own branch": only in a workspace with an open worktree. Off by default.
+    const workItem = worktreeOpen(workspace.worktree) ? workspace.worktree : undefined;
+    const [ownBranch, setOwnBranch] = useState(false);
+
+    const send = (): void => onStart(workspace, text, { ...picks.pickBody(), ...(workItem && ownBranch ? { ownBranch: true as const, text } : {}) });
 
     return (
         <div className="ee-start eesha-workspace-page" data-testid="eesha-workspace">
@@ -218,6 +223,13 @@ function ShownWorkspace({ workspace, chats, onStart, onNextItem, onNewSpec }: Wo
                                 <div className="ee-start__picks">
                                     {picks.parts.length ? <ProviderLine parts={picks.parts} look="menus" testId="eesha-workspace" capitalizeNames /> : null}
                                     {picks.permission ? <PermissionLevelPicker {...picks.permission} /> : null}
+                                    {workItem
+                                        ? (
+                                            <span title={`Branches from ${workItem.branch}'s last commit, in a folder of its own. Files not committed stay in the work item's folder.`}>
+                                                <Checkbox size="sm" label="Own branch" checked={ownBranch} onChange={event => setOwnBranch(event.target.checked)} />
+                                            </span>
+                                        )
+                                        : null}
                                     <span className="ee-start__note">Ctrl+Enter to send</span>
                                 </div>
                                 <Button variant="primary" size="lg" className="ee-start__go" onClick={send}>Send</Button>

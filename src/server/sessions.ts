@@ -3,7 +3,8 @@ import * as path from "path";
 
 import type { ChatStore } from "../chat/chatStore";
 import type { ChatSpecLink } from "../shared/chatMessages";
-import { eeshaPath, readJson, writeAtomic } from "./paths";
+import { eeshaPath, inWorktrees, readJson, writeAtomic } from "./paths";
+import { isWorktree, type WorkspaceWorktree } from "./protocol";
 
 /*
  * The folders each chat works in: ~/.eesha/sessions/<chat id>.json.
@@ -72,6 +73,22 @@ export interface SavedSession {
      * handed it. The session list's Recent shows only these phase chats.
      */
     typed?: true;
+
+    /**
+     * The session's own branch inside its work item's worktree (level 2
+     * of docs/phase-2/5-worktrees.md): its own worktree folder, branched
+     * from the work item's branch. The same record a workspace's worktree
+     * has; its base is the work item's branch. The session's first folder
+     * is in it.
+     */
+    branch?: WorkspaceWorktree;
+
+    /**
+     * A copy made by Go back from a session with a branch: the session
+     * that owns the branch. The copy works in the same folder and never
+     * removes it.
+     */
+    branchOf?: string;
 }
 
 /** A saved spec link, checked: nothing when it is not one. */
@@ -95,7 +112,7 @@ export function readSession(chatId: string): SavedSession | undefined {
     if (!isChatId(chatId))
         return undefined;
 
-    const saved = readJson(sessionFile(chatId)) as { folders?: unknown; scratch?: unknown; scratchOf?: unknown; tempFolder?: unknown; workspace?: unknown; spec?: unknown; typed?: unknown } | undefined;
+    const saved = readJson(sessionFile(chatId)) as { folders?: unknown; scratch?: unknown; scratchOf?: unknown; tempFolder?: unknown; workspace?: unknown; spec?: unknown; typed?: unknown; branch?: unknown; branchOf?: unknown } | undefined;
 
     const folders = saved?.folders;
 
@@ -111,7 +128,9 @@ export function readSession(chatId: string): SavedSession | undefined {
         ...(saved?.tempFolder === true ? { tempFolder: true as const } : {}),
         ...(typeof saved?.workspace === "string" && saved.workspace ? { workspace: saved.workspace } : {}),
         ...(specLinkOf(saved?.spec) ? { spec: specLinkOf(saved?.spec) } : {}),
-        ...(saved?.typed === true ? { typed: true as const } : {})
+        ...(saved?.typed === true ? { typed: true as const } : {}),
+        ...(isWorktree(saved?.branch) ? { branch: { ...saved.branch, base: { ...saved.branch.base } } } : {}),
+        ...(isChatId(saved?.branchOf) ? { branchOf: saved.branchOf } : {})
     };
 }
 
@@ -127,10 +146,28 @@ export function writeSession(chatId: string, saved: SavedSession): void {
         ...(saved.tempFolder ? { tempFolder: true } : {}),
         ...(saved.workspace ? { workspace: saved.workspace } : {}),
         ...(saved.spec ? { spec: saved.spec } : {}),
-        ...(saved.typed ? { typed: true } : {})
+        ...(saved.typed ? { typed: true } : {}),
+        ...(saved.branch ? { branch: saved.branch } : {}),
+        ...(saved.branchOf && isChatId(saved.branchOf) ? { branchOf: saved.branchOf } : {})
     };
 
     writeAtomic(sessionFile(chatId), JSON.stringify(value, undefined, 2) + "\n");
+}
+
+/**
+ * The session branch a session works on, and the session that owns it:
+ * its own, or - for a copy made by Go back - the one it was copied from.
+ */
+export function sessionBranchOf(chatId: string): { owner: string; branch: WorkspaceWorktree } | undefined {
+
+    const saved = readSession(chatId);
+
+    if (saved?.branch)
+        return { owner: chatId, branch: saved.branch };
+
+    const owned = saved?.branchOf ? readSession(saved.branchOf)?.branch : undefined;
+
+    return owned ? { owner: saved!.branchOf!, branch: owned } : undefined;
 }
 
 /** Every chat id that has a saved folder list. */
@@ -203,11 +240,19 @@ export function checkFolders(folders: unknown): { folders: string[] } | { proble
     return { folders: checked };
 }
 
-/** Puts folders at the top of the recent list. */
-export async function rememberFolders(store: ChatStore, folders: readonly string[]): Promise<void> {
+/**
+ * Puts folders at the top of the recent list. A folder in a work item's
+ * worktree is left out: it is never offered for a new workspace.
+ */
+export async function rememberFolders(store: ChatStore, given: readonly string[]): Promise<void> {
 
     const same = (left: string, right: string) =>
         process.platform === "win32" ? left.toLowerCase() === right.toLowerCase() : left === right;
+
+    const folders = given.filter(folder => !inWorktrees(folder));
+
+    if (!folders.length)
+        return;
 
     const before = recentFolders(store);
 

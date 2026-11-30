@@ -35,12 +35,12 @@ import { Memory, MEMORY_TOOL_PREFIX, type SessionPlace } from "./memory/Memory";
 import { MemoryStore } from "./memory/memoryStore";
 import { gitReposIn, isInside, listFiles, listFolders, workingFoldersHere } from "./folders";
 import { commitFiles, commitList, fileDiff, findRepos, GitError, isGitAction, repoLists, repoOf, repoStatus, RepoWatch, runAction } from "./git";
-import { writeCommitMessage } from "./gitMessage";
+import { pullRequestPrompt, writeCommitMessage } from "./gitMessage";
 import { deleteInKiro, KiroList, kiroSessionOf, renameInKiro } from "./kiroList";
 import { eeshaPath, readJson } from "./paths";
 import { chatEventsPath, eventsRoot } from "../core/events/eventFile";
 import { levelsOf, writeLevel } from "../chat/permissionLevels";
-import { AiOptions, ALIAS_LIMIT, API, ChatInfo, ChatMark, ChatRow, type CopyStyleAsk, EVAL_TEXT_MAX, EVAL_VARIANTS_MAX, type EvalFileChange, type EvalReport, type EvalRow, type EvalVariantReport, type EvalView, folderKey, isChatMark, type KiroRow, type NewSpecAsk, PromptRequest, SessionInfo, SettingsChange, ToPage, type UpgradedView, type WorkspaceLink, workspaceKey } from "./protocol";
+import { AiOptions, ALIAS_LIMIT, API, ChatInfo, ChatMark, ChatRow, type CopyStyleAsk, EVAL_TEXT_MAX, EVAL_VARIANTS_MAX, type EvalFileChange, type EvalReport, type EvalRow, type EvalVariantReport, type EvalView, folderKey, isChatMark, type KiroRow, type NewSpecAsk, PromptRequest, SessionInfo, SettingsChange, ToPage, type UpgradedView, sessionBranchName, type Workspace, type WorkspaceLink, type WorkspaceWorktree, workspaceKey, worktreeOpen } from "./protocol";
 import { placeProblem, placeRoots, type SddServer, SddSpecs, specProblem } from "./sddSpecs";
 import { NO_WORKSPACE_SPECS, specCommand, specPathReference, specPathRows } from "./sddPaths";
 import type { PathMatch } from "../shared/composeFiles";
@@ -48,10 +48,12 @@ import { isSpecAction } from "../shared/specPaths";
 import { chatPath, isOwnPart, NO_WORKSPACE_PART, type PageRoute, resolveAddress, workspaceParts, workspacePath } from "../shared/pageAddress";
 import type { ToPanel } from "../shared/sddMessages";
 import { cookieKey, hostAllowed, isKey, KEY_HEADER, keyCookie, originAllowed, sameSite } from "./security";
-import { checkFolders, isChatId, readSession, recentFolders, rememberFolders, removeSession, sessionIds, writeSession } from "./sessions";
+import { checkFolders, isChatId, readSession, recentFolders, rememberFolders, removeSession, sessionBranchOf, sessionIds, writeSession } from "./sessions";
 import { archiveWorkspace, checkStartPick, checkWorkspace, defaultWorkspaceName, newWorkspaceId, readWorkspaces, removeWorkspace, saveWorkspace, sessionFolders, workspaceAt, workspaceByKey } from "./workspaces";
+import { checkWorktree, commitWorktree, copySetupFiles, finishWorktree, isUnder, makeSessionBranch, makeWorktree, mergeWorktree, pushWorktree, remakeWorktree, removeWorktreeFolder, updateWorktree, WORKTREE_LIMIT, worktreeFolders, worktreeOffer, worktreeView } from "./worktrees";
+import { WorktreeSetups } from "./worktreeSetup";
 import { readServerSettings, sameFolder, serverSettingsFrom, FONT_SIZE, type Theme } from "./settings";
-import { addRuntime, backgroundOn, changeSettings, evalsOn, freePort, type NewRuntime, removeRuntime, saveSettingsText, settingsView } from "./settingsPage";
+import { addRuntime, backgroundOn, changeSettings, evalsOn, freePort, type NewRuntime, phase2On, removeRuntime, saveSettingsText, settingsView } from "./settingsPage";
 import { Background, stampText } from "./background/Background";
 import type { Schedule } from "./background/backgroundStore";
 import { desktopNotice } from "./background/desktopNotice";
@@ -172,6 +174,16 @@ const DELETE_LIMIT = 5000;
 
 /** The longest end of a delete question - `in 'api'`, sent by the page. */
 const WHERE_LIMIT = 200;
+
+/** The routes of git worktrees (docs/phase-2/5-worktrees.md): refused while the phase2 flag is off. */
+const WORKTREE_ROUTES: ReadonlySet<string> = new Set([
+    API.worktreeOffer, API.worktreeState, API.finishWorktree, API.updateWorktree, API.commitWorktree,
+    API.pullRequestWorktree, API.worktreePrText, API.worktreeBranches, API.runWorktreeSetup,
+    API.remakeWorktree, API.worktreeFolders, API.removeWorktreeFolder
+]);
+
+/** Why a worktree step is refused with the flag off. */
+const PHASE2_OFF = "Worktrees are off. Turn on the phase2 feature flag in ~/.eesha/settings.json (features → phase2: true).";
 
 /**
  * How long a page's commands keep running after its stream ends. A
@@ -341,8 +353,14 @@ export class EeshaServer implements HostServer, SddServer {
     /** Background work is on (`features.backgroundTasks`) - read at start and when the settings page writes. */
     private backgroundFlag = false;
 
+    /** Phase 2 work - worktrees now - is on (`features.phase2`). Read at start and when the settings page writes. */
+    private phase2 = false;
+
     /** Wakeups, background jobs and schedules - see background/Background.ts. */
     readonly background: Background;
+
+    /** The workspaces' worktree setup commands - see worktreeSetup.ts. */
+    readonly worktreeSetups = new WorktreeSetups(() => this.toAll({ type: "eesha.listChanged" }));
 
     /** Each open evaluation's own saved values, by its name - one per evaluation, so two writers never overwrite each other. */
     private readonly evalStores = new Map<string, FileStore>();
@@ -408,6 +426,7 @@ export class EeshaServer implements HostServer, SddServer {
 
         this.evals = await evalsOn();
         this.backgroundFlag = await backgroundOn();
+        this.phase2 = await phase2On();
 
         const server = http.createServer((request, response) => {
 
@@ -437,6 +456,16 @@ export class EeshaServer implements HostServer, SddServer {
         // Once it listens: a wakeup's turn may start its runtime, whose
         // tools call back into this server.
         this.background.start();
+
+        // Each worktree record against the disk - never holds up the start.
+        // With the phase2 flag off: when it is turned on.
+        if (this.phase2)
+            this.checkWorktreesLater();
+    }
+
+    private checkWorktreesLater(): void {
+
+        void this.checkWorktrees().catch(error => logger.warning(`Eesha Code: checking the worktrees failed. ${(error as Error).message}`));
     }
 
     /** The port listened on - the one asked for, or the one picked when 0 was asked for. */
@@ -910,6 +939,10 @@ export class EeshaServer implements HostServer, SddServer {
 
     private async api(response: http.ServerResponse, route: string, body: Record<string, unknown>): Promise<void> {
 
+        // Every worktree route waits for the phase2 flag.
+        if (!this.phase2 && WORKTREE_ROUTES.has(route))
+            return sendJson(response, 409, { problem: PHASE2_OFF });
+
         switch (route) {
 
             case API.chat: {
@@ -1016,11 +1049,23 @@ export class EeshaServer implements HostServer, SddServer {
 
                 const chatId = newChatId(Date.now());
 
+                // "Own branch" in a worktree workspace's start box: a branch of its own.
+                if (body.ownBranch === true && !this.phase2)
+                    return sendJson(response, 409, { problem: PHASE2_OFF });
+
+                const own = body.ownBranch === true && saved
+                    ? await this.makeOwnBranch(chatId, saved, checked.folders, typeof body.text === "string" ? body.text : "")
+                    : undefined;
+
+                if (own && "problem" in own)
+                    return sendJson(response, 409, own);
+
                 writeSession(chatId, {
-                    folders: checked.folders,
+                    folders: own ? own.folders : checked.folders,
                     scratch: false,
                     ...(saved?.tempFolder ? { tempFolder: true } : {}),
-                    ...(saved ? { workspace: workspaceKey(saved) } : {})
+                    ...(saved ? { workspace: workspaceKey(saved) } : {}),
+                    ...(own ? { branch: own.branch } : {})
                 });
 
                 // The runtime and model picked on the start page, or else
@@ -1265,21 +1310,69 @@ export class EeshaServer implements HostServer, SddServer {
                 const id = existing ? existing.id : newWorkspaceId(this.store, checked.workspace.folders[0]!, now);
                 const created = existing ? existing.created : now;
 
+                const name = checked.workspace.name ?? defaultWorkspaceName(checked.workspace.folders[0]!, this.aliases());
+
+                // Its own worktree: made before the workspace is saved, so
+                // a workspace is never saved with half a worktree. Kept as
+                // it is on an edit - the page never sends it back.
+                let worktree = existing?.worktree;
+
+                if (checked.worktreeBranch) {
+
+                    if (!this.phase2)
+                        return sendJson(response, 409, { problem: PHASE2_OFF });
+
+                    if (existing)
+                        return sendJson(response, 400, { problem: "A worktree is only made when a workspace is added. Add a new workspace for it." });
+
+                    const offer = await worktreeOffer(checked.workspace.folders[0]!);
+
+                    if ("repo" in offer && this.openWorktrees(offer.repo) >= WORKTREE_LIMIT)
+                        return sendJson(response, 409, { problem: `This repository has ${WORKTREE_LIMIT} open worktrees already, the most it may have. Finish a work item first.` });
+
+                    try {
+
+                        worktree = await makeWorktree({
+                            mainFolder: checked.workspace.folders[0]!,
+                            branch: checked.worktreeBranch,
+                            folderName: link ? link.id.split("#").pop()! : checked.worktreeBranch,
+                            label: name,
+                            ...(checked.worktreeLinked ? { linked: true } : {})
+                        });
+
+                    } catch (error) {
+
+                        return sendJson(response, 400, { problem: this.checkedOutWhere((error as Error).message) });
+                    }
+                }
+
                 const workspace = {
                     ...(id ? { id } : {}),
                     ...(created !== undefined ? { created } : {}),
                     ...(existing?.archived ? { archived: true as const } : {}),
                     ...checked.workspace,
                     ...(link ? { link } : {}),
-                    name: checked.workspace.name ?? defaultWorkspaceName(checked.workspace.folders[0]!, this.aliases())
+                    ...(worktree ? { worktree } : {}),
+                    name
                 };
+
+                // A new worktree gets the workspace's setup: files copied
+                // in, then the command started - a message waits for it.
+                const setup = worktree && !existing ? workspace.worktreeSetup : undefined;
+                const copied = setup && worktree ? copySetupFiles(checked.workspace.folders[0]!, worktree.folder, setup.copy) : [];
 
                 await saveWorkspace(this.store, workspace);
                 await rememberFolders(this.store, workspace.folders);
 
+                const started = setup?.run && worktree ? this.worktreeSetups.start(workspaceKey(workspace), worktree.folder, setup.run) : undefined;
+
                 this.toAll({ type: "eesha.listChanged" });
 
-                return sendJson(response, 200, { ok: true });
+                return sendJson(response, 200, {
+                    ok: true,
+                    ...(started && "problem" in started ? { note: `The worktree was made, but its setup did not start: ${started.problem}` } : {}),
+                    ...(copied.length ? { copied } : {})
+                });
             }
 
             case API.workspaceItem: {
@@ -1299,6 +1392,13 @@ export class EeshaServer implements HostServer, SddServer {
                 if (typeof body.key !== "string" || !body.key || typeof body.archived !== "boolean")
                     return sendJson(response, 400, { problem: "Send the workspace's key, and archived as true or false." });
 
+                // A finished work item stays archived: its sessions worked
+                // in a worktree that is gone, and new ones would land in your clone.
+                const finished = workspaceByKey(this.store, body.key)?.worktree;
+
+                if (!body.archived && finished && !worktreeOpen(finished))
+                    return sendJson(response, 409, { problem: "This work item is finished and its worktree is gone. Use Next work item for new work on these folders." });
+
                 if (!await archiveWorkspace(this.store, body.key, body.archived))
                     return sendJson(response, 404, { problem: "That workspace is not in the list any more. Reload the page." });
 
@@ -1315,11 +1415,342 @@ export class EeshaServer implements HostServer, SddServer {
                 if (!key)
                     return sendJson(response, 400, { problem: "Send the workspace's key." });
 
+                if (worktreeOpen(workspaceByKey(this.store, key)?.worktree))
+                    return sendJson(response, 409, {
+                        problem: this.phase2
+                            ? "This workspace has its own worktree. Use Finish work item first: keep its branch or throw it away."
+                            : "This workspace has its own worktree. Turn on the phase2 feature flag in ~/.eesha/settings.json, then use Finish work item first."
+                    });
+
                 await removeWorkspace(this.store, key);
 
                 this.toAll({ type: "eesha.listChanged" });
 
                 return sendJson(response, 200, { ok: true });
+            }
+
+            case API.worktreeOffer: {
+
+                if (typeof body.folder !== "string" || !path.isAbsolute(body.folder))
+                    return sendJson(response, 400, { problem: "Send the main folder as a full path." });
+
+                return sendJson(response, 200, await worktreeOffer(body.folder));
+            }
+
+            case API.worktreeState: {
+
+                // A session on its own branch: that branch. Else the workspace's worktree.
+                const target = this.worktreeTarget(body, true);
+
+                if (!target)
+                    return sendJson(response, 404, { problem: "That workspace has no worktree." });
+
+                try {
+
+                    const setup = this.worktreeSetups.view(target.setupKey);
+
+                    // The work item's open session branches, for its Finish window.
+                    const branches = target.session
+                        ? []
+                        : this.openSessionBranches().filter(one => one.workspace === target.setupKey).map(one => ({ chatId: one.chatId, title: one.title, branch: one.branch.branch }));
+
+                    return sendJson(response, 200, {
+                        ...await worktreeView(target.worktree),
+                        ...(setup ? { setup } : {}),
+                        ...(target.session ? { session: true } : {}),
+                        ...(branches.length ? { sessionBranches: branches } : {})
+                    });
+
+                } catch (error) {
+
+                    return sendJson(response, 409, { problem: (error as Error).message });
+                }
+            }
+
+            case API.runWorktreeSetup:
+            case API.remakeWorktree: {
+
+                const target = this.worktreeTarget(body);
+
+                if (!target || !worktreeOpen(target.worktree) || !target.workspace)
+                    return sendJson(response, 404, { problem: "There is no open worktree for this. Reload the page." });
+
+                const { worktree, workspace, setupKey } = target;
+
+                if (route === API.runWorktreeSetup) {
+
+                    if (!workspace.worktreeSetup?.run)
+                        return sendJson(response, 409, { problem: "This workspace has no setup command. Add one with Edit workspace." });
+
+                    const started = this.worktreeSetups.start(setupKey, worktree.folder, workspace.worktreeSetup.run);
+
+                    return sendJson(response, "problem" in started ? 409 : 200, started);
+                }
+
+                try {
+
+                    await remakeWorktree(worktree, workspace.name);
+
+                } catch (error) {
+
+                    return sendJson(response, 409, { problem: (error as Error).message });
+                }
+
+                const copied = workspace.worktreeSetup ? copySetupFiles(workspace.folders[0]!, worktree.folder, workspace.worktreeSetup.copy) : [];
+
+                if (workspace.worktreeSetup?.run)
+                    this.worktreeSetups.start(setupKey, worktree.folder, workspace.worktreeSetup.run);
+
+                this.toAll({ type: "eesha.listChanged" });
+
+                return sendJson(response, 200, { ok: true, text: `The worktree folder was made again from ${worktree.branch}.${copied.length ? ` Copied: ${copied.join(", ")}.` : ""}` });
+            }
+
+            case API.worktreeFolders: {
+
+                const owners = new Map<string, { name: string; branch: string }>();
+
+                for (const workspace of readWorkspaces(this.store))
+                    if (worktreeOpen(workspace.worktree))
+                        owners.set(folderKey(workspace.worktree.path), { name: `Workspace ${workspace.name}`, branch: workspace.worktree.branch });
+
+                for (const [folder, owner] of this.sessionBranchOwners())
+                    owners.set(folder, owner);
+
+                return sendJson(response, 200, { folders: worktreeFolders(owners) });
+            }
+
+            case API.removeWorktreeFolder: {
+
+                if (typeof body.path !== "string" || !path.isAbsolute(body.path))
+                    return sendJson(response, 400, { problem: "Send the folder as a full path." });
+
+                const used = readWorkspaces(this.store).some(one => worktreeOpen(one.worktree) && folderKey(one.worktree.path) === folderKey(body.path as string))
+                    || this.sessionBranchOwners().has(folderKey(body.path));
+
+                if (used)
+                    return sendJson(response, 409, { problem: "That worktree is in use. Finish its work item or session branch instead." });
+
+                try {
+
+                    await removeWorktreeFolder(body.path);
+
+                } catch (error) {
+
+                    return sendJson(response, 409, { problem: (error as Error).message });
+                }
+
+                return sendJson(response, 200, { ok: true });
+            }
+
+            case API.finishWorktree: {
+
+                // A session's own branch: merge back into the work item's branch, or throw it away.
+                const sessionTarget = isChatId(body.chatId) ? this.worktreeTarget(body) : undefined;
+
+                if (sessionTarget?.session)
+                    return this.finishSessionBranch(response, sessionTarget.session, sessionTarget.worktree, sessionTarget.workspace, body);
+
+                const key = typeof body.key === "string" && body.key ? body.key : undefined;
+                const found = key ? workspaceByKey(this.store, key) : undefined;
+                const ending = body.ending === "merge" || body.ending === "keep" || body.ending === "discard" ? body.ending : undefined;
+
+                if (!key || !found)
+                    return sendJson(response, 404, { problem: "That workspace is not in the list any more. Reload the page." });
+
+                if (!ending)
+                    return sendJson(response, 400, { problem: "Send the ending as merge, keep or discard." });
+
+                if (!worktreeOpen(found.worktree))
+                    return sendJson(response, 409, { problem: "This workspace has no open worktree." });
+
+                const busy = this.worktreeBusy(key);
+
+                if (busy)
+                    return sendJson(response, 409, { problem: busy });
+
+                // Open session branches: Throw it away takes them too. Merge
+                // and Keep wait for them - their work would be left behind.
+                const branches = this.openSessionBranches().filter(one => one.workspace === key);
+
+                if (branches.length && ending !== "discard")
+                    return sendJson(response, 409, { problem: `Finish the session branches first - merge them back or throw them away: ${branches.map(one => one.branch.branch).join(", ")}.` });
+
+                for (const one of branches) {
+
+                    this.worktreeSetups.stop(one.chatId);
+
+                    try {
+
+                        this.saveSessionBranch(one.chatId, await finishWorktree(one.branch, "discard"));
+
+                    } catch (error) {
+
+                        return sendJson(response, 409, { problem: `Could not throw away the session branch ${one.branch.branch}: ${(error as Error).message}` });
+                    }
+                }
+
+                let ended: WorkspaceWorktree;
+
+                // Its setup command must not hold files in the folder being removed.
+                if (ending !== "merge")
+                    this.worktreeSetups.stop(key);
+
+                try {
+
+                    ended = ending === "merge"
+                        ? await mergeWorktree(found.worktree, { squash: body.squash === true, ...(typeof body.message === "string" ? { message: body.message } : {}) })
+                        : await finishWorktree(found.worktree, ending);
+
+                    // Read again: the store may have changed while git ran.
+                    const now = workspaceByKey(this.store, key) ?? found;
+
+                    await saveWorkspace(this.store, { ...now, worktree: ended, archived: true });
+
+                } catch (error) {
+
+                    return sendJson(response, 409, { problem: (error as Error).message });
+                }
+
+                this.toAll({ type: "eesha.listChanged" });
+
+                const text = ended.state === "merged"
+                    ? `Merged into ${ended.base.branch} as ${ended.merged?.slice(0, 7)}. Worktree removed. The workspace is archived.`
+                    : ended.state === "kept"
+                        ? `Worktree removed. The branch ${ended.branch} is kept. The workspace is archived.`
+                        : `Worktree and branch ${ended.branch} removed${branches.length ? `, with ${branches.length === 1 ? "1 session branch" : `${branches.length} session branches`}` : ""}. The workspace is archived.`;
+
+                // A line in each of the workspace's sessions, so its thread says how the work item ended.
+                this.noteSessions(sessionIds().filter(chatId => readSession(chatId)?.workspace === key), text.replace(/ The workspace is archived\.$/, ""));
+
+                return sendJson(response, 200, { ok: true, text });
+            }
+
+            case API.pullRequestWorktree: {
+
+                const key = typeof body.key === "string" && body.key ? body.key : undefined;
+                const found = key ? workspaceByKey(this.store, key) : undefined;
+                const title = typeof body.title === "string" ? body.title.trim() : "";
+                const text = typeof body.body === "string" ? body.body : "";
+
+                if (!key || !found || !worktreeOpen(found.worktree))
+                    return sendJson(response, 404, { problem: "That workspace has no open worktree. Reload the page." });
+
+                if (!title)
+                    return sendJson(response, 400, { problem: "Give the pull request a title." });
+
+                if (!found.worktree.base.branch)
+                    return sendJson(response, 409, { problem: "The worktree started from no branch, so there is no branch to open a pull request into." });
+
+                const busy = this.worktreeBusy(key);
+
+                if (busy)
+                    return sendJson(response, 409, { problem: busy });
+
+                try {
+
+                    const { remoteUrl } = await pushWorktree(found.worktree);
+
+                    const opened = await this.connectors.openPullRequest({
+                        remoteUrl, branch: found.worktree.branch, base: found.worktree.base.branch, title, body: text, ...(found.link ? { link: found.link } : {})
+                    });
+
+                    if ("problem" in opened)
+                        return sendJson(response, 409, { problem: `The branch was pushed, but the pull request did not open: ${opened.problem}` });
+
+                    const now = workspaceByKey(this.store, key) ?? found;
+
+                    await saveWorkspace(this.store, { ...now, worktree: { ...found.worktree, state: "pr", pr: opened.url } });
+
+                    this.toAll({ type: "eesha.listChanged" });
+
+                    return sendJson(response, 200, { ok: true, url: opened.url, text: `Pull request opened: ${opened.url}. The worktree stays for review fixes.` });
+
+                } catch (error) {
+
+                    return sendJson(response, 409, { problem: (error as Error).message });
+                }
+            }
+
+            case API.worktreePrText: {
+
+                const entry = this.tabOf(body.view)?.chat;
+                const found = typeof body.key === "string" && body.key ? workspaceByKey(this.store, body.key) : undefined;
+
+                if (!entry)
+                    return sendJson(response, 409, { problem: "Open a session of this workspace to have the AI write it." });
+
+                if (!worktreeOpen(found?.worktree) || !found.worktree.base.branch)
+                    return sendJson(response, 404, { problem: "That workspace has no open worktree with a base branch." });
+
+                try {
+
+                    const written = await writeCommitMessage({
+                        ai: await entry.controller.sideJobAi(),
+                        root: found.worktree.path,
+                        workerPath: this.workerPath,
+                        onStop: () => undefined,
+                        stopped: () => false,
+                        prompt: pullRequestPrompt(found.worktree.path, found.worktree.branch, found.worktree.base.branch)
+                    });
+
+                    const [first, ...rest] = written.split("\n");
+
+                    return sendJson(response, 200, { title: (first ?? "").trim(), body: rest.join("\n").trim() });
+
+                } catch (error) {
+
+                    return sendJson(response, 409, { problem: (error as Error).message });
+                }
+            }
+
+            case API.worktreeBranches: {
+
+                const asked = stringList(body.link);
+
+                if (!asked?.length)
+                    return sendJson(response, 400, { problem: "Send the work item's > path." });
+
+                const item = await this.connectors.linkItem(asked);
+
+                if ("problem" in item)
+                    return sendJson(response, 400, item);
+
+                const branches = await this.connectors.linkedBranches(item.link);
+
+                return sendJson(response, "problem" in branches ? 409 : 200, "problem" in branches ? branches : { branches });
+            }
+
+            case API.updateWorktree:
+            case API.commitWorktree: {
+
+                const target = this.worktreeTarget(body);
+
+                if (!target || !worktreeOpen(target.worktree))
+                    return sendJson(response, 404, { problem: "There is no open worktree for this. Reload the page." });
+
+                const busy = target.busy();
+
+                if (busy)
+                    return sendJson(response, 409, { problem: busy });
+
+                try {
+
+                    if (route === API.commitWorktree) {
+
+                        await commitWorktree(target.worktree, typeof body.message === "string" ? body.message : "");
+
+                        return sendJson(response, 200, { ok: true, text: "Committed." });
+                    }
+
+                    const updated = await updateWorktree(target.worktree);
+
+                    return sendJson(response, 200, { ok: true, text: updated.conflict ? `${updated.text} Conflicts in: ${updated.conflict.join(", ")}.` : updated.text });
+
+                } catch (error) {
+
+                    return sendJson(response, 409, { problem: (error as Error).message });
+                }
             }
 
             case API.sessionInfo: {
@@ -1954,6 +2385,19 @@ export class EeshaServer implements HostServer, SddServer {
         // The Evaluator's link shows from the next page load.
         void evalsOn().then(on => { this.evals = on; });
 
+        // Phase 2's parts show or hide at once in every tab.
+        void phase2On().then(on => {
+
+            if (on === this.phase2)
+                return;
+
+            this.phase2 = on;
+            this.toAll({ type: "eesha.phase2", on });
+
+            if (on)
+                this.checkWorktreesLater();
+        });
+
         // Background work: what is due is looked at again, and the strips
         // on screen are drawn again - empty with the flag off.
         void backgroundOn().then(on => {
@@ -2038,7 +2482,7 @@ export class EeshaServer implements HostServer, SddServer {
         if (chatId !== undefined)
             this.sweepEmpty(chatId);
 
-        this.send(tab, { type: "eesha.hello", view, theme: this.theme, fontSize: this.fontSize, evals: this.evals, version: packageVersion(), install: installKind(), ...(entry ? { chat: this.infoOf(entry) } : {}), ...(this.recentUpgrade() ? { upgraded: this.recentUpgrade() } : {}) });
+        this.send(tab, { type: "eesha.hello", view, theme: this.theme, fontSize: this.fontSize, evals: this.evals, phase2: this.phase2, version: packageVersion(), install: installKind(), ...(entry ? { chat: this.infoOf(entry) } : {}), ...(this.recentUpgrade() ? { upgraded: this.recentUpgrade() } : {}) });
 
         if (chatId !== undefined && !entry)
             this.send(tab, { type: "eesha.unknownChat", chatId });
@@ -3130,6 +3574,17 @@ export class EeshaServer implements HostServer, SddServer {
         entry.controller.backgroundLine(text);
     }
 
+    /**
+     * The same line in several sessions' threads. A session with nothing
+     * said in it yet is left out: a line would make it show in the list.
+     */
+    private noteSessions(chatIds: readonly string[], text: string): void {
+
+        for (const chatId of chatIds)
+            if (fs.existsSync(chatEventsPath(undefined, chatId)))
+                this.noteChat(chatId, text);
+    }
+
     /** A chat's wakeups or jobs changed: its strip, where a tab shows it, and the list. Nothing: a schedule did. */
     private backgroundChanged(chatId: string | undefined): void {
 
@@ -3179,11 +3634,21 @@ export class EeshaServer implements HostServer, SddServer {
         const now = Date.now();
         const chatId = newChatId(now);
 
+        // In a worktree workspace each run gets a branch of its own, unless the schedule says otherwise.
+        // With the phase2 flag off, a run works in the work item's folder.
+        const own = this.phase2 && worktreeOpen(workspace.worktree) && !schedule.sharedFolder
+            ? await this.makeOwnBranch(chatId, workspace, checked.folders, schedule.name)
+            : undefined;
+
+        if (own && "problem" in own)
+            return own;
+
         writeSession(chatId, {
-            folders: checked.folders,
+            folders: own ? own.folders : checked.folders,
             scratch: false,
             ...(workspace.tempFolder ? { tempFolder: true } : {}),
-            workspace: workspaceKey(workspace)
+            workspace: workspaceKey(workspace),
+            ...(own ? { branch: own.branch } : {})
         });
 
         const pick = schedule.runtime
@@ -3518,6 +3983,275 @@ export class EeshaServer implements HostServer, SddServer {
         return key && workspaceByKey(this.store, key) ? { workspace: key } : {};
     }
 
+    /**
+     * At start: each workspace's worktree record checked against the disk
+     * (see `checkWorktree`). A record that changed is saved.
+     */
+    private async checkWorktrees(): Promise<void> {
+
+        let changed = false;
+
+        for (const workspace of readWorkspaces(this.store)) {
+
+            if (!workspace.worktree)
+                continue;
+
+            const checked = await checkWorktree(workspace.worktree);
+
+            if (checked !== workspace.worktree) {
+
+                await saveWorkspace(this.store, { ...(workspaceByKey(this.store, workspaceKey(workspace)) ?? workspace), worktree: checked });
+                changed = true;
+            }
+        }
+
+        // Session branches too: open ones, and thrown-away ones whose kept tip may go.
+        for (const chatId of sessionIds()) {
+
+            const branch = readSession(chatId)?.branch;
+
+            if (!branch)
+                continue;
+
+            const checked = await checkWorktree(branch);
+
+            if (checked !== branch) {
+
+                this.saveSessionBranch(chatId, checked);
+                changed = true;
+            }
+        }
+
+        if (changed)
+            this.toAll({ type: "eesha.listChanged" });
+    }
+
+    /** How many worktrees are open in a repository: every workspace's, and every session branch's. */
+    private openWorktrees(repo: string): number {
+
+        const key = folderKey(repo);
+
+        return readWorkspaces(this.store).filter(one => worktreeOpen(one.worktree) && folderKey(one.worktree.repo) === key).length
+            + this.sessionBranchesIn(key);
+    }
+
+    /** How many session branches (level 2) are open in a repository. */
+    private sessionBranchesIn(repoKey: string): number {
+
+        return this.openSessionBranches().filter(one => folderKey(one.branch.repo) === repoKey).length;
+    }
+
+    /** The open session branches' folders (level 2), by folder key, with who has each. */
+    private sessionBranchOwners(): Map<string, { name: string; branch: string }> {
+
+        return new Map(this.openSessionBranches().map(one => [folderKey(one.branch.path), { name: `Session ${one.title}`, branch: one.branch.branch }]));
+    }
+
+    /**
+     * The worktree a request is about: a session's own branch when it
+     * sends `chatId` and that session (or the one it was copied from) has
+     * one, else the workspace's (`key`). `anyState`: a finished one too.
+     *
+     * - `setupKey`: what its setup command runs under - the workspace's
+     *   key, or the session that owns the branch.
+     * - `session`: that owner, for a session branch.
+     * - `busy()`: why it may not change now - a session working in it.
+     */
+    private worktreeTarget(body: Record<string, unknown>, anyState = false): {
+        worktree: WorkspaceWorktree; workspace?: Workspace; setupKey: string; session?: string; busy(): string | undefined;
+    } | undefined {
+
+        const own = isChatId(body.chatId) ? sessionBranchOf(body.chatId) : undefined;
+
+        if (own && (anyState || own.branch.state === "open")) {
+
+            const key = readSession(own.owner)?.workspace;
+            const workspace = key ? workspaceByKey(this.store, key) : undefined;
+
+            return {
+                worktree: own.branch,
+                ...(workspace ? { workspace } : {}),
+                setupKey: own.owner,
+                session: own.owner,
+                busy: () => this.sessionBranchBusy(own.owner)
+            };
+        }
+
+        const key = typeof body.key === "string" && body.key ? body.key : undefined;
+        const workspace = key ? workspaceByKey(this.store, key) : undefined;
+
+        if (!key || !workspace?.worktree)
+            return undefined;
+
+        return { worktree: workspace.worktree, workspace, setupKey: key, busy: () => this.worktreeBusy(key) };
+    }
+
+    /**
+     * Finish on a session's own branch: `merge` - update from the work
+     * item's branch, then move it forward in the work item's folder (a
+     * fast-forward only) - or `discard`. Its folder is removed either way,
+     * and the session can be read, not sent to.
+     */
+    private async finishSessionBranch(response: http.ServerResponse, owner: string, branch: WorkspaceWorktree, workspace: Workspace | undefined, body: Record<string, unknown>): Promise<void> {
+
+        const ending = body.ending === "merge" || body.ending === "discard" ? body.ending : undefined;
+
+        if (!ending)
+            return sendJson(response, 400, { problem: "Send the ending as merge or discard." });
+
+        const workItem = workspace?.worktree;
+
+        if (ending === "merge" && !worktreeOpen(workItem))
+            return sendJson(response, 409, { problem: "The work item's worktree is not open any more, so there is nothing to merge back into. Throw the branch away instead." });
+
+        const busy = this.sessionBranchBusy(owner);
+
+        if (busy)
+            return sendJson(response, 409, { problem: busy });
+
+        if (ending === "discard")
+            this.worktreeSetups.stop(owner);
+
+        let ended: WorkspaceWorktree;
+
+        try {
+
+            ended = ending === "merge"
+                ? await mergeWorktree(branch, { squash: body.squash === true, ...(typeof body.message === "string" ? { message: body.message } : {}), into: workItem!.path })
+                : await finishWorktree(branch, "discard");
+
+        } catch (error) {
+
+            return sendJson(response, 409, { problem: (error as Error).message });
+        }
+
+        this.worktreeSetups.stop(owner);
+        this.saveSessionBranch(owner, ended);
+        this.toAll({ type: "eesha.listChanged" });
+
+        const text = ended.state === "merged"
+            ? `Merged into ${ended.base.branch} as ${ended.merged?.slice(0, 7)}. The session's folder was removed.`
+            : `The branch ${ended.branch} and its folder were removed. Its last commit is kept for 14 days.`;
+
+        // The session's thread says so, and so do its Go back copies'.
+        this.noteSessions(sessionIds().filter(chatId => chatId === owner || readSession(chatId)?.branchOf === owner), text);
+
+        return sendJson(response, 200, { ok: true, text });
+    }
+
+    /** Why a session branch may not change now: its session, or a Go back copy of it, is working. */
+    private sessionBranchBusy(owner: string): string | undefined {
+
+        const busy = this.chatRows().filter(row => (row.chatId === owner || readSession(row.chatId)?.branchOf === owner) && (row.working || (row.later?.jobs ?? 0) > 0));
+
+        return busy.length ? `Stop the session first: ${busy.map(row => row.title).join(", ")}.` : undefined;
+    }
+
+    /** Every session with an open branch of its own (level 2), with its name. */
+    private openSessionBranches(): { chatId: string; title: string; workspace?: string; branch: WorkspaceWorktree }[] {
+
+        const stored = this.store.get<unknown>(TITLES_KEY);
+        const titles = stored && typeof stored === "object" ? stored as Record<string, unknown> : {};
+
+        return sessionIds().flatMap(chatId => {
+
+            const saved = readSession(chatId);
+
+            if (!saved?.branch || saved.branch.state !== "open")
+                return [];
+
+            const title = typeof titles[chatId] === "string" && titles[chatId] ? titles[chatId] as string : saved.branch.branch;
+
+            return [{ chatId, title, ...(saved.workspace ? { workspace: saved.workspace } : {}), branch: saved.branch }];
+        });
+    }
+
+    /**
+     * A new session's own branch (level 2) in a workspace with an open
+     * worktree: made beside the work item's, its setup files copied in and
+     * its setup command started (a message waits for it). Gives back the
+     * session's folders - the branch's folder first - and the record.
+     */
+    private async makeOwnBranch(chatId: string, workspace: Workspace, folders: readonly string[], text: string): Promise<{ folders: string[]; branch: WorkspaceWorktree } | { problem: string }> {
+
+        const workItem = workspace.worktree;
+
+        if (!worktreeOpen(workItem))
+            return { problem: "This workspace has no open worktree, so a session cannot have its own branch in it." };
+
+        if (this.openWorktrees(workItem.repo) >= WORKTREE_LIMIT)
+            return { problem: `This repository has ${WORKTREE_LIMIT} open worktrees already, the most it may have. Finish a session branch or a work item first.` };
+
+        const last6 = chatId.slice(-6).toLowerCase();
+        const number = workspace.link ? workspace.link.id.split("#").pop()! : path.basename(workItem.path);
+
+        let branch: WorkspaceWorktree;
+
+        try {
+
+            branch = await makeSessionBranch(workItem, {
+                branch: sessionBranchName(workspace.link, text, chatId),
+                folderName: `${number}-${last6}`,
+                label: workspace.name
+            });
+
+        } catch (error) {
+
+            return { problem: (error as Error).message };
+        }
+
+        if (workspace.worktreeSetup) {
+
+            copySetupFiles(workspace.folders[0]!, branch.folder, workspace.worktreeSetup.copy);
+
+            if (workspace.worktreeSetup.run)
+                this.worktreeSetups.start(chatId, branch.folder, workspace.worktreeSetup.run);
+        }
+
+        // The work item's folder gives way to the branch's; extra folders stay.
+        return { folders: [branch.folder, ...folders.filter(one => !isUnder(one, workItem.path))], branch };
+    }
+
+    /** A session's branch changed (made, finished, checked): saved in its session file. */
+    private saveSessionBranch(chatId: string, branch: WorkspaceWorktree): void {
+
+        const saved = readSession(chatId);
+
+        if (saved)
+            writeSession(chatId, { ...saved, branch });
+    }
+
+    /**
+     * Git's "already checked out" or "already used by worktree" error, with
+     * the workspace named when the folder git names is one of ours.
+     */
+    private checkedOutWhere(message: string): string {
+
+        const at = /(?:checked out at|used by worktree at) '([^']+)'/.exec(message)?.[1];
+
+        if (!at)
+            return message;
+
+        const owner = readWorkspaces(this.store).find(one => one.worktree && worktreeOpen(one.worktree) && folderKey(one.worktree.path) === folderKey(path.resolve(at)));
+
+        return owner
+            ? `The branch is already checked out in the worktree of workspace '${owner.name}'. Finish that work item first, or pick another branch.`
+            : `The branch is already checked out at ${at}. Switch that folder to another branch first, or pick another branch.`;
+    }
+
+    /**
+     * Why a workspace's worktree may not be changed now: a session of it
+     * is working or has a background job running there. Nothing when it may.
+     */
+    private worktreeBusy(key: string): string | undefined {
+
+        const busy = this.chatRows().filter(row => row.workspace === key && (row.working || (row.later?.jobs ?? 0) > 0));
+
+        return busy.length
+            ? `Stop the session${busy.length === 1 ? "" : "s"} still working first: ${busy.map(row => row.title).join(", ")}.`
+            : undefined;
+    }
+
     /** The chat list: every chat with a message and saved folders, newest first. */
     private chatRows(): ChatRow[] {
 
@@ -3663,15 +4397,50 @@ export class EeshaServer implements HostServer, SddServer {
                 kiro.set(row.chatId, found);
         }
 
+        // Their open session branches, read while their files are there:
+        // thrown away with them, and the question says so.
+        const branches = new Map<string, WorkspaceWorktree>();
+
+        for (const row of rows) {
+
+            const branch = readSession(row.chatId)?.branch;
+
+            if (branch?.state === "open")
+                branches.set(row.chatId, branch);
+        }
+
+        const named = [...branches.values()].map(one => one.branch);
+        const asked = named.length
+            ? `${question} ${named.length === 1 ? `Its own branch ${named[0]} is` : `Their own branches ${named.join(", ")} are`} thrown away too, with ${named.length === 1 ? "its folder" : "their folders"}; the last commit is kept for 14 days.`
+            : question;
+
         try {
 
-            await entry.controller.deleteChats(rows.map(row => row.chatId), question);
+            await entry.controller.deleteChats(rows.map(row => row.chatId), asked);
 
         } finally {
 
             // Asked or not - a busy session asks nothing - the offer goes.
             entry.host.keepOffer = undefined;
         }
+
+        for (const [chatId, branch] of branches)
+            if (!fs.existsSync(chatEventsPath(undefined, chatId))) {
+
+                this.worktreeSetups.stop(chatId);
+
+                try {
+
+                    await finishWorktree(branch, "discard");
+
+                } catch (error) {
+
+                    this.toAll({ type: "eesha.note", text: `The session was deleted, but its branch ${branch.branch} was not removed: ${(error as Error).message} Remove its folder in Settings › Storage.` });
+                }
+            }
+
+        if (branches.size)
+            this.toAll({ type: "eesha.listChanged" });
 
         // Deleted in Kiro too - only those whose file
         // is gone: the person may have said no, or one was busy.

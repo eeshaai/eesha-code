@@ -26,6 +26,7 @@ export function scheduleView(schedule: Schedule, next: number | undefined): Sche
         days: [...schedule.days],
         time: schedule.time,
         on: schedule.on,
+        ...(schedule.sharedFolder ? { sharedFolder: true as const } : {}),
         when: scheduleWhen(schedule),
         ...(next !== undefined ? { next } : {}),
         ...(schedule.last ? { last: { ...schedule.last } } : {})
@@ -97,7 +98,8 @@ export function scheduleProblem(
             ...(model ? { model } : {}),
             days: (days as number[]).sort((left, right) => left - right),
             time: `${String(at.hours).padStart(2, "0")}:${String(at.minutes).padStart(2, "0")}`,
-            on: value.on !== false
+            on: value.on !== false,
+            ...(value.sharedFolder === true ? { sharedFolder: true as const } : {})
         }
     };
 }

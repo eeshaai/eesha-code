@@ -795,7 +795,7 @@ export class ChatController {
      */
     wake(line: string, text: string, from: "ai" | "job" | "schedule", file?: string): boolean {
 
-        if (this.busy || this.host.owner?.()?.refuse())
+        if (this.busy || this.host.closed?.() || this.host.owner?.()?.refuse())
             return false;
 
         // A schedule's message is the person's own words, written ahead:
@@ -1309,6 +1309,12 @@ export class ChatController {
                 }
             });
         }
+
+        // Its worktree was finished: it can be read, not sent to.
+        const closed = this.host.closed?.();
+
+        if (closed)
+            return this.note(closed);
 
         // A phase chat: SDD says which AI it runs on and what the turn
         // carries, and may hold it back while another phase runs.

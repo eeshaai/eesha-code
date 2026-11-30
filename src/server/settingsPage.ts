@@ -169,6 +169,19 @@ export async function evalsOn(): Promise<boolean> {
     }
 }
 
+/** Phase 2 work is turned on (`features.phase2`). Off when the settings cannot be read. */
+export async function phase2On(): Promise<boolean> {
+
+    try {
+
+        return (await load()).features.phase2 === true;
+
+    } catch {
+
+        return false;
+    }
+}
+
 /** Background work is turned on (`features.backgroundTasks`). Off when the settings cannot be read. */
 export async function backgroundOn(): Promise<boolean> {
 

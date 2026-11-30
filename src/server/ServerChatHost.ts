@@ -31,8 +31,10 @@ import { readServerSettings } from "./settings";
 import { isInside, searchFolders } from "./folders";
 import { eeshaPath } from "./paths";
 import { type DiffFrom, KEEP_FOLDER, type PromptRequest, type ReviewFile, type ToPage, type WorkspaceLink, workspaceKey } from "./protocol";
-import { readSession, rememberFolders, SavedSession, writeSession } from "./sessions";
+import { readSession, rememberFolders, SavedSession, sessionBranchOf, writeSession } from "./sessions";
 import { workspaceByKey } from "./workspaces";
+import { closedText } from "./worktrees";
+import type { WorktreeSetups } from "./worktreeSetup";
 import { moveToTrash } from "./storage";
 
 /**
@@ -83,6 +85,9 @@ export interface HostServer {
 
     /** Wakeups, background jobs and schedules - see background/Background.ts. Nothing: none here. */
     readonly background?: Background;
+
+    /** The workspaces' worktree setup commands - see worktreeSetup.ts. Nothing: none here. */
+    readonly worktreeSetups?: WorktreeSetups;
 
     /** dist/cli.js - started as `eesha mcp --chat <id>` by a runtime for the connector and memory tools. */
     readonly cliPath: string;
@@ -248,8 +253,13 @@ export class ServerChatHost implements ChatHost {
     /** Writes what is saved for the chat - see `SavedSession`. */
     protected save(): void {
 
+        // The session branch is the server's to change (made, finished): kept as saved.
+        const kept = this.chat ? readSession(this.chat.chatId) : undefined;
+
         if (this.chat)
             writeSession(this.chat.chatId, {
+                ...(kept?.branch ? { branch: kept.branch } : {}),
+                ...(kept?.branchOf ? { branchOf: kept.branchOf } : {}),
                 folders: this.folderList, scratch: this.pinned, ...(this.scratchOf ? { scratchOf: this.scratchOf } : {}),
                 ...(this.tempFolder ? { tempFolder: true } : {}),
                 ...(this.workspaceId ? { workspace: this.workspaceId } : {}),
@@ -284,6 +294,19 @@ export class ServerChatHost implements ChatHost {
         return this.chat && this.specLink && this.workspaceId
             ? this.server.phaseOwner(this.chat.chatId, this.workspaceId, this.specLink)
             : undefined;
+    }
+
+    /** Why nothing may be sent here: its work item's worktree was finished, or its folder is gone. */
+    closed(): string | undefined {
+
+        const own = this.chat ? sessionBranchOf(this.chat.chatId) : undefined;
+
+        if (own)
+            return closedText(this.folderList[0], own.branch, true);
+
+        const workspace = this.workspaceId ? workspaceByKey(this.server.store, this.workspaceId) : undefined;
+
+        return closedText(this.folderList[0], workspace?.worktree);
     }
 
     /** The key of the workspace the session was started in, if it was. */
@@ -615,6 +638,22 @@ export class ServerChatHost implements ChatHost {
      * memory has to be off first. Asked once; the answer is saved.
      */
     async beforeTurn(provider: string): Promise<string | undefined> {
+
+        // The worktree's setup command (like `npm ci`) ends first: the
+        // session branch's own when it has one, else the work item's.
+        const own = this.chat ? sessionBranchOf(this.chat.chatId)?.owner : undefined;
+        const setupKey = own ?? this.workspaceId;
+        const setup = setupKey ? this.server.worktreeSetups?.view(setupKey) : undefined;
+
+        if (setupKey && setup?.state === "running") {
+
+            this.note(`Waiting for the worktree's setup (${setup.command}) to end before sending…`);
+
+            const ended = await this.server.worktreeSetups!.wait(setupKey);
+
+            if (ended?.state === "failed")
+                return `The worktree's setup (${ended.command}) failed, so nothing was sent. Its last lines are on the ${own ? "session branch" : "work item"} line; use Run again there, then send again.`;
+        }
 
         if (!this.chat || !claudeWaits(provider, this.server.memory.choices()))
             return undefined;
@@ -962,7 +1001,9 @@ export class ServerChatHost implements ChatHost {
             scratch: saved?.scratch ?? this.pinned,
             scratchOf: saved?.scratchOf ?? fromId,
             ...((saved ? saved.tempFolder : this.tempFolder) ? { tempFolder: true as const } : {}),
-            ...((saved ? saved.workspace : this.workspaceId) ? { workspace: (saved ? saved.workspace : this.workspaceId)! } : {})
+            ...((saved ? saved.workspace : this.workspaceId) ? { workspace: (saved ? saved.workspace : this.workspaceId)! } : {}),
+            // It works in the same session branch folder, which stays the first session's.
+            ...(saved?.branch || saved?.branchOf ? { branchOf: saved.branchOf ?? fromId } : {})
         });
 
         // Its "This session" answers hold in the copy too.

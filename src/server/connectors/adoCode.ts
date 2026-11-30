@@ -469,7 +469,8 @@ const ADO_PULLS: AdoSourceModule = {
                 from: { type: "string", description: "The pushed branch with the changes." },
                 into: { type: "string", description: "Default: the repo's default branch." },
                 description: { type: "string", description: "Markdown." },
-                draft: { type: "boolean" }
+                draft: { type: "boolean" },
+                workItem: { type: "integer", description: "A work item the pull request is linked to." }
             }, ["repo", "title", "from"]),
             describe: (args, context) => `Open a ${args.draft ? "draft " : ""}pull request in ${String(args.repo)} of ${projectNamed(context.config, args.project)}: "${String(args.title)}" from ${String(args.from)}${args.into ? ` into ${String(args.into)}` : ""}`,
             run: async (args, context) => {
@@ -488,7 +489,8 @@ const ADO_PULLS: AdoSourceModule = {
                         targetRefName: branchRef(into),
                         title: text(args, "title", true),
                         description: text(args, "description") ?? "",
-                        isDraft: args.draft === true
+                        isDraft: args.draft === true,
+                        ...(whole(args, "workItem") !== undefined ? { workItemRefs: [{ id: String(whole(args, "workItem")) }] } : {})
                     }
                 });
 

@@ -5,11 +5,11 @@ import { API_VERSION, projectLabel } from "./adoBase";
 import { ConnectorCache, type CacheMode } from "./cache";
 import { findCli, installHint, signedInAs, startSignIn, Tokens, type SignIn, type SignInProgress } from "./cliAuth";
 import { checkConnector, CONNECTOR_IDS, pathKey, pathName, readConnectors, saveConnector, type ConnectorId, type ConnectorsConfig } from "./config";
-import { singleRepo } from "./githubBase";
+import { graphql, singleRepo } from "./githubBase";
 import { apiFor, ApiError, type Api, type TokenSource } from "./http";
 import { eeshaPath } from "../paths";
 import { githubLevels, githubReference, githubToolsFor, type GithubContext } from "./github";
-import { remotesOf } from "./remotes";
+import { parseRemote, remotesOf } from "./remotes";
 import { ToolError, type ToolDef, type ItemReference } from "./tools";
 
 /*
@@ -197,6 +197,105 @@ export class Connectors {
                 ...url
             }
         };
+    }
+
+    /**
+     * The branches a work item or issue links to - the ones its "Create a
+     * branch" made. Azure DevOps keeps them as the work item's "Branch"
+     * links; GitHub as the issue's linked branches. Empty when it has none.
+     */
+    async linkedBranches(link: WorkspaceLink): Promise<string[] | { problem: string }> {
+
+        const config = this.config();
+
+        try {
+
+            if (link.connector === "ado") {
+
+                // ["ado", project?, "workitems", id]
+                const project = link.path.length > 3 ? link.path[1] : undefined;
+                const read = await this.call("ado_read_work_item", { ...(project ? { project } : {}), id: Number(link.id) }, async () => false);
+
+                if (read.isError)
+                    return { problem: read.text };
+
+                const item = JSON.parse(read.text) as { links?: { kind?: string; url?: string }[] };
+
+                // vstfs:///Git/Ref/<project id>%2F<repo id>%2FGB<branch>
+                return (item.links ?? [])
+                    .filter(one => one.kind === "Branch" && typeof one.url === "string" && one.url.includes("/Git/Ref/"))
+                    .map(one => decodeURIComponent(one.url!.slice(one.url!.indexOf("/Git/Ref/") + "/Git/Ref/".length)))
+                    .map(ref => ref.slice(ref.indexOf("/GB") + 3))
+                    .filter((name, at, all) => name && all.indexOf(name) === at);
+            }
+
+            const context = this.githubContext(config);
+            const [owner, rest] = link.id.split("/");
+            const [name, number] = (rest ?? "").split("#");
+
+            if (!context || !owner || !name || !number)
+                return { problem: "GitHub is not connected." };
+
+            const answer = await graphql<{ repository?: { issue?: { linkedBranches?: { nodes?: { ref?: { name?: string } }[] } } } }>(context,
+                "query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { issue(number: $number) { linkedBranches(first: 20) { nodes { ref { name } } } } } }",
+                { owner, name, number: Number(number) });
+
+            return (answer.repository?.issue?.linkedBranches?.nodes ?? [])
+                .map(one => one.ref?.name ?? "")
+                .filter(Boolean);
+
+        } catch (error) {
+
+            return { problem: (error as Error).message };
+        }
+    }
+
+    /**
+     * Opens a pull request for a pushed branch, on the connector its
+     * remote belongs to, linked to the work item: on Azure DevOps through
+     * the pull request's work item links, on GitHub with "Closes
+     * owner/repo#12" in its text. The person's click in Finish work item
+     * is the approval, so nothing more is asked. Refused when that
+     * connector may not write pull requests.
+     */
+    async openPullRequest(ask: { remoteUrl: string; branch: string; base: string; title: string; body: string; link?: WorkspaceLink }): Promise<{ url: string } | { problem: string }> {
+
+        const remote = parseRemote(ask.remoteUrl);
+
+        if (!remote)
+            return { problem: `The remote ${ask.remoteUrl} is not on Azure DevOps or GitHub.` };
+
+        const closes = ask.link?.kind === "issue"
+            ? `Closes ${ask.link.id}`
+            : ask.link && remote.kind === "github" ? `AB#${ask.link.id}` : "";
+
+        const body = [ask.body.trim(), closes].filter(Boolean).join("\n\n");
+
+        const made = remote.kind === "github"
+            ? await this.call("gh_create_pull_request", { repo: `${remote.owner}/${remote.repo}`, title: ask.title, head: ask.branch, base: ask.base, body }, async () => true)
+            : await this.call("ado_create_pull_request", {
+                project: `${remote.org}/${remote.project}`,
+                repo: remote.repo,
+                title: ask.title,
+                from: ask.branch,
+                into: ask.base,
+                description: body,
+                ...(ask.link?.connector === "ado" ? { workItem: Number(ask.link.id) } : {})
+            }, async () => true);
+
+        if (made.isError)
+            return { problem: /not allowed/.test(made.text) ? `${made.text} Pull requests need Read and write.` : made.text };
+
+        try {
+
+            const url = (JSON.parse(made.text) as { link?: string }).link;
+
+            return url ? { url } : { problem: "The pull request was opened, but its link did not come back." };
+
+        } catch {
+
+            return { problem: made.text };
+        }
     }
 
     // ---------------------------------------------------------------

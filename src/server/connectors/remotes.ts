@@ -7,7 +7,7 @@ import { sameText, type AdoProject } from "./config";
  */
 
 export type Remote =
-    | { kind: "ado"; org: string; project: string }
+    | { kind: "ado"; org: string; project: string; repo: string }
     | { kind: "github"; owner: string; repo: string };
 
 function decode(part: string): string {
@@ -37,20 +37,20 @@ export function parseRemote(url: string): Remote | undefined {
 
     const text = url.trim();
 
-    let match = /^https?:\/\/(?:[^@/]+@)?dev\.azure\.com\/([^/]+)\/([^/]+)\/_git\//i.exec(text);
+    let match = /^https?:\/\/(?:[^@/]+@)?dev\.azure\.com\/([^/]+)\/([^/]+)\/_git\/([^/?#]+)/i.exec(text);
 
     if (match)
-        return { kind: "ado", org: decode(match[1]), project: decode(match[2]) };
+        return { kind: "ado", org: decode(match[1]), project: decode(match[2]), repo: decode(match[3]) };
 
-    match = /^https?:\/\/(?:[^@/]+@)?([^./]+)\.visualstudio\.com\/(?:DefaultCollection\/)?([^/]+)\/_git\//i.exec(text);
-
-    if (match)
-        return { kind: "ado", org: decode(match[1]), project: decode(match[2]) };
-
-    match = /^(?:ssh:\/\/)?[^@]+@(?:ssh\.dev\.azure\.com|vs-ssh\.visualstudio\.com)[:/]v3\/([^/]+)\/([^/]+)\//i.exec(text);
+    match = /^https?:\/\/(?:[^@/]+@)?([^./]+)\.visualstudio\.com\/(?:DefaultCollection\/)?([^/]+)\/_git\/([^/?#]+)/i.exec(text);
 
     if (match)
-        return { kind: "ado", org: decode(match[1]), project: decode(match[2]) };
+        return { kind: "ado", org: decode(match[1]), project: decode(match[2]), repo: decode(match[3]) };
+
+    match = /^(?:ssh:\/\/)?[^@]+@(?:ssh\.dev\.azure\.com|vs-ssh\.visualstudio\.com)[:/]v3\/([^/]+)\/([^/]+)\/([^/?#]+)/i.exec(text);
+
+    if (match)
+        return { kind: "ado", org: decode(match[1]), project: decode(match[2]), repo: decode(match[3]) };
 
     match = /^(?:https?:\/\/(?:[^@/]+@)?github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])([^/]+)\/([^/]+?)(?:\.git)?\/?$/i.exec(text);
 
