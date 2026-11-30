@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { LogLine, RuntimeCommand, TurnChanges } from "../../core/models/run";
-import type { BackgroundItem, PromptRef, SavedAnswerRow, ToChatHost, ToChatView, ToolsetChoice } from "../../shared/chatMessages";
+import type { BackgroundItem, PromptRef, SavedAnswerRow, SentToolSelection, ToChatHost, ToChatView, ToolsetChoice } from "../../shared/chatMessages";
+import type { SentFile } from "../../shared/composeFiles";
 import type { ComposeTools } from "../ChatView";
 import { runtimeLabel, usageFrom } from "../ChatView";
 import SessionPanel, { type SessionExtras } from "./SessionPanel";
@@ -142,6 +143,31 @@ export default function ChatPane({ emptyText, side, sessionExtras, onAgentFiles,
     /** This chat's wakeups waiting and jobs running - the strip above the message box. */
     const [background, setBackground] = useState<BackgroundItem[]>([]);
 
+    /**
+     * Sends a message: the Send button, and the host's `sendText`. Kept in
+     * a ref so the message handler, set up once, uses this render's
+     * `takeSend`. A variant's column sends nothing.
+     */
+    const send = useRef<(text: string, files?: SentFile[], tools?: SentToolSelection) => void>(() => undefined);
+
+    send.current = (text, files, tools) => {
+
+        if (variant)
+            return;
+
+        // A page command: the page acts on it, the agent never sees it.
+        if (takeSend?.(text))
+            return;
+
+        // Drawn now, as "Sending…": the host logs the real line only once
+        // the message has gone, which on a new turn is after the session
+        // has started. The real line takes its place, or `unsent` marks
+        // it. Attachments show on the real line.
+        setLines(current => [...current, sendingLine(text)]);
+
+        post({ type: "send", text, files, ...(tools ? { tools } : {}) });
+    };
+
     useEffect(() => {
 
         /*
@@ -222,6 +248,10 @@ export default function ChatPane({ emptyText, side, sessionExtras, onAgentFiles,
             // At the end of what is typed, a blank line apart.
             else if (message.type === "addText")
                 setDraft(prior => prior.trim() ? `${prior.replace(/\s+$/, "")}\n\n${message.text}\n` : `${message.text}\n`);
+
+            // The same as typing it and pressing Send.
+            else if (message.type === "sendText")
+                send.current(message.text);
 
             else if (message.type === "goBackInfo")
                 setGoBackAsk({
@@ -368,21 +398,7 @@ export default function ChatPane({ emptyText, side, sessionExtras, onAgentFiles,
                 resumable={resumable}
                 showCost={sessionCost}
                 // A variant's column has no message box: nothing is sent from it.
-                onSend={variant ? undefined : (text, sent, tools) => {
-
-                    // A page command: the page acts on it, the agent never sees it.
-                    if (takeSend?.(text))
-                        return;
-
-                    // Drawn now, as "Sending…": the host logs the real
-                    // line only once the message has gone, which on a
-                    // new turn is after the session has started. The
-                    // real line takes its place, or `unsent` marks it.
-                    // Attachments show on the real line.
-                    setLines(current => [...current, sendingLine(text)]);
-
-                    post({ type: "send", text, files: sent, ...(tools ? { tools } : {}) });
-                }}
+                onSend={variant ? undefined : (text, sent, tools) => send.current(text, sent, tools)}
                 onAnswer={(askId, answer) => post({ type: "answer", askId, answer })}
                 onGoBack={variant ? undefined : (turnId, text, edited) => {
 

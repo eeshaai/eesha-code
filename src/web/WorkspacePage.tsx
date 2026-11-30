@@ -51,7 +51,7 @@ export interface WorkspacePageProps {
     /** The spec whose tab is in front, beside the page: the page is that spec's pane. */
     besideSpec?: SpecPlace;
 
-    /** Makes a new session in the workspace, puts `text` in its box and opens it. */
+    /** Makes a new session in the workspace, opens it, and sends `text` there once it is drawn. */
     onStart(workspace: Workspace, text: string, pick?: StartPickBody): void;
 
     /**

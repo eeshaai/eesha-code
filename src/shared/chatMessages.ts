@@ -305,6 +305,13 @@ export type ToChatView =
     | { type: "addText"; text: string }
 
     /**
+     * Text to send now, the same as typing it and pressing Send: the first
+     * message typed in the start box of the start page or a workspace page.
+     * Nothing is sent from a variant's column.
+     */
+    | { type: "sendText"; text: string }
+
+    /**
      * What going back to a message would do, for the dialog: the files
      * that would be put back (relative to their repository, with its
      * folder name in front when there are several), and one sentence on

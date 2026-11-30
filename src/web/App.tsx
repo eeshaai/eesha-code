@@ -16,6 +16,7 @@ import { PromptDialog, ReviewDialog, ShortcutsDialog, Toast, Toasts } from "./Di
 import EditorArea, { type DiffLayout, type EditorHelp } from "./EditorArea";
 import { closeTab, EditorTab, keepTab, NO_TABS, openTab, showTab, tabId, TabsState, TabWhat, type TurnDiff } from "./editorTabs";
 import { gitMarks, pathKey, pathParts } from "./fileMarks";
+import { FIRST_TEXT_KEY, type FirstTextMessage, firstTextMessage, firstTextValue } from "./firstText";
 import FilesPane from "./FilesPane";
 import FindFileDialog from "./FindFileDialog";
 import FolderPicker from "./FolderPicker";
@@ -62,9 +63,6 @@ import { type SddPlace, sddPlace } from "./workspacePick";
  */
 
 type Shown = { kind: "review"; files: ReviewFile[] };
-
-/** Where a first message typed on the start page waits for its new session's page to load. */
-const FIRST_TEXT_KEY = "eesha.firstText";
 
 /** Eesha Code's repository on GitHub, opened by the GitHub mark in the footer. */
 const REPO_URL = "https://github.com/eeshaai/eesha-code";
@@ -642,10 +640,12 @@ export default function App() {
     /**
      * Makes a session - with no folder, or in `folder` with its saved
      * defaults - and goes to it: a real page load. `text` waits for it in
-     * this tab's storage, and lands in its message box. `pick`: the start
-     * box's runtime, model and level, when changed there.
+     * this tab's storage. `send`: true sends it once the session's page is
+     * drawn (the Send button of the start page and a workspace page);
+     * false only puts it in the message box. `pick`: the start box's
+     * runtime, model and level, when changed there.
      */
-    const newChat = useCallback(async (folder?: string, text = "", pick?: StartPickBody, workspace?: string) => {
+    const newChat = useCallback(async (folder?: string, text = "", pick?: StartPickBody, workspace?: string, send = false) => {
 
         let answer: { chatId?: string; problem?: string };
 
@@ -668,7 +668,7 @@ export default function App() {
         if (text.trim())
             try {
 
-                sessionStorage.setItem(FIRST_TEXT_KEY, JSON.stringify({ chatId: answer.chatId, text }));
+                sessionStorage.setItem(FIRST_TEXT_KEY, firstTextValue(answer.chatId, text, send));
 
             } catch {
 
@@ -867,7 +867,7 @@ export default function App() {
 
             try {
 
-                sessionStorage.setItem(FIRST_TEXT_KEY, JSON.stringify({ chatId: id, text }));
+                sessionStorage.setItem(FIRST_TEXT_KEY, firstTextValue(id, text, false));
 
             } catch {
 
@@ -879,21 +879,21 @@ export default function App() {
 
     }), [chatId]);
 
-    // A first message typed on the start page: into this session's message
-    // box once the chat is drawn. Taken out of storage so a reload does not
-    // put it there again.
+    // A first message kept for this session (see firstText.ts): sent, or
+    // put in the message box, once the chat is drawn. Taken out of storage
+    // so a reload does not do it again.
     useEffect(() => {
 
         if (!chat || chat.chatId !== chatId)
             return;
 
-        let first: { chatId?: unknown; text?: unknown } | undefined;
+        let message: FirstTextMessage | undefined;
 
         try {
 
-            first = JSON.parse(sessionStorage.getItem(FIRST_TEXT_KEY) ?? "null") ?? undefined;
+            message = firstTextMessage(sessionStorage.getItem(FIRST_TEXT_KEY), chatId);
 
-            if (first?.chatId === chatId)
+            if (message)
                 sessionStorage.removeItem(FIRST_TEXT_KEY);
 
         } catch {
@@ -901,11 +901,11 @@ export default function App() {
             return;
         }
 
-        if (first?.chatId === chatId && typeof first.text === "string") {
+        if (message) {
 
-            const text = first.text;
+            const told = message;
 
-            setTimeout(() => bridge.toView({ type: "addText", text }), 0);
+            setTimeout(() => bridge.toView(told), 0);
         }
     }, [chat, chatId]);
 
@@ -2014,7 +2014,7 @@ export default function App() {
                                                     chats={chats}
                                                     loaded={chatsLoaded}
                                                     besideSpec={specBesidePage}
-                                                    onStart={(workspace, text, pick) => void newChat(workspace.folders[0], text, pick, workspaceKey(workspace))}
+                                                    onStart={(workspace, text, pick) => void newChat(workspace.folders[0], text, pick, workspaceKey(workspace), true)}
                                                     onSpecSend={(spec, text) => specAction(spec.spec, "next", false, text)}
                                                     onNextItem={workspace => setFolderWindow({ next: workspace })}
                                                     onNewSpec={() => setNewSpecIn({})} />
@@ -2031,7 +2031,7 @@ export default function App() {
                                         loaded={chatsLoaded}
                                         aliases={aliases}
                                         workspaces={workspaces}
-                                        onStart={(folder, text, pick) => void newChat(folder, text, pick)}
+                                        onStart={(folder, text, pick) => void newChat(folder, text, pick, undefined, true)}
                                         onSearch={() => setSearching(true)}
                                         onAddFolder={() => setFolderWindow({})} />
                                 </main>

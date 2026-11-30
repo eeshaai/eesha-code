@@ -46,9 +46,9 @@ export interface StartPageProps {
     workspaces: readonly Workspace[];
 
     /**
-     * Makes a new session in this folder (none: no folder), puts `text` in
-     * its message box and opens it. `pick`: what the box's pickers changed -
-     * nothing when they still show the defaults.
+     * Makes a new session in this folder (none: no folder), opens it, and
+     * sends `text` there once it is drawn. `pick`: what the box's pickers
+     * changed - nothing when they still show the defaults.
      */
     onStart(folder: string | undefined, text: string, pick?: StartPickBody): void;
 
