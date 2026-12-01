@@ -729,6 +729,18 @@ export interface AgentSession {
     signInMcp?(server: string): Promise<{ ok: boolean; reason?: string }>;
 
     /**
+     * Stops one command the agent is running, by its call id, and lets the
+     * turn go on. The agent is told the person stopped it, and why when a
+     * reason is given - see {@link stoppedCommandText}. The Stop button on
+     * a running command's row in the chat.
+     *
+     * Resolves with whether it was stopped and, when not, why - in words
+     * for the person, never thrown. Optional because only some runtimes
+     * can.
+     */
+    stopCommand?(callId: string, reason?: string): Promise<{ ok: boolean; reason?: string }>;
+
+    /**
      * Releases this session's process-side resources. Not a delete:
      * the provider keeps its state, so the conversation can be
      * reopened.
@@ -749,6 +761,17 @@ export interface AgentSession {
      * belongs to the consumer.
      */
     on(handler: (event: AgentEvent) => void): () => void;
+}
+
+/**
+ * What the agent is told about a command the person stopped: "User
+ * stopped this command." and, when they gave one, "Reason: ..." after it.
+ */
+export function stoppedCommandText(reason?: string): string {
+
+    const why = reason?.trim();
+
+    return why ? `User stopped this command. Reason: ${why}` : "User stopped this command.";
 }
 
 /**

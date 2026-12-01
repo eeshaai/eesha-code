@@ -238,6 +238,14 @@ export interface ChatViewProps {
     onCompact?(): void;
 
     /**
+     * Asks the host to stop one running call, by its id, with the reason
+     * the person typed (if any) - the Stop button on a running call's row,
+     * then the "Stop this command?" dialog. Only that call stops; the turn
+     * goes on. Absent, no button.
+     */
+    onStopCommand?(callId: string, reason?: string): void;
+
+    /**
      * The Permissions dropdown - see {@link ComposeLevels}. Absent, no
      * dropdown is drawn.
      */
@@ -1635,11 +1643,14 @@ export function jumpTargets(tops: readonly number[], room: number): { up?: numbe
  * call drawn by its kind (see `ToolBody`): a command as a terminal, an
  * edit as old text over new, anything else as its arguments.
  */
-function ToolRow({ call, onOpenFile }: {
+function ToolRow({ call, onOpenFile, onStop }: {
     call: ToolCall;
 
     /** Opens a file a read was about, from the link on its row. */
     onOpenFile?(path: string): void;
+
+    /** The Stop button on the row while the call runs. Absent, no button. */
+    onStop?(callId: string): void;
 }) {
 
     const failed = call.outcome?.ok === false;
@@ -1689,6 +1700,8 @@ function ToolRow({ call, onOpenFile }: {
             liveOutput={call.output}
             allowed={call.allowed}
             refused={call.refused}
+            // Only a call with an id: it is how the runtime finds it.
+            onStop={onStop && call.callId && !call.outcome ? () => onStop(call.callId!) : undefined}
             body={
                 <ToolBody
                     name={call.name}
@@ -2193,6 +2206,73 @@ export function HandoverModal({ show, current, choice, handover, refreshModels, 
             <Modal.Footer>
                 <Button type="button" fill="ghost" size="sm" onClick={onClose}>Cancel</Button>
                 <Button type="button" variant="primary" size="sm" disabled={!picked} onClick={start}>Start</Button>
+            </Modal.Footer>
+        </Modal>
+    );
+}
+
+/**
+ * "Stop this command?" - opened by the Stop button on a running call's
+ * row. The reason is optional: the agent is told "User stopped this
+ * command." and, when one is typed, "Reason: ..." after it. Only that
+ * call stops; the turn goes on.
+ */
+export function StopCommandModal({ show, onClose, onStop }: {
+    show: boolean;
+    onClose(): void;
+    onStop(reason?: string): void;
+}) {
+
+    const [reason, setReason] = useState("");
+
+    // Empty each time it opens: a reason belongs to one stop.
+    useEffect(() => {
+
+        if (show)
+            setReason("");
+
+    }, [show]);
+
+    const stop = () => onStop(reason.trim() || undefined);
+
+    return (
+        <Modal show={show} centered ariaLabel="Stop this command" onHide={onClose}>
+
+            <Modal.Header closeButton onClose={onClose}>
+                <Modal.Title>Stop this command?</Modal.Title>
+            </Modal.Header>
+
+            <Modal.Body>
+                <div className="chat-handover">
+
+                    <p className="chat-handover__text">
+                        Only this command stops. The AI keeps working and is told you stopped it.
+                    </p>
+
+                    <label className="chat-handover__field">
+                        <span>Reason (optional)</span>
+                        <Textarea
+                            rows={3}
+                            aria-label="Reason for stopping"
+                            placeholder="Tell the AI why, so it can change what it does next"
+                            value={reason}
+                            onChange={event => setReason(event.target.value)}
+                            onKeyDown={event => {
+
+                                // Enter stops, Shift+Enter is a new line.
+                                if (event.key === "Enter" && !event.shiftKey) {
+
+                                    event.preventDefault();
+                                    stop();
+                                }
+                            }} />
+                    </label>
+                </div>
+            </Modal.Body>
+
+            <Modal.Footer>
+                <Button type="button" fill="ghost" size="sm" onClick={onClose}>Cancel</Button>
+                <Button type="button" variant="primary" size="sm" onClick={stop}>Stop</Button>
             </Modal.Footer>
         </Modal>
     );
@@ -3602,7 +3682,7 @@ function reuseTurns(previous: readonly Turn[], next: Turn[]): Turn[] {
  * kept stable (see `ChatView`), a streamed chunk re-draws only the row
  * that is being written, not the whole conversation above it.
  */
-const TurnRow = memo(function TurnRow({ turn, named, stamped, askLive, canAnswer, onRerun, onGoBack, onOpenFile, onRetry, retryAgain }: {
+const TurnRow = memo(function TurnRow({ turn, named, stamped, askLive, canAnswer, onRerun, onGoBack, onOpenFile, onRetry, retryAgain, onStopCall }: {
     turn: Turn;
 
     /** Whether to show which sub-agent spoke - it changed from the row before. */
@@ -3627,6 +3707,9 @@ const TurnRow = memo(function TurnRow({ turn, named, stamped, askLive, canAnswer
 
     /** The Retry button sends your last message again - false only when there is none. */
     retryAgain?: boolean;
+
+    /** The Stop button on a running call's row: opens the "Stop this command?" dialog. Given only while a turn runs. */
+    onStopCall?(callId: string): void;
 }) {
 
     // Where the chat moved runtime: a line across, and the saved
@@ -3657,7 +3740,7 @@ const TurnRow = memo(function TurnRow({ turn, named, stamped, askLive, canAnswer
                         calls={turn.calls.map(call => ({
                             key: call.id,
                             status: !call.outcome ? "pending" as const : call.outcome.ok === false ? "danger" as const : "success" as const,
-                            content: <ToolRow call={call} onOpenFile={onOpenFile} />
+                            content: <ToolRow call={call} onOpenFile={onOpenFile} onStop={onStopCall} />
                         }))}
                         summary={toolSummary(turn.calls.map(call => call.name))}
                         // The time shows only once every call has said how long it took.
@@ -3728,7 +3811,7 @@ const TurnRow = memo(function TurnRow({ turn, named, stamped, askLive, canAnswer
 export default function ChatView({
     entries, emptyText, onAnswer, onRerun, onGoBack, onSend, searchFiles, searchPaths, onStop, stopTitle, onOpenFile, onOpenContextFile, running, resumable, composeDraft, onComposeDraftChange, composePresets,
     composeAi, composeAiInToolbar, composeCapitalNames, showMeters = true, onRefreshModels, composeLevels, savedAnswers, composeTools, composeHeader, composeAddFiles, onComposeFilesAdded, composeCommands, composeSendOff, composePlaceholder,
-    spentBefore, modelsBefore, phaseUsage, showCost, onCompact
+    spentBefore, modelsBefore, phaseUsage, showCost, onCompact, onStopCommand
 }: ChatViewProps) {
 
     // What the session has cost so far, what its last turn cost, which
@@ -3774,6 +3857,11 @@ export default function ChatView({
     const rerun = useCallback((prompt: string) => latest.current.onRerun?.(prompt), []);
     const goBack = useCallback((turnId: string, text: string, edited?: string) => latest.current.onGoBack?.(turnId, text, edited), []);
     const openFile = useCallback((path: string) => latest.current.onOpenFile?.(path), []);
+
+    // The call whose Stop was pressed: the "Stop this command?" dialog is
+    // open for it - see `StopCommandModal`.
+    const [stopping, setStopping] = useState<string>();
+    const askStop = useCallback((callId: string) => setStopping(callId), []);
 
     const retryId = retryTurnId(turns, running, onSend !== undefined);
 
@@ -4135,8 +4223,24 @@ export default function ChatView({
 
                                 onOpenFile={onOpenFile ? openFile : undefined}
                                 onRetry={turn.id === retryId ? retry : undefined}
-                                retryAgain={turn.id === retryId && retryWith?.again} />
+                                retryAgain={turn.id === retryId && retryWith?.again}
+
+                                // A call runs only inside a running turn.
+                                onStopCall={turn.shape === "tools" && onStopCommand && running === true ? askStop : undefined} />
                 ))}
+
+                {onStopCommand && (
+                    <StopCommandModal
+                        show={stopping !== undefined}
+                        onClose={() => setStopping(undefined)}
+                        onStop={reason => {
+
+                            if (stopping)
+                                onStopCommand(stopping, reason);
+
+                            setStopping(undefined);
+                        }} />
+                )}
 
                 {/* The agent was stopped with work left: one click sends
                     it on from where it stopped. */}

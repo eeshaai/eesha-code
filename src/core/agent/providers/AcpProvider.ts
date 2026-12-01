@@ -46,7 +46,8 @@ import {
     AskRequest,
     DELTA_INTERVAL_MS,
     DeltaChannel,
-    PendingAsk
+    PendingAsk,
+    stoppedCommandText
 } from "../AgentSession";
 
 /**
@@ -2603,6 +2604,27 @@ ${message.prompt}` };
             return { ok: false, reason: "The session has ended." };
 
         return signing.signInMcp(this.extensionView, server);
+    }
+
+    /**
+     * Stops one running command with the runtime extension's own requests
+     * - see `AgentSession.stopCommand`. Only while a turn runs: a command
+     * runs only inside one.
+     */
+    public async stopCommand(callId: string, reason?: string): Promise<{ ok: boolean; reason?: string }> {
+
+        const stopping = this.extensions.find(extension => extension.stopCommand);
+
+        if (!stopping?.stopCommand)
+            return { ok: false, reason: "This runtime cannot stop a single command." };
+
+        if (this.disposed)
+            return { ok: false, reason: "The session has ended." };
+
+        if (this.state !== "working")
+            return { ok: false, reason: "The command has already ended." };
+
+        return stopping.stopCommand(this.extensionView, callId, stoppedCommandText(reason));
     }
 
     /** Answers one of the agent's own requests with an extension's handler - see `AcpExtension.requests`. */

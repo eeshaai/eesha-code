@@ -146,6 +146,14 @@ export interface AcpExtension {
     signInMcp?(session: AcpExtensionSession, server: string): Promise<{ ok: boolean; reason?: string }>;
 
     /**
+     * Stops one running command, by its tool call id, with the vendor's
+     * own requests, and tells the agent `text` (see `stoppedCommandText`).
+     * The turn goes on. Resolves with whether it was stopped and, when
+     * not, why. See `AgentSession.stopCommand`.
+     */
+    stopCommand?(session: AcpExtensionSession, callId: string, text: string): Promise<{ ok: boolean; reason?: string }>;
+
+    /**
      * Hands a message sent while a turn is running to that turn, with the
      * vendor's own request (Kiro v3's `_session/steer`), instead of a second
      * `session/prompt` that would wait for the turn to end. Text only: a

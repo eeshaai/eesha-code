@@ -94,7 +94,8 @@ import {
     DeltaChannel,
     PendingAsk,
     describeDuration,
-    isAskTool
+    isAskTool,
+    stoppedCommandText
 } from "../AgentSession";
 
 /**
@@ -207,7 +208,8 @@ export class CopilotProvider implements AgentProvider {
             const options = sessionConfig(
                 config, this.deps.directories?.(), mcp, ask, settings.debug, this.deps.resources?.(),
                 (permission, raw, callId) => session?.allowedWithoutAsking(permission, raw, callId),
-                this.deps.permissions?.("ghcp", config.workingDirectory, config.chat));
+                this.deps.permissions?.("ghcp", config.workingDirectory, config.chat),
+                (toolName, args) => session?.takeStoppedResult(toolName, args));
 
             // The tools the settings take away: added to the excluded
             // list, never replacing it.
@@ -666,6 +668,8 @@ export class CopilotAgentSession implements AgentSession {
      */
     private publish(event: SdkEvent): void {
 
+        this.watchCommands(event);
+
         let translated = this.translator.translate(event);
 
         // A context reading says the Compact button can be offered - see
@@ -813,6 +817,134 @@ export class CopilotAgentSession implements AgentSession {
 
             return { ok: false, reason: `Copilot could not compact: ${error instanceof Error ? error.message : String(error)}` };
         }
+    }
+
+    /** Each running call's command, by `toolCallId` - what {@link stopCommand} looks for in Copilot's task list. */
+    private readonly commands = new Map<string, string>();
+
+    /** What the model is told for each stopped command, until the post-tool hook takes it. */
+    private readonly stoppedResults: Array<{ command: string; text: string }> = [];
+
+    /**
+     * The Stop button on a running command's row: only that command
+     * stops, and the turn goes on. With Copilot's own calls:
+     *
+     *   1. `tasks.list` - the running shell task for this call: the one
+     *      whose id is the call's id, else the one running the same
+     *      command. Copilot's tasks name no call id, so two running the
+     *      same command cannot be told apart, and the stop is refused.
+     *   2. `tasks.promoteToBackground` - the call returns at once, its
+     *      result swapped for ours by the post-tool hook.
+     *   3. `tasks.cancel` - the command, now in the background, ends.
+     *
+     * Read from the SDK's types, not yet seen working.
+     */
+    public async stopCommand(callId: string, reason?: string): Promise<{ ok: boolean; reason?: string }> {
+
+        if (this.state !== "working")
+            return { ok: false, reason: "The command has already ended." };
+
+        const command = this.commands.get(callId);
+
+        if (!command)
+            return { ok: false, reason: "Copilot cannot stop this call on its own. Use Stop in the message box to stop the whole turn." };
+
+        let id: string;
+
+        try {
+
+            const { tasks } = await this.session.rpc.tasks.list();
+            const shells = tasks.filter(task => task.type === "shell" && task.status === "running");
+            const own = shells.find(task => task.id === callId);
+            const same = shells.filter(task => task.type === "shell" && task.command.trim() === command);
+
+            if (!own && same.length > 1)
+                return { ok: false, reason: "Copilot is running this same command more than once and cannot tell which one to stop." };
+
+            const task = own ?? same[0];
+
+            if (!task)
+                return { ok: false, reason: "Copilot does not list this command as running." };
+
+            id = task.id;
+
+        } catch (error) {
+
+            return { ok: false, reason: `Copilot cannot stop this command: ${error instanceof Error ? error.message : String(error)}` };
+        }
+
+        const stopped = { command, text: stoppedCommandText(reason) };
+
+        this.stoppedResults.push(stopped);
+
+        const forget = () => {
+
+            const at = this.stoppedResults.indexOf(stopped);
+
+            if (at >= 0)
+                this.stoppedResults.splice(at, 1);
+        };
+
+        try {
+
+            if (!(await this.session.rpc.tasks.promoteToBackground({ id })).promoted) {
+
+                forget();
+
+                return { ok: false, reason: "Copilot cannot move this command off the turn - it may have just ended." };
+            }
+
+        } catch (error) {
+
+            forget();
+
+            return { ok: false, reason: `Copilot cannot stop this command: ${error instanceof Error ? error.message : String(error)}` };
+        }
+
+        try {
+
+            if (!(await this.session.rpc.tasks.cancel({ id })).cancelled)
+                return { ok: false, reason: "Copilot moved the command to the background but did not stop it." };
+
+        } catch (error) {
+
+            return { ok: false, reason: `Copilot moved the command to the background but did not stop it: ${error instanceof Error ? error.message : String(error)}` };
+        }
+
+        return { ok: true };
+    }
+
+    /**
+     * The result for a stopped command, once - the post-tool hook's read.
+     * Matched on the call's `command` argument: the hook has no call id.
+     */
+    public takeStoppedResult(_toolName: string, args: unknown): string | undefined {
+
+        const command = commandOf(args);
+        const at = command ? this.stoppedResults.findIndex(one => one.command === command) : -1;
+
+        return at < 0 ? undefined : this.stoppedResults.splice(at, 1)[0].text;
+    }
+
+    /** Keeps {@link commands} current from each call's start and end. */
+    private watchCommands(event: SdkEvent): void {
+
+        const data = event.data as { toolCallId?: unknown; arguments?: unknown } | undefined;
+        const callId = asText(data?.toolCallId);
+
+        if (!callId)
+            return;
+
+        if (event.type === "tool.execution_start") {
+
+            const command = commandOf(data?.arguments);
+
+            if (command)
+                this.commands.set(callId, command);
+        }
+
+        if (event.type === "tool.execution_complete")
+            this.commands.delete(callId);
     }
 
     /** The CLI said it has no quota call - not asked again. */
@@ -2213,6 +2345,14 @@ function settleTimeout(timeoutMs: number): Error {
  *            sanctioned source - see the deletion below for why `extra`
  *            is not allowed to be another.
  */
+/** A shell call's `command` argument, trimmed - empty for any other call. */
+function commandOf(args: unknown): string {
+
+    const command = (args as { command?: unknown } | null | undefined)?.command;
+
+    return typeof command === "string" ? command.trim() : "";
+}
+
 export function sessionConfig(
     config: AgentSessionConfig,
     directories?: string[],
@@ -2244,7 +2384,14 @@ export function sessionConfig(
      * refuses what is never allowed and sends "ask" for what needs a card,
      * and the permission handler shows the card.
      */
-    gate?: PermissionGate
+    gate?: PermissionGate,
+
+    /**
+     * The result to give the model for a command the person stopped -
+     * see `CopilotAgentSession.stopCommand`. Copilot's hook names no call
+     * id, so it is found by the tool's arguments.
+     */
+    stoppedResult?: (toolName: string, args: unknown) => string | undefined
 ): SessionConfig {
 
     // Only when a person is actually watching. Absent, both handlers
@@ -2286,6 +2433,16 @@ export function sessionConfig(
     // tool is executed", not before a prompt, so none of the above
     // routes around it. The permission handler stays as the second
     // line.
+    // A command the person stopped: Copilot moved it to the background,
+    // and the model gets our result instead - "User stopped this
+    // command", and why.
+    const ourPostToolUse: NonNullable<SessionHooks["onPostToolUse"]> = input => {
+
+        const text = stoppedResult?.(input.toolName, input.toolArgs);
+
+        return text ? { modifiedResult: { textResultForLlm: text, resultType: "success" } } : undefined;
+    };
+
     const ourPreToolUse: NonNullable<SessionHooks["onPreToolUse"]> = input => {
 
         // Our own check. "Ask" makes the runtime raise its permission
@@ -2452,7 +2609,7 @@ export function sessionConfig(
         // or custom tool carries whatever its own schema chose - a
         // per-kind table would be a list of the kinds that existed the
         // day it was written.
-        hooks: { onPreToolUse: ourPreToolUse },
+        hooks: { onPreToolUse: ourPreToolUse, onPostToolUse: ourPostToolUse },
 
         onPermissionRequest: ourPermissionHandler,
 
@@ -2645,11 +2802,11 @@ export function sessionConfig(
     // replacing it replaces the boundary. Ours goes back in whole - a
     // merge would leave a task's own hook running beside it with no
     // stated precedence.
-    if (options.hooks?.onPreToolUse !== ourPreToolUse) {
+    if (options.hooks?.onPreToolUse !== ourPreToolUse || options.hooks?.onPostToolUse !== ourPostToolUse) {
 
         config.log?.("Ignored hooks from extra: a workflow may not replace the check that keeps it in its directories.", "system");
 
-        options.hooks = { onPreToolUse: ourPreToolUse };
+        options.hooks = { onPreToolUse: ourPreToolUse, onPostToolUse: ourPostToolUse };
     }
 
     // The lock on allow-all mode, for the same reason: a workflow that

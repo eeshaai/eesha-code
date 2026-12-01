@@ -88,7 +88,8 @@ import {
     DeltaChannel,
     PendingAsk,
     describeDuration,
-    isAskTool
+    isAskTool,
+    stoppedCommandText
 } from "../AgentSession";
 import {
     LINE_LIMIT,
@@ -477,7 +478,8 @@ export class ClaudeProvider implements AgentProvider {
             id, env, abort, this.deps.directories?.(), mcp, log, askServer,
             settings.debug, this.deps.resources?.(), binary,
             (permission, raw, callId) => session?.allowedWithoutAsking(permission, raw, callId),
-            gate ? { gate, ...(config.interactive === true ? { ask } : {}) } : undefined);
+            gate ? { gate, ...(config.interactive === true ? { ask } : {}) } : undefined,
+            callId => session?.takeStoppedResult(callId));
 
         // The tools the settings take away: added to the blocked list,
         // never replacing it.
@@ -565,6 +567,16 @@ export class ClaudeAgentSession implements AgentSession {
      * leave a stale entry.
      */
     private background = new Set<string>();
+
+    /**
+     * The task each running tool call started, by `tool_use_id` - a shell
+     * command is a `local_bash` task. From `task_started`, dropped on its
+     * `task_notification`. What {@link stopCommand} stops.
+     */
+    private readonly tasks = new Map<string, string>();
+
+    /** What the model is told for each stopped command, by `tool_use_id`, until the `PostToolUse` hook takes it. */
+    private readonly stoppedResults = new Map<string, string>();
 
     /**
      * A turn whose `result` arrived while background work it started is
@@ -952,6 +964,86 @@ export class ClaudeAgentSession implements AgentSession {
         return { ok: true };
     }
 
+    /**
+     * The Stop button on a running command's row: only that command
+     * stops, and the turn goes on. Three steps with the SDK's own calls:
+     *
+     *   1. Note the result the model gets - see {@link takeStoppedResult}.
+     *   2. `backgroundTasks(callId)` - the call returns at once, its
+     *      result swapped for ours by the `PostToolUse` hook.
+     *   3. `stopTask(taskId)` - the command, now a background task, ends.
+     *
+     * Read from the SDK's types, not yet seen working.
+     */
+    public async stopCommand(callId: string, reason?: string): Promise<{ ok: boolean; reason?: string }> {
+
+        if (this.state !== "working")
+            return { ok: false, reason: "The command has already ended." };
+
+        const taskId = this.tasks.get(callId);
+        const query = this.stream as { backgroundTasks?(toolUseId?: string): Promise<boolean>; stopTask?(taskId: string): Promise<void> } | undefined;
+
+        if (!taskId || !query?.backgroundTasks || !query.stopTask)
+            return { ok: false, reason: "Claude cannot stop this call on its own. Use Stop in the message box to stop the whole turn." };
+
+        this.stoppedResults.set(callId, stoppedCommandText(reason));
+
+        try {
+
+            if (!await query.backgroundTasks(callId)) {
+
+                this.stoppedResults.delete(callId);
+
+                return { ok: false, reason: "The command has already ended." };
+            }
+
+        } catch (error) {
+
+            this.stoppedResults.delete(callId);
+
+            return { ok: false, reason: `Claude cannot stop this command: ${error instanceof Error ? error.message : String(error)}` };
+        }
+
+        try {
+
+            await query.stopTask(taskId);
+
+        } catch (error) {
+
+            return {
+                ok: false,
+                reason: `Claude moved the command to the background but did not stop it: ${error instanceof Error ? error.message : String(error)}`
+            };
+        }
+
+        return { ok: true };
+    }
+
+    /** The result for a stopped command, once - the `PostToolUse` hook's read. See {@link stopCommand}. */
+    public takeStoppedResult(callId: string): string | undefined {
+
+        const text = this.stoppedResults.get(callId);
+
+        this.stoppedResults.delete(callId);
+
+        return text;
+    }
+
+    /** Keeps {@link tasks} current. */
+    private watchTasks(message: SDKMessage): void {
+
+        if (message.type !== "system")
+            return;
+
+        if (message.subtype === "task_started" && message.tool_use_id)
+            this.tasks.set(message.tool_use_id, message.task_id);
+
+        if (message.subtype === "task_notification")
+            for (const [callId, taskId] of this.tasks)
+                if (taskId === message.task_id)
+                    this.tasks.delete(callId);
+    }
+
     /** Notes what a running Compact needs to know - see {@link compact}. */
     private watchCompaction(message: SDKMessage): void {
 
@@ -1264,6 +1356,8 @@ export class ClaudeAgentSession implements AgentSession {
         this.guardMode(message);
 
         this.watchCompaction(message);
+
+        this.watchTasks(message);
 
         // The whole set, every time. See `background` above.
         if (message.type === "system" && message.subtype === "background_tasks_changed")
@@ -2983,7 +3077,14 @@ export function sessionOptions(
      * the person. With it, the `PreToolUse` hook decides every call and
      * `canUseTool` shows the card.
      */
-    checked?: { gate: PermissionGate; ask?: AskHook }
+    checked?: { gate: PermissionGate; ask?: AskHook },
+
+    /**
+     * The result to give the model for a command the person stopped, by
+     * its `tool_use_id` - see `ClaudeAgentSession.stopCommand`. Read once:
+     * it is gone after the `PostToolUse` hook takes it.
+     */
+    stoppedResult?: (callId: string) => string | undefined
 ): Record<string, unknown> {
 
     /*
@@ -3171,6 +3272,23 @@ export function sessionOptions(
                             permissionDecisionReason: jail.refusal(escape)
                         }
                     };
+                }]
+            }],
+
+            /*
+             * A command the person stopped: Claude moved it to the
+             * background and its result says so. The model gets ours
+             * instead - "User stopped this command", and why.
+             */
+            PostToolUse: [{
+                hooks: [async input => {
+
+                    const id = (input as { tool_use_id?: string }).tool_use_id;
+                    const text = id ? stoppedResult?.(id) : undefined;
+
+                    return text
+                        ? { continue: true, hookSpecificOutput: { hookEventName: "PostToolUse" as const, updatedToolOutput: text } }
+                        : { continue: true };
                 }]
             }]
         },

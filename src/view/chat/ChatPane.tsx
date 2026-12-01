@@ -409,6 +409,7 @@ export default function ChatPane({ emptyText, side, sessionExtras, onAgentFiles,
                 }}
                 onStop={() => post({ type: "cancel" })}
                 onCompact={variant ? undefined : () => post({ type: "compact" })}
+                onStopCommand={(callId, reason) => post({ type: "stopCommand", callId, ...(reason ? { reason } : {}) })}
                 stopTitle="Stop the agent"
                 composeDraft={draft}
                 onComposeDraftChange={setDraft}

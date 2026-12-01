@@ -72,6 +72,10 @@ export const KIRO_V3_OPEN_URL = "_kiro/openExternalUrl";
 
 export const KIRO_V3_SHELL_OUTPUT = "_kiro/tools/content_chunk";
 
+export const KIRO_V3_JOB_MOVE = "_kiro/job/moveToBackground";
+
+export const KIRO_V3_JOB_CANCEL = "_kiro/job/cancel";
+
 const TOOL_CALL_UPDATE = "tool_call_update";
 
 /** Session notes this file keeps - see `AcpExtensionTurn.note`. */
@@ -122,6 +126,8 @@ export const kiroV3Extension: AcpExtension = {
     signInMcp: (session, server) => signInKiroV3Mcp(session, server),
 
     steer: (session, text) => steerKiroV3(session, text),
+
+    stopCommand: (session, callId, text) => stopKiroV3Command(session, callId, text),
 
     afterTurn: async session => {
 
@@ -889,6 +895,71 @@ export async function steerKiroV3(session: AcpExtensionSession, text: string): P
 
         return { ok: false, reason: `Kiro did not take your message into the running turn: ${error instanceof Error ? error.message : String(error)}. Send it again.` };
     }
+}
+
+/**
+ * Stops one command Kiro is running and lets the turn go on - the Stop
+ * button on a running command's row (read from kiro-cli 3.7.1's own
+ * code, not yet seen working):
+ *
+ *   1. `_kiro/job/moveToBackground` `{ sessionId, toolCallId }` - the
+ *      command becomes a background job and its tool call returns to the
+ *      model at once. Answers `{ outcome: "moved", jobId }`, or
+ *      `"ended"`, `"not_movable"`, `"move_failed"`. Kiro refuses with
+ *      "Background jobs are not enabled" when the session has none.
+ *   2. `_kiro/job/cancel` `{ sessionId, jobId }` - stops that job. Answers
+ *      `{ jobs: [{ jobId, wasRunning, confirmed }] }`.
+ *   3. `_session/steer` with `text` - Kiro writes the tool's result
+ *      itself ("moved to background"), so this is how the model hears
+ *      the person stopped it, and why. It reads it at its next step.
+ *
+ * Exported for tests.
+ */
+export async function stopKiroV3Command(session: AcpExtensionSession, callId: string, text: string): Promise<{ ok: boolean; reason?: string }> {
+
+    let jobId: string;
+
+    try {
+
+        const moved = await session.request(KIRO_V3_JOB_MOVE, { sessionId: session.sessionId, toolCallId: callId }) as
+            { outcome?: unknown; jobId?: unknown } | undefined;
+
+        if (moved?.outcome === "ended")
+            return { ok: false, reason: "The command has already ended." };
+
+        const id = textOf(moved?.jobId);
+
+        if (moved?.outcome !== "moved" || !id)
+            return { ok: false, reason: `Kiro cannot stop this command (${textOf(moved?.outcome) || "no answer"}).` };
+
+        jobId = id;
+
+    } catch (error) {
+
+        return { ok: false, reason: `Kiro cannot stop this command: ${error instanceof Error ? error.message : String(error)}` };
+    }
+
+    try {
+
+        const cancelled = await session.request(KIRO_V3_JOB_CANCEL, { sessionId: session.sessionId, jobId }) as
+            { jobs?: Array<{ wasRunning?: unknown }> } | undefined;
+
+        if (cancelled?.jobs?.[0]?.wasRunning === false)
+            return { ok: false, reason: "The command ended before Kiro could stop it." };
+
+    } catch (error) {
+
+        return {
+            ok: false,
+            reason: `Kiro moved the command to the background but did not stop it: ${error instanceof Error ? error.message : String(error)}. It shows in Kiro's job list.`
+        };
+    }
+
+    const told = await steerKiroV3(session, text);
+
+    return told.ok
+        ? { ok: true }
+        : { ok: false, reason: `The command was stopped, but Kiro was not told why. ${told.reason ?? ""}`.trim() };
 }
 
 /**

@@ -285,6 +285,9 @@ export class ChatController {
             case "signInMcp":
                 return this.signInMcp(message.server);
 
+            case "stopCommand":
+                return this.stopCommand(message.callId, message.reason);
+
             case "setAiChoice":
 
                 // An evaluation's variant keeps the setup it was made
@@ -2626,6 +2629,44 @@ export class ChatController {
             text: result.ok
                 ? `Opened the sign-in page for ${name} in your browser. The MCP line says when the server connects.\n`
                 : `Sign-in for ${name} did not start. ${result.reason ?? ""}\n`,
+            stream: "system",
+            meta: { kind: "notice" }
+        });
+    }
+
+    /**
+     * Stop on a running call's row: the open session stops only that
+     * call, and the agent is told the person stopped it - and why, when a
+     * reason was typed. The turn goes on. The outcome goes into the
+     * thread; the call's own row ends when the runtime says it has.
+     */
+    private async stopCommand(callId: string, reason?: string): Promise<void> {
+
+        const id = typeof callId === "string" ? callId.trim() : "";
+
+        if (!id)
+            return this.note("No command was named to stop.");
+
+        const last = lastSession(this.events.read(), OWNER);
+        const session = last ? this.host.sessions().get(last.sessionId) : undefined;
+
+        if (!session)
+            return this.note("Nothing to stop: this conversation is not open in this window.");
+
+        if (!session.stopCommand)
+            return this.note("This runtime cannot stop a single command. Use Stop in the message box to stop the whole turn.");
+
+        const why = typeof reason === "string" && reason.trim() ? reason.trim() : undefined;
+
+        const result = await session.stopCommand(id, why);
+
+        this.post({
+            type: "log",
+            text: result.ok
+                ? `You stopped the command${why ? `: ${why}` : ""}. The AI was told and carries on.
+`
+                : `The command was not stopped. ${result.reason ?? ""}
+`,
             stream: "system",
             meta: { kind: "notice" }
         });

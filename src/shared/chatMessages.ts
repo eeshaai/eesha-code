@@ -124,6 +124,9 @@ export type ToChatHost =
     /** Sign in on an MCP server's row in the Session panel - start that server's sign-in again. */
     | { type: "signInMcp"; server: string }
 
+    /** Stop on a running call's row - stop only that call, and tell the agent why when a reason was typed. */
+    | { type: "stopCommand"; callId: string; reason?: string }
+
     /** This chat's runtime and model. Nothing clears it back to the settings' default. */
     | { type: "setAiChoice"; pick?: { provider: string; model?: string; mode?: string; effort?: string } }
 
