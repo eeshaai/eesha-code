@@ -401,6 +401,15 @@ export interface SettingsView {
      */
     runtimeTools: Record<string, RuntimeToolsView>;
 
+    /** The `hooks` list, in the file's order, checked. Empty when the file cannot be read. */
+    hooks: HookView[];
+
+    /** When a hook can run: the `on` values the server knows, in order. */
+    hookMoments: string[];
+
+    /** The kinds of tool call a tool hook can ask for (`what`). */
+    hookKinds: string[];
+
     storage: {
 
         /** ~/.eesha/trash - files an Undo removed. */
@@ -415,6 +424,22 @@ export interface SettingsView {
 export interface RuntimeToolsView {
 
     toolsOff: string[];
+}
+
+/** One hook as the settings page shows it - see `SettingsView.hooks`. */
+export interface HookView {
+
+    /** When it runs: `beforeTool`, `turnEnd`, ... */
+    on: string;
+
+    /** The command. */
+    run: string;
+
+    /** The kinds of tool call that start it. Left out: every kind. */
+    what?: string[];
+
+    /** Seconds before it is stopped. */
+    timeout: number;
 }
 
 /** One change from the settings page's simple controls - `POST /api/settings/change`. */
@@ -1693,6 +1718,19 @@ export const API = {
 
     /** `{ id }` → SettingsView or `{ problem }`. Removes a runtime the person added. */
     runtimeRemove: "/api/settings/runtime/remove",
+
+    /**
+     * `{ on, run, what?, timeout? }` → SettingsView or `{ problem }`.
+     * Checks the hook and adds it at the end of `hooks`.
+     */
+    hookAdd: "/api/settings/hook/add",
+
+    /**
+     * `{ index, run }` → SettingsView or `{ problem }`. Removes the hook at
+     * that place in `hooks`. `run` must be its command, so a file changed
+     * meanwhile never loses the wrong hook.
+     */
+    hookRemove: "/api/settings/hook/remove",
 
     /** `{}` → `{ port }`: a port nothing listens on now, for the Port box. Nothing is written. */
     freePort: "/api/settings/free-port",

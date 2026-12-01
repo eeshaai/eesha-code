@@ -1,6 +1,7 @@
 import * as os from "os";
 import * as path from "path";
 
+import { logger } from "../../logging/logger";
 import type { AskPermission } from "../../models/run";
 import {
     AnswerScope,
@@ -99,6 +100,23 @@ export interface PermissionGate {
 
     /** The person's answer to a card for this call: what it means, saved first when it says to. */
     answer(call: GateCall, card: PermissionCard, text: string): GateAnswer;
+
+    /**
+     * The person's `beforeTool` hooks for one call (docs/phase-2/1-hooks.md).
+     * A refusal when a hook blocked it or failed - it wins over {@link
+     * decide}, which is not asked then. Undefined: go on to `decide`.
+     * Asked once per call, at the first check a runtime makes. Unset when
+     * no hook is in force.
+     */
+    beforeTool?(call: GateCall): Promise<Extract<GateDecision, { verdict: "deny" }> | undefined>;
+
+    /**
+     * The person's `afterTool` hooks, for a call whose result came in
+     * (docs/phase-2/1-hooks.md). `failed` when the runtime said the call
+     * failed. Nothing waits for them and they change nothing. Never
+     * throws. Unset when no hook is in force.
+     */
+    afterTool?(call: GateCall, outcome: "done" | "failed"): void;
 }
 
 /** What a gate needs from the program it runs in. */
@@ -132,6 +150,12 @@ export interface GateOptions {
 
     /** Injected so a test does not depend on this machine's home folder. */
     home?: string;
+
+    /** The person's `beforeTool` hooks. @see PermissionGate.beforeTool */
+    beforeTool?(call: GateCall): Promise<Extract<GateDecision, { verdict: "deny" }> | undefined>;
+
+    /** The person's `afterTool` hooks. @see PermissionGate.afterTool */
+    afterTool?(call: GateCall, outcome: "done" | "failed"): void;
 }
 
 /** The provider as a card names it: "copilot wants to run a command". */
@@ -524,6 +548,25 @@ export function createPermissionGate(options: GateOptions): PermissionGate {
     return {
 
         level: () => options.level(),
+
+        ...(options.beforeTool ? { beforeTool: options.beforeTool } : {}),
+
+        // A broken hook must never reach the runtime's event stream.
+        ...(options.afterTool
+            ? {
+                afterTool: (call: GateCall, outcome: "done" | "failed") => {
+
+                    try {
+
+                        options.afterTool!(call, outcome);
+
+                    } catch (error) {
+
+                        logger.warning(`Eesha Code: the afterTool hooks for ${call.tool} failed: ${(error as Error).message}`);
+                    }
+                }
+            }
+            : {}),
 
         decide(call: GateCall, jail: PathJail): GateDecision {
 

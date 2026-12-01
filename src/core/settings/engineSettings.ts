@@ -5,6 +5,7 @@ import * as path from "path";
 import { Providers } from "../agent/providerArgs";
 import { checkProviderBlocks, mergeAiArgs, PROVIDERS_KEY } from "../agent/providerBlocks";
 import { SETTINGS_FILE, WORKFLOWS_DIR } from "../loader/constants";
+import { hooksOf, type HookSetting } from "../hooks/hooks";
 import { profileDirectory } from "../loader/profilePaths";
 import {
     ConfigTemplating, resolveAnchorsOnly, resolveConfigValue, resolveVariables
@@ -342,6 +343,14 @@ export interface EngineSettings {
      * everyone in a repository. Merged per flag, profile winning.
      */
     features: FeatureFlags;
+
+    /**
+     * The person's hooks (docs/phase-2/1-hooks.md). Profile scope only,
+     * like `debug`: a hook runs a command on this machine, so a file
+     * that comes with a clone may not set one. Read here whatever the
+     * `phase2` flag says; the server runs them only with it on.
+     */
+    hooks: HookSetting[];
 }
 
 /**
@@ -377,6 +386,9 @@ export interface DeclaredSettings {
 
     /** Only the flags the file named. @see EngineSettings.features */
     features?: Partial<FeatureFlags>;
+
+    /** Profile scope only. @see EngineSettings.hooks */
+    hooks?: HookSetting[];
 }
 
 /**
@@ -590,7 +602,7 @@ function deniedIn(json: Record<string, unknown> | undefined): string[] {
  * everything else, so it must let the key through. It reads nothing in
  * it.
  */
-const TOP_KEYS = ["sdd", "ai", "env", "variables", "defaultFoldersToIgnoreScanning", "debug", "features", "eesha"] as const;
+const TOP_KEYS = ["sdd", "ai", "env", "variables", "defaultFoldersToIgnoreScanning", "debug", "features", "hooks", "eesha"] as const;
 
 /** Which of the two files is being read - only `debug` cares. */
 export type SettingsScope = "profile" | "workspace";
@@ -757,6 +769,22 @@ export function parseDeclared(
     if (config.features !== undefined)
         declared.features = featuresOf(config.features, source);
 
+    if (config.hooks !== undefined) {
+
+        /*
+         * A hook runs a command on this machine. In the workspace file it
+         * would run as soon as a clone is opened, so only the person's
+         * own file may set them. Refused, like `debug`, so a hook never
+         * reads as in force when it is not.
+         */
+        if (scope === "workspace")
+            throw new Error(
+                `'${source}' sets 'hooks', which is a personal setting. ` +
+                "Put it in your profile file, '~/.eesha/settings.json'.");
+
+        declared.hooks = hooksOf(config.hooks, source);
+    }
+
     return declared;
 }
 
@@ -897,7 +925,8 @@ export function mergeEngineSettings(
             ? union(profile?.ignore, workspace?.ignore)
             : [...DEFAULT_IGNORED_FOLDERS],
         debug: profile?.debug ?? false,
-        features: { ...defaultFeatures(), ...workspace?.features, ...profile?.features }
+        features: { ...defaultFeatures(), ...workspace?.features, ...profile?.features },
+        hooks: profile?.hooks ?? []
     };
 }
 

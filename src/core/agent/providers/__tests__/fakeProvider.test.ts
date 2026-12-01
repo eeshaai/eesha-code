@@ -267,6 +267,16 @@ describe("FakeProvider permission check", () => {
         expect(calls).toEqual([expect.objectContaining({ what: "edit", writes: true, paths: [path.join(dir, FAKE_NOTE)] })]);
     });
 
+    it("tells the check's afterTool about the write once it is done", async () => {
+
+        const told: [GateCall, string][] = [];
+        const { session } = await openGated({ ...gateSaying("allow"), afterTool: (call, outcome) => { told.push([call, outcome]); } });
+
+        await session.sendAndWait({ prompt: "fake write" });
+
+        expect(told).toEqual([[expect.objectContaining({ tool: "Write", what: "edit", paths: [path.join(dir, FAKE_NOTE)] }), "done"]]);
+    });
+
     it("writes nothing for a message without the words", async () => {
 
         const { session } = await openGated(gateSaying("allow"));

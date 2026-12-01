@@ -860,6 +860,10 @@ export class AcpProvider implements AgentProvider {
             session.agentMode = agentMode;
             session.effort = effort;
 
+            // The person's afterTool hooks, told as each call finishes.
+            if (gate?.afterTool)
+                session.afterTool = (call, outcome) => gate.afterTool?.(call, outcome);
+
             // A reopened conversation has them already, in its first message.
             if (instructionsGo === "preface" && !loaded)
                 session.preface = prefaceOf(setup.instructions);
@@ -1859,7 +1863,9 @@ export async function gatedAcpAnswer(input: {
 
     const call = acpCall(toolCall);
     const shown = acpPermission(toolCall);
-    const decision = gate.decide(call, jail);
+    // The person's hooks first: a block from one wins. Only a call the
+    // runtime asks about gets here - see docs/phase-2/1-hooks.md, section 7.
+    const decision = (await gate.beforeTool?.(call)) ?? gate.decide(call, jail);
 
     const mark = (note: string, refused = false): void =>
         session?.allowedWithoutAsking(
@@ -2235,6 +2241,9 @@ export class AcpAgentSession implements AgentSession {
     private readonly handlers = new Set<(event: AgentEvent) => void>();
 
     private readonly translator = new AcpEventTranslator();
+
+    /** The person's `afterTool` hooks, from our permission check - set by the provider when there is one. */
+    public afterTool?: PermissionGate["afterTool"];
 
     /**
      * Questions waiting on a person, by id - each holding the promise
@@ -3108,6 +3117,10 @@ ${message.prompt}` };
                     this.receive(read, message.update);
             }
 
+            // Whether this call was seen before this update - an end with
+            // no start seen tells no afterTool hook.
+            const seenBefore = this.callInputs.has(asText((message.update as { toolCallId?: unknown }).toolCallId));
+
             this.noteCallInput(message.update);
             this.guard(message.update);
 
@@ -3132,6 +3145,17 @@ ${message.prompt}` };
 
             if (event)
                 this.publish(event);
+
+            // The person's afterTool hooks, with all the call's own
+            // updates said about it. ACP reports every finished call,
+            // reads too - not only the ones it asked about.
+            if (event?.kind === "tool.end" && event.callId && seenBefore) {
+
+                const known = this.callInputs.get(event.callId);
+
+                if (known)
+                    this.afterTool?.(acpCall(known), event.success === false ? "failed" : "done");
+            }
 
             // A finished call asks nothing more.
             const status = asText((message.update as { status?: unknown }).status);

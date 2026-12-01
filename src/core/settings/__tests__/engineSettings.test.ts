@@ -167,6 +167,29 @@ describe("parseEngineSettings", () => {
             .toThrow(/'debug' must be true or false/);
     });
 
+    it("reads hooks from a profile file, with the default timeout", () => {
+
+        expect(parseEngineSettings(`{ "hooks": [ { "on": "beforeTool", "what": ["command"], "run": "node no.js" } ] }`, SOURCE).hooks)
+            .toEqual([{ on: "beforeTool", what: ["command"], run: "node no.js", timeout: 30 }]);
+    });
+
+    it("refuses hooks in a workspace file, saying where they belong", () => {
+
+        expect(() => parseEngineSettings(`{ "hooks": [] }`, SOURCE, "workspace"))
+            .toThrow(/sets 'hooks', which is a personal setting.*profile file/s);
+    });
+
+    it("refuses a hook written wrong, naming the file", () => {
+
+        expect(() => parseEngineSettings(`{ "hooks": [ { "on": "later", "run": "x" } ] }`, SOURCE))
+            .toThrow(/'hooks\[0\]'\.on must be one of beforeTool, turnEnd, asked/);
+    });
+
+    it("has no hooks when only the workspace file is read", () => {
+
+        expect(mergeEngineSettings(undefined, { source: SOURCE }).hooks).toEqual([]);
+    });
+
     it("reads a feature flag from a profile file", () => {
 
         expect(parseEngineSettings(`{ "features": { "steering": true } }`, SOURCE).features)

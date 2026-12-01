@@ -8,7 +8,7 @@ import * as path from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { eeshaPath } from "../paths";
-import { addRuntime, changeSettings, freePort, PAGE_FLAGS, removeRuntime, saveSettingsText, settingsView, splitArgs } from "../settingsPage";
+import { addHook, addRuntime, changeSettings, freePort, PAGE_FLAGS, removeHook, removeRuntime, saveSettingsText, settingsView, splitArgs } from "../settingsPage";
 import { writeSession } from "../sessions";
 import { emptyTrash, orphanScratch, removeOrphanScratch, scratchStats, trashStats } from "../storage";
 
@@ -341,6 +341,85 @@ describe("runtime tools", () => {
         expect(await changeSettings({ runtimeTools: { id: "", toolsOff: [] } })).toHaveProperty("problem");
         expect(await changeSettings({ runtimeTools: { id: "claude", toolsOff: ["a,b"] } })).toHaveProperty("problem");
         expect(fs.existsSync(file())).toBe(false);
+    });
+});
+
+describe("hooks", () => {
+
+    it("adds a hook at the end and shows it, keeping the rest of the file", async () => {
+
+        await saveSettingsText(JSON.stringify({ eesha: { theme: "light" }, hooks: [{ on: "turnEnd", run: "node end.js" }] }));
+
+        expect(await addHook({ on: "beforeTool", run: " node no-push.js ", what: ["command"], timeout: 5 })).toEqual({ ok: true });
+        expect(await addHook({ on: "asked", run: "node ask.js" })).toEqual({ ok: true });
+
+        expect(written()).toEqual({
+            eesha: { theme: "light" },
+            hooks: [
+                { on: "turnEnd", run: "node end.js" },
+                { on: "beforeTool", run: "node no-push.js", what: ["command"], timeout: 5 },
+                { on: "asked", run: "node ask.js" }
+            ]
+        });
+
+        const view = await settingsView(7420, new Set());
+
+        expect(view.hooks).toEqual([
+            { on: "turnEnd", run: "node end.js", timeout: 30 },
+            { on: "beforeTool", run: "node no-push.js", what: ["command"], timeout: 5 },
+            { on: "asked", run: "node ask.js", timeout: 30 }
+        ]);
+        expect(view.hookMoments).toContain("beforeTool");
+        expect(view.hookKinds).toContain("command");
+    });
+
+    it("refuses a wrong hook with the check's words, and leaves the file as it was", async () => {
+
+        await saveSettingsText(JSON.stringify({ eesha: { theme: "light" } }));
+
+        const before = fs.readFileSync(file(), "utf8");
+
+        expect(await addHook({ on: "never", run: "x" })).toEqual({ problem: expect.stringContaining("'hooks[0]'.on must be one of") });
+        expect(await addHook({ on: "beforeTool", run: "  " })).toEqual({ problem: expect.stringContaining("'hooks[0]'.run must be the command to run.") });
+        expect(await addHook({ on: "turnEnd", run: "x", what: ["command"] })).toEqual({ problem: expect.stringContaining("'hooks[0]'.what is only for") });
+        expect(await addHook({ on: "beforeTool", run: "x", timeout: 601 })).toEqual({ problem: expect.stringContaining("'hooks[0]'.timeout must be a number of seconds") });
+        expect(await addHook({ on: "beforeTool", run: "x", what: [] })).toEqual({ problem: expect.stringContaining("'hooks[0]'.what must be a list of") });
+
+        expect(fs.readFileSync(file(), "utf8")).toBe(before);
+    });
+
+    it("removes a hook by its place, and the key with the last one", async () => {
+
+        await saveSettingsText(JSON.stringify({ features: { steering: true }, hooks: [{ on: "turnEnd", run: "a" }, { on: "asked", run: "b" }] }));
+
+        expect(await removeHook(0, "a")).toEqual({ ok: true });
+        expect(written()).toEqual({ features: { steering: true }, hooks: [{ on: "asked", run: "b" }] });
+
+        expect(await removeHook(0, "b")).toEqual({ ok: true });
+        expect(written()).toEqual({ features: { steering: true } });
+    });
+
+    it("removes nothing when the place or the command does not match the file", async () => {
+
+        await saveSettingsText(JSON.stringify({ hooks: [{ on: "turnEnd", run: "a" }] }));
+
+        const before = fs.readFileSync(file(), "utf8");
+
+        expect(await removeHook(1, "a")).toEqual({ problem: expect.stringContaining("not in settings.json") });
+        expect(await removeHook("0", "a")).toEqual({ problem: expect.stringContaining("not in settings.json") });
+        expect(await removeHook(0, "b")).toEqual({ problem: expect.stringContaining("changed since the page showed it") });
+
+        expect(fs.readFileSync(file(), "utf8")).toBe(before);
+    });
+
+    it("is refused while the file cannot be read", async () => {
+
+        fs.mkdirSync(eeshaPath(), { recursive: true });
+        fs.writeFileSync(file(), "{ not json");
+
+        expect(await addHook({ on: "turnEnd", run: "x" })).toEqual({ problem: expect.stringContaining("not valid JSON") });
+        expect(await removeHook(0, "x")).toEqual({ problem: expect.stringContaining("not valid JSON") });
+        expect(fs.readFileSync(file(), "utf8")).toBe("{ not json");
     });
 });
 

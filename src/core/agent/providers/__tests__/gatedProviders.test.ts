@@ -7,10 +7,10 @@ import { describe, expect, it } from "vitest";
 import type { PermissionLevel } from "../../../models/permissionCard";
 import type { AskPermission } from "../../../models/run";
 import type { AgentSessionConfig, AskRequest } from "../../AgentSession";
-import { AnswerBook, createPermissionGate, PermissionGate, UNANSWERED_NOTE } from "../../permissions";
+import { AnswerBook, copilotToolCall, createPermissionGate, type GateCall, PermissionGate, UNANSWERED_NOTE } from "../../permissions";
 import { createJail } from "../pathJail";
 import { AcpAgentSession, gatedAcpAnswer } from "../AcpProvider";
-import { sessionConfig } from "../CopilotProvider";
+import { CopilotAgentSession, sessionConfig } from "../CopilotProvider";
 
 /*
  * Our own permission check, wired into a Copilot session and an ACP
@@ -46,7 +46,7 @@ function answering(answer: string) {
 
 describe("a Copilot session with our own permission check", () => {
 
-    type PreToolUse = (input: { toolName: string; toolArgs: unknown }) => { permissionDecision?: string } | undefined;
+    type PreToolUse = (input: { toolName: string; toolArgs: unknown }) => Promise<{ permissionDecision?: string } | undefined>;
     type Handler = (request: unknown) => Promise<{ kind: string; feedback?: string }>;
 
     function copilot(level: PermissionLevel, answer?: string) {
@@ -65,19 +65,19 @@ describe("a Copilot session with our own permission check", () => {
         return { options, told, asked: questions?.asked ?? [], root, home, book };
     }
 
-    it("the pre-tool hook forces a request for a call that needs a card, and lets the rest through", () => {
+    it("the pre-tool hook forces a request for a call that needs a card, and lets the rest through", async () => {
 
         const { options } = copilot("semi");
 
-        expect(options.hooks.onPreToolUse({ toolName: "powershell", toolArgs: { command: "npm test" } })).toEqual({ permissionDecision: "ask" });
-        expect(options.hooks.onPreToolUse({ toolName: "view", toolArgs: { path: "a.ts" } })).toBeUndefined();
+        expect(await options.hooks.onPreToolUse({ toolName: "powershell", toolArgs: { command: "npm test" } })).toEqual({ permissionDecision: "ask" });
+        expect(await options.hooks.onPreToolUse({ toolName: "view", toolArgs: { path: "a.ts" } })).toBeUndefined();
     });
 
-    it("the pre-tool hook refuses a protected path", () => {
+    it("the pre-tool hook refuses a protected path", async () => {
 
         const { options, home } = copilot("auto");
 
-        expect(options.hooks.onPreToolUse({ toolName: "view", toolArgs: { path: path.join(home, ".ssh", "id_rsa") } }))
+        expect(await options.hooks.onPreToolUse({ toolName: "view", toolArgs: { path: path.join(home, ".ssh", "id_rsa") } }))
             .toMatchObject({ permissionDecision: "deny" });
     });
 
@@ -123,6 +123,46 @@ describe("a Copilot session with our own permission check", () => {
         await options.onPermissionRequest({ kind: "shell", fullCommandText: "npm i", requestSandboxBypass: true });
 
         expect(asked[0].permission?.card?.type).toBe("once");
+    });
+
+    it("a completed call tells the check's afterTool, with the call's arguments and outcome", () => {
+
+        let emit: (event: unknown) => void = () => undefined;
+
+        const sdk = { sessionId: "copilot-1", on: (handler: (event: unknown) => void) => { emit = handler; return () => undefined; } };
+        const session = new CopilotAgentSession({} as never, sdk as never);
+
+        const told: [GateCall, string][] = [];
+
+        session.afterTool = (call, outcome) => told.push([call, outcome]);
+
+        emit({ type: "tool.execution_start", data: { toolName: "powershell", toolCallId: "c1", arguments: { command: "npm test" } } });
+        emit({ type: "tool.execution_complete", data: { toolCallId: "c1", success: false } });
+
+        emit({ type: "tool.execution_start", data: { toolName: "view", toolCallId: "c2", arguments: { path: "a.ts" } } });
+        emit({ type: "tool.execution_complete", data: { toolCallId: "c2", success: true } });
+
+        // A completion whose start was never seen: no hook.
+        emit({ type: "tool.execution_complete", data: { toolCallId: "c9", success: true } });
+
+        expect(told).toEqual([
+            [copilotToolCall("powershell", { command: "npm test" }), "failed"],
+            [copilotToolCall("view", { path: "a.ts" }), "done"]
+        ]);
+        expect(told[0][0]).toMatchObject({ what: "command", command: "npm test" });
+    });
+
+    it("a broken afterTool never throws into the runtime", () => {
+
+        const home = temporaryFolder("eesha-gated-home-");
+
+        const gate = createPermissionGate({
+            provider: "ghcp", acp: false, chatId: "chat-1", workingFolder: home, level: () => "auto",
+            book: new AnswerBook(path.join(home, "permissions.json")), addFolder: () => undefined, home,
+            afterTool: () => { throw new Error("broken"); }
+        });
+
+        expect(() => gate.afterTool?.({ tool: "powershell", what: "command", command: "ls" }, "done")).not.toThrow();
     });
 });
 

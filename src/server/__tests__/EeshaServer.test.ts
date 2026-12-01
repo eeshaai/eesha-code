@@ -81,6 +81,9 @@ const { FakeChat, made } = vi.hoisted(() => {
         lines: string[] = [];
 
         backgroundLine(text: string): void { this.lines.push(text); }
+
+        /** The session it holds - none here. */
+        held(): undefined { return undefined; }
     }
 
     return { FakeChat, made };
@@ -91,6 +94,7 @@ vi.mock("../../chat/ChatController", () => ({ ChatController: FakeChat, TITLES_K
 // A runtime's version is asked by starting its program: never in a test.
 vi.mock("../runtimeVersion", () => ({ runtimeVersion: async (id: string) => `${id} 9.9.9` }));
 
+import { FAKE_NOTE, FakeProvider } from "../../core/agent/providers/FakeProvider";
 import { chatEventsPath } from "../../core/events/eventFile";
 import { EeshaServer, deleteQuestion, emptiedFolder, PAGE_PATHS, rowDeleteQuestion } from "../EeshaServer";
 import { FileStore } from "../fileStore";
@@ -2948,5 +2952,140 @@ describe("the line in the thread after Finish", () => {
 
         expect(made.find(chat => chat.chatId === owner)?.lines).toEqual([line]);
         expect(made.find(chat => chat.chatId === "fin-copy")?.lines).toEqual([line]);
+    });
+});
+
+describe("hooks behind the phase2 flag", () => {
+
+    /** A hook that runs `code` as a node script. */
+    function hook(on: string, code: string): { on: string; run: string } {
+
+        const file = path.join(temporaryFolder(), "hook.js");
+
+        fs.writeFileSync(file, code, "utf8");
+
+        return { on, run: `"${process.execPath}" "${file}"` };
+    }
+
+    type Gated = { gate(provider: string, folder: string): { beforeTool?(call: unknown): Promise<{ note: string } | undefined> } | undefined };
+    type Notifying = { notify(chat: unknown, notice: unknown): void };
+
+    const COMMAND = { tool: "Bash", what: "command", command: "git push --force" };
+
+    const BLOCK = "process.stderr.write('no force push'); process.exit(2)";
+
+    afterEach(async () => {
+
+        await post("/api/settings/save", { text: JSON.stringify({ features: { phase2: false } }) });
+        await vi.waitFor(() => expect(server.hooks()).toEqual([]));
+    });
+
+    /** A chat with a tab on it. */
+    async function openChat(chatId: string): Promise<(typeof made)[number]> {
+
+        saveChat(chatId, [temporaryFolder()]);
+        writeChatFile(chatId, "hello", 1000);
+
+        const tab = await events(`view-${chatId}`, chatId);
+
+        await tab.next("eesha.hello");
+
+        return made.find(chat => chat.chatId === chatId)!;
+    }
+
+    it("runs none while the flag is off", async () => {
+
+        expect((await post("/api/settings/save", { text: JSON.stringify({ hooks: [hook("beforeTool", BLOCK)] }) })).status).toBe(200);
+
+        const chat = await openChat("hooks-off");
+        const gate = (chat.host as Gated).gate("claude", temporaryFolder());
+
+        expect(server.hooks()).toEqual([]);
+        expect(await gate?.beforeTool?.(COMMAND)).toBeUndefined();
+    });
+
+    it("holds a hook added or removed on the settings page at once", async () => {
+
+        expect((await post("/api/settings/save", { text: JSON.stringify({ features: { phase2: true } }) })).status).toBe(200);
+
+        const added = await post("/api/settings/hook/add", { on: "turnEnd", run: "node end.js" });
+
+        expect(added.status).toBe(200);
+        expect(JSON.parse(added.text).hooks).toEqual([{ on: "turnEnd", run: "node end.js", timeout: 30 }]);
+        await vi.waitFor(() => expect(server.hooks()).toEqual([{ on: "turnEnd", run: "node end.js", timeout: 30 }]));
+
+        const wrong = await post("/api/settings/hook/add", { on: "never", run: "x" });
+
+        expect(wrong.status).toBe(400);
+        expect(JSON.parse(wrong.text).problem).toContain("'hooks[1]'.on must be one of");
+
+        expect((await post("/api/settings/hook/remove", { index: 0, run: "node end.js" })).status).toBe(200);
+        await vi.waitFor(() => expect(server.hooks()).toEqual([]));
+    });
+
+    it("blocks a tool call, and runs a turn end hook with the turn's outcome", async () => {
+
+        const out = path.join(temporaryFolder(), "turn-end.json");
+
+        const turnEnd = hook("turnEnd", [
+            "let text = '';",
+            "process.stdin.on('data', part => text += part);",
+            `process.stdin.on('end', () => require('fs').writeFileSync(${JSON.stringify(out)}, text));`
+        ].join("\n"));
+
+        const saved = await post("/api/settings/save", { text: JSON.stringify({ features: { phase2: true }, hooks: [hook("beforeTool", BLOCK), turnEnd] }) });
+
+        expect(saved.status).toBe(200);
+        await vi.waitFor(() => expect(server.hooks()).toHaveLength(2));
+
+        const chat = await openChat("hooks-on");
+        const decision = await (chat.host as Gated).gate("claude", temporaryFolder())?.beforeTool?.(COMMAND);
+
+        expect(decision).toMatchObject({ verdict: "deny", reason: "A hook blocked this: no force push", note: "Blocked by hook: no force push" });
+
+        (chat.host as Notifying).notify(chat, { kind: "ended", outcome: "done" });
+
+        await vi.waitFor(() => expect(fs.existsSync(out)).toBe(true), { timeout: 10_000 });
+        expect(JSON.parse(fs.readFileSync(out, "utf8"))).toMatchObject({ on: "turnEnd", chatId: "hooks-on", title: "Chat hooks-on", outcome: "done", runtime: "unknown" });
+    });
+
+    it("runs an afterTool hook after the fake runtime's write, with the write and its outcome", async () => {
+
+        const out = path.join(temporaryFolder(), "after-tool.json");
+
+        const afterTool = hook("afterTool", [
+            "let text = '';",
+            "process.stdin.on('data', part => text += part);",
+            `process.stdin.on('end', () => require('fs').writeFileSync(${JSON.stringify(out)}, text));`
+        ].join("\n"));
+
+        const saved = await post("/api/settings/save", { text: JSON.stringify({ features: { phase2: true }, hooks: [afterTool] }) });
+
+        expect(saved.status).toBe(200);
+        await vi.waitFor(() => expect(server.hooks()).toHaveLength(1));
+
+        const chat = await openChat("hooks-after");
+        const folder = temporaryFolder();
+
+        // The fake runtime, with the permission check this chat gives its sessions.
+        const provider = new FakeProvider(0, { permissions: (runtime: string, working: string) => (chat.host as Gated).gate(runtime, working) as never });
+        const session = await provider.createSession({ workingDirectory: folder, env: {}, chat: "hooks-after" });
+
+        await session.sendAndWait({ prompt: "fake write" });
+
+        expect(fs.existsSync(path.join(folder, FAKE_NOTE))).toBe(true);
+
+        await vi.waitFor(() => expect(fs.existsSync(out)).toBe(true), { timeout: 10_000 });
+        expect(JSON.parse(fs.readFileSync(out, "utf8"))).toMatchObject({
+            on: "afterTool",
+            chatId: "hooks-after",
+            title: "Chat hooks-after",
+            folder,
+            runtime: "fake",
+            tool: { name: "Write", what: "edit", paths: [path.join(folder, FAKE_NOTE)] },
+            outcome: "done"
+        });
+
+        await session.dispose();
     });
 });

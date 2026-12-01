@@ -2,6 +2,7 @@ import * as fs from "fs";
 import * as path from "path";
 
 import { agentRuntime, type AgentSessions, coreProviders } from "../core/agent";
+import { type HookSetting, toolHooks } from "../core/hooks/hooks";
 import { logger } from "../core/logging/logger";
 import type { PluginDatabase } from "../core/plugins/PluginDatabase";
 import { PluginHost } from "../core/plugins/PluginHost";
@@ -25,6 +26,7 @@ import type { Memory } from "./memory/Memory";
 import { isInside, searchFolders } from "./folders";
 import type { PromptRequest } from "./protocol";
 import { readServerSettings } from "./settings";
+import { workspaceByKey } from "./workspaces";
 
 /*
  * What one spec's controller (src/sdd/panel/SddController.ts) gets from
@@ -78,6 +80,9 @@ export interface SddHostServer {
 
     /** A phase chat, opened with no tab when none shows it. Nothing when it is gone. */
     phaseChat(chatId: string): PhaseChat | undefined;
+
+    /** The person's hooks in force now - none with the phase2 flag off. Nothing: no hooks here. */
+    hooks?(): readonly HookSetting[];
 
     /** A stopped plan waits on this phase chat, or no longer does - see `SddHost.resumeChanged`. */
     resumeChanged(chatId: string): void;
@@ -238,7 +243,17 @@ export function serverSddHost(
                             provider,
                             chatId: chat,
                             workingFolder: workingDirectory,
-                            addFolder: () => events.note("A spec works in its workspace's folders - change them in the workspace.")
+                            addFolder: () => events.note("A spec works in its workspace's folders - change them in the workspace."),
+                            // The person's tool hooks, read on every call - see ServerChatHost.sessionToolHooks.
+                            ...(server.hooks
+                                ? toolHooks(() => server.hooks?.() ?? [], () => ({
+                                    chatId: chat,
+                                    ...(spec?.name ? { title: spec.name } : {}),
+                                    ...(workspaceByKey(server.store, place.key)?.name ? { workspace: workspaceByKey(server.store, place.key)!.name } : {}),
+                                    folder: workingDirectory,
+                                    runtime: provider
+                                }))
+                                : {})
                         })
                         : undefined
                 }),

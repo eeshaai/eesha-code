@@ -2,6 +2,7 @@ import { AgentProvider, ModeList, ModelChoice, ProviderDeps, ToolChoice } from "
 import { EnvService } from "../../env/envService";
 import { cliBinary, requireCli } from "./claudeCli";
 import { homeDirectory } from "../../runner/runContext";
+import { HOOKS_WAIT_SECONDS } from "../../hooks/hooks";
 import { loadEngineSettings } from "../../settings/engineSettings";
 import { McpResolution, resolveMcpServers, withHostServers } from "./mcpConfig";
 import { claudeWrites, createJail, engineDirectories, openJail } from "./pathJail";
@@ -18,7 +19,7 @@ import { lastAccount, rememberAccount } from "../accountCache";
 import { targetSystemPrompt } from "./targetPrompt";
 import type { AskPermission, ContextItem, ContextUsage, ModelSpend } from "../../models/run";
 import { askCard, claudeCall, deniedText, gatePermission, UNANSWERED_NOTE, UNANSWERED_TEXT } from "../permissions";
-import type { PermissionGate } from "../permissions";
+import type { GateCall, PermissionGate } from "../permissions";
 
 /*
  * The SDK's types. The value import must stay dynamic (the package is
@@ -517,6 +518,10 @@ export class ClaudeProvider implements AgentProvider {
         session.agentMode = claudeMode(config.agentMode, log);
         session.effort = claudeEffort(config.effort);
 
+        // The person's afterTool hooks, told as each call's result comes in.
+        if (gate?.afterTool)
+            session.afterTool = (call, outcome) => gate.afterTool?.(call, outcome);
+
         return session;
     }
 }
@@ -557,7 +562,10 @@ export class ClaudeAgentSession implements AgentSession {
      * conversation. Given the on-disk totals, so a reopened conversation
      * does not bill its earlier turns again - see `claudeTotals.ts`.
      */
-    private readonly translator = new ClaudeEventTranslator(undefined, fileTotalsStore());
+    private readonly translator = new ClaudeEventTranslator(undefined, fileTotalsStore(), (call, outcome) => this.afterTool?.(call, outcome));
+
+    /** The person's `afterTool` hooks, from our permission check - set by the provider when there is one. */
+    public afterTool?: PermissionGate["afterTool"];
 
     /**
      * The background tasks the CLI says are live right now.
@@ -1811,8 +1819,11 @@ export class ClaudeEventTranslator {
      *
      * `plan` is a to-do tool call (see `plan.ts`): logged as two notices
      * instead of a tool call, and what it did goes into the plan.
+     *
+     * `name` and `input` are the call as the agent sent it, for the
+     * person's `afterTool` hooks when the result comes in.
      */
-    private readonly calls = new Map<string, { tool: string; started: number; silent?: boolean; plan?: { input: unknown } }>();
+    private readonly calls = new Map<string, { tool: string; started: number; silent?: boolean; plan?: { input: unknown }; name?: string; input?: unknown }>();
 
     /** The tasks the `Task*` to-do tools built up this session - see `plan.ts`. */
     private readonly tasks = new TaskBoard();
@@ -1873,10 +1884,14 @@ export class ClaudeEventTranslator {
      * @param totals Where each conversation's running totals are kept
      * between runtime processes - see `claudeTotals.ts`. Absent, a
      * reopened conversation counts from zero.
+     * @param ended Told each call that ends with a `tool.end`, as the
+     * agent sent it - for the person's `afterTool` hooks. A result whose
+     * call was never seen is not told.
      */
     constructor(
         private readonly now: () => number = () => Date.now(),
-        private readonly totals?: ClaudeTotalsStore
+        private readonly totals?: ClaudeTotalsStore,
+        private readonly ended?: (call: GateCall, outcome: "done" | "failed") => void
     ) { }
 
     public translate(message: SDKMessage): AgentEvent[] {
@@ -2061,7 +2076,7 @@ export class ClaudeEventTranslator {
                 const silent = isAskTool(block.name ?? "");
 
                 if (block.id)
-                    this.calls.set(block.id, { tool, started: Date.now(), silent });
+                    this.calls.set(block.id, { tool, started: Date.now(), silent, name: block.name ?? "", input: block.input });
 
                 if (silent)
                     continue;
@@ -2147,6 +2162,9 @@ export class ClaudeEventTranslator {
                 ...(detail ? { detail } : {}),
                 ...(call ? { ms: Date.now() - call.started } : {})
             });
+
+            if (call?.name !== undefined)
+                this.ended?.(claudeCall(call.name, call.input), block.is_error ? "failed" : "done");
         }
 
         return events;
@@ -3205,16 +3223,26 @@ export function sessionOptions(
          */
         hooks: {
             PreToolUse: [{
+
+                // The person's own hooks run in here, and each may take
+                // up to its own timeout (docs/phase-2/1-hooks.md). The
+                // SDK's shorter default would let a call through while a
+                // hook is still deciding.
+                timeout: HOOKS_WAIT_SECONDS,
+
                 hooks: [async input => {
 
                     const call = input as { tool_name?: string; tool_input?: unknown; tool_use_id?: string };
 
                     // Our own check decides every call. "Ask" goes on to
                     // `canUseTool`, which has no time limit for a person.
+                    // The person's hooks first: a block from one wins,
+                    // and `canUseTool` does not run them again.
                     if (checked) {
 
                         const tool = call.tool_name ?? "tool";
-                        const decision = checked.gate.decide(claudeCall(tool, call.tool_input), jail);
+                        const gateCall = claudeCall(tool, call.tool_input);
+                        const decision = (await checked.gate.beforeTool?.(gateCall)) ?? checked.gate.decide(gateCall, jail);
 
                         if (decision.verdict === "ask")
                             return {

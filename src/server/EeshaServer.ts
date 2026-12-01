@@ -5,6 +5,7 @@ import * as path from "path";
 
 import { AgentSessions } from "../core/agent";
 import { AnswerBook } from "../core/agent/permissions";
+import { type HookSetting, runLater } from "../core/hooks/hooks";
 import { logger } from "../core/logging/logger";
 import { PluginDatabase } from "../core/plugins/PluginDatabase";
 import { resolveDatabasePath } from "../core/store/databaseLocation";
@@ -53,7 +54,7 @@ import { archiveWorkspace, checkStartPick, checkWorkspace, defaultWorkspaceName,
 import { checkWorktree, commitWorktree, copySetupFiles, finishWorktree, isUnder, makeSessionBranch, makeWorktree, mergeWorktree, pushWorktree, remakeWorktree, removeWorktreeFolder, updateWorktree, WORKTREE_LIMIT, worktreeFolders, worktreeOffer, worktreeView } from "./worktrees";
 import { WorktreeSetups } from "./worktreeSetup";
 import { readServerSettings, sameFolder, serverSettingsFrom, FONT_SIZE, type Theme } from "./settings";
-import { addRuntime, backgroundOn, changeSettings, evalsOn, freePort, type NewRuntime, phase2On, removeRuntime, saveSettingsText, settingsView } from "./settingsPage";
+import { addHook, addRuntime, backgroundOn, changeSettings, evalsOn, freePort, hooksInForce, type NewHook, type NewRuntime, phase2On, removeHook, removeRuntime, saveSettingsText, settingsView } from "./settingsPage";
 import { Background, stampText } from "./background/Background";
 import type { Schedule } from "./background/backgroundStore";
 import { desktopNotice } from "./background/desktopNotice";
@@ -203,6 +204,7 @@ export const PAGE_PATHS: ReadonlySet<string> = new Set([
     "/settings/connectors",
     "/settings/memory",
     "/settings/runtimes",
+    "/settings/hooks",
     "/settings/features",
     "/settings/storage",
     "/sdd",
@@ -353,8 +355,11 @@ export class EeshaServer implements HostServer, SddServer {
     /** Background work is on (`features.backgroundTasks`) - read at start and when the settings page writes. */
     private backgroundFlag = false;
 
-    /** Phase 2 work - worktrees now - is on (`features.phase2`). Read at start and when the settings page writes. */
+    /** Phase 2 work - worktrees and hooks now - is on (`features.phase2`). Read at start and when the settings page writes. */
     private phase2 = false;
+
+    /** The person's hooks (docs/phase-2/1-hooks.md): none with the phase2 flag off. Read at start and when the settings page writes. */
+    private hookList: readonly HookSetting[] = [];
 
     /** Wakeups, background jobs and schedules - see background/Background.ts. */
     readonly background: Background;
@@ -427,6 +432,7 @@ export class EeshaServer implements HostServer, SddServer {
         this.evals = await evalsOn();
         this.backgroundFlag = await backgroundOn();
         this.phase2 = await phase2On();
+        this.hookList = await hooksInForce();
 
         const server = http.createServer((request, response) => {
 
@@ -2038,7 +2044,9 @@ export class EeshaServer implements HostServer, SddServer {
             case API.settingsChange:
             case API.settingsSave:
             case API.runtimeAdd:
-            case API.runtimeRemove: {
+            case API.runtimeRemove:
+            case API.hookAdd:
+            case API.hookRemove: {
 
                 const result = route === API.settingsSave
                     ? await saveSettingsText(body.text as string)
@@ -2046,7 +2054,11 @@ export class EeshaServer implements HostServer, SddServer {
                         ? await addRuntime(body as NewRuntime)
                         : route === API.runtimeRemove
                             ? await removeRuntime(body.id)
-                            : await changeSettings(body as SettingsChange);
+                            : route === API.hookAdd
+                                ? await addHook(body as NewHook)
+                                : route === API.hookRemove
+                                    ? await removeHook(body.index, body.run)
+                                    : await changeSettings(body as SettingsChange);
 
                 if ("problem" in result)
                     return sendJson(response, 400, result);
@@ -2384,6 +2396,9 @@ export class EeshaServer implements HostServer, SddServer {
 
         // The Evaluator's link shows from the next page load.
         void evalsOn().then(on => { this.evals = on; });
+
+        // The hooks hold from the next tool call, in running sessions too.
+        void hooksInForce().then(hooks => { this.hookList = hooks; });
 
         // Phase 2's parts show or hide at once in every tab.
         void phase2On().then(on => {
@@ -4866,11 +4881,45 @@ export class EeshaServer implements HostServer, SddServer {
      * person still needs to hear. The page gives all of one chat's
      * notices one tag, so several tabs show it once.
      */
+    /** The person's hooks in force now - see `HostServer.hooks`. */
+    hooks(): readonly HookSetting[] {
+
+        return this.hookList;
+    }
+
+    /** Starts the `turnEnd` or `asked` hooks for one notice. How each ends goes only to the log. */
+    private noticeHooks(entry: ChatEntry, notice: ChatNotice): void {
+
+        const on = notice.kind === "ended" ? "turnEnd" : "asked";
+
+        if (!this.hookList.some(hook => hook.on === on))
+            return;
+
+        const folder = entry.host.workspace();
+
+        if (!folder)
+            return;
+
+        const workspace = entry.host.workspaceName();
+
+        void runLater(this.hookList, on, {
+            chatId: entry.controller.chatId,
+            title: entry.controller.title(),
+            ...(workspace ? { workspace } : {}),
+            folder,
+            runtime: entry.controller.held()?.provider ?? "unknown"
+        }, notice.kind === "ended" ? { outcome: notice.outcome } : { text: notice.text });
+    }
+
     notify(chat: ChatController, notice: ChatNotice): void {
 
         const message: ToPage = { type: "eesha.notify", chatId: chat.chatId, title: chat.title(), notice };
 
         const entry = this.entryOf(chat);
+
+        // The person's turnEnd and asked hooks: started now, nobody waits for them.
+        if (entry)
+            this.noticeHooks(entry, notice);
         const tab = entry?.tab;
 
         if (tab)

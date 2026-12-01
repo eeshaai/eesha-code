@@ -3,6 +3,8 @@ import * as net from "net";
 
 import { Providers } from "../core/agent/providerArgs";
 import { EnvService } from "../core/env/envService";
+import { HOOK_KINDS, HOOK_MOMENTS, hooksOf, type HookSetting } from "../core/hooks/hooks";
+import { logger } from "../core/logging/logger";
 import { BUILT_IN_ACP_AGENTS, FEATURE_FLAGS, loadEngineSettings, readJson as readSettingsJson, type EngineSettings } from "../core/settings/engineSettings";
 import { defaultRuntimeOf, startRuntime } from "../chat/chatRules";
 import { checkRuntimes, foundOnly } from "./doctor";
@@ -124,6 +126,8 @@ export async function settingsView(runningPort: number, inUse: ReadonlySet<strin
         runningPort,
         workingFolders: own.workingFolders,
         runtimeTools: own.runtimes,
+        hookMoments: [...HOOK_MOMENTS],
+        hookKinds: [...HOOK_KINDS],
         storage: { trash: trashStats(), scratch: scratchStats(inUse) }
     };
 
@@ -135,7 +139,7 @@ export async function settingsView(runningPort: number, inUse: ReadonlySet<strin
 
     } catch (error) {
 
-        return { ...base, problem: (error as Error).message, runtimes: [], providersListed: false, flags: [] };
+        return { ...base, problem: (error as Error).message, runtimes: [], providersListed: false, flags: [], hooks: [] };
     }
 
     const listed = settings.ai.providers;
@@ -152,7 +156,8 @@ export async function settingsView(runningPort: number, inUse: ReadonlySet<strin
             .map(check => ({ ...check, shown: shown.includes(check.id), own: isOwnRuntime(check.id) })),
         providersListed: listed !== undefined,
         ...(start ? { defaultRuntime: start } : {}),
-        flags: PAGE_FLAGS.map(name => ({ name, text: FEATURE_FLAGS[name], on: settings.features[name] === true }))
+        flags: PAGE_FLAGS.map(name => ({ name, text: FEATURE_FLAGS[name], on: settings.features[name] === true })),
+        hooks: settings.hooks.map(hook => ({ on: hook.on, run: hook.run, ...(hook.what ? { what: [...hook.what] } : {}), timeout: hook.timeout }))
     };
 }
 
@@ -179,6 +184,27 @@ export async function phase2On(): Promise<boolean> {
     } catch {
 
         return false;
+    }
+}
+
+/**
+ * The person's hooks in force (docs/phase-2/1-hooks.md): none while the
+ * phase2 flag is off. None, and a line in the log, when the settings
+ * cannot be read - a hook written wrong is said there.
+ */
+export async function hooksInForce(): Promise<HookSetting[]> {
+
+    try {
+
+        const settings = await load();
+
+        return settings.features.phase2 === true ? settings.hooks : [];
+
+    } catch (error) {
+
+        logger.warning(`Eesha Code: no hooks run - settings.json could not be read. ${(error as Error).message}`);
+
+        return [];
     }
 }
 
@@ -383,7 +409,8 @@ export async function changeSettings(change: SettingsChange): Promise<{ problem:
 /**
  * Reads settings.json, lets `edit` change it, then checks and writes it
  * the same way a control's change is. `edit` returns a problem to stop
- * without writing. Used by the connectors' choices (connectors/config.ts).
+ * without writing. Used by the connectors' choices (connectors/config.ts)
+ * and by the hooks below.
  */
 export async function editSettingsJson(edit: (json: Record<string, unknown>) => string | undefined): Promise<{ problem: string } | { ok: true }> {
 
@@ -610,6 +637,86 @@ export async function removeRuntime(id: unknown): Promise<{ problem: string } | 
         delete json.ai;
 
     return saveSettingsText(JSON.stringify(json, undefined, 2) + "\n");
+}
+
+/** What the Add a hook form sends - `POST /api/settings/hook/add`. Left-out keys are not written. */
+export interface NewHook {
+
+    on?: unknown;
+
+    run?: unknown;
+
+    what?: unknown;
+
+    timeout?: unknown;
+}
+
+/**
+ * Adds a hook at the end of `hooks` (docs/phase-2/1-hooks.md). The new
+ * list is checked the way the engine reads it (`hooksOf`), and a wrong
+ * hook is refused with that check's words. Only the four hook keys are
+ * written, and only the ones sent.
+ */
+export function addHook(input: NewHook): Promise<{ problem: string } | { ok: true }> {
+
+    const { on, run, what, timeout } = input ?? {};
+
+    const hook: Record<string, unknown> = { on, run: typeof run === "string" ? run.trim() : run };
+
+    if (what !== undefined)
+        hook.what = what;
+
+    if (timeout !== undefined)
+        hook.timeout = timeout;
+
+    return editSettingsJson(json => {
+
+        // Not a list: left as it is, so the check below says so.
+        const hooks = json.hooks === undefined ? [hook] : Array.isArray(json.hooks) ? [...json.hooks, hook] : json.hooks;
+
+        try {
+
+            hooksOf(hooks, settingsFile());
+
+        } catch (error) {
+
+            return (error as Error).message;
+        }
+
+        json.hooks = hooks;
+
+        return undefined;
+    });
+}
+
+/**
+ * Removes the hook at `index` in `hooks`. `run` must be that hook's
+ * command: when the file changed since the page showed it, nothing is
+ * removed. The key goes when the list is left empty.
+ */
+export function removeHook(index: unknown, run: unknown): Promise<{ problem: string } | { ok: true }> {
+
+    return editSettingsJson(json => {
+
+        const hooks = json.hooks;
+
+        if (!Array.isArray(hooks) || typeof index !== "number" || !Number.isInteger(index) || index < 0 || index >= hooks.length)
+            return "That hook is not in settings.json. Load the page again to see the hooks as they are now.";
+
+        const entry = hooks[index] as Record<string, unknown> | null;
+
+        if (!entry || typeof entry !== "object" || entry.run !== run)
+            return "settings.json changed since the page showed it. Load the page again to see the hooks as they are now.";
+
+        const rest = hooks.filter((_, at) => at !== index);
+
+        if (rest.length)
+            json.hooks = rest;
+        else
+            delete json.hooks;
+
+        return undefined;
+    });
 }
 
 /**

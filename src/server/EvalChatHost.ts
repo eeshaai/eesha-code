@@ -96,7 +96,9 @@ export class EvalChatHost extends ServerChatHost {
             level: () => "auto",
             book: this.server.answers,
             addFolder: () => undefined,
-            unattended: true
+            unattended: true,
+            // The person's tool hooks hold here too: a block needs nobody there.
+            ...this.sessionToolHooks(provider, workingDirectory)
         });
     }
 

@@ -57,6 +57,12 @@ export function levelGate(options: {
     chatId: string;
     workingFolder: string;
     addFolder(folder: string): void;
+
+    /** The person's `beforeTool` hooks. @see PermissionGate.beforeTool */
+    beforeTool?: PermissionGate["beforeTool"];
+
+    /** The person's `afterTool` hooks. @see PermissionGate.afterTool */
+    afterTool?: PermissionGate["afterTool"];
 }): PermissionGate {
 
     return createPermissionGate({
@@ -66,7 +72,9 @@ export function levelGate(options: {
         workingFolder: options.workingFolder,
         level: () => readLevel(options.store, options.provider),
         book: options.book,
-        addFolder: options.addFolder
+        addFolder: options.addFolder,
+        ...(options.beforeTool ? { beforeTool: options.beforeTool } : {}),
+        ...(options.afterTool ? { afterTool: options.afterTool } : {})
     });
 }
 

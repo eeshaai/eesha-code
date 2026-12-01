@@ -238,8 +238,7 @@ class FakeSession implements AgentSession {
             fs.mkdirSync(path.dirname(target), { recursive: true });
             fs.writeFileSync(target, plan ? fakePlan(this.turns) : fakeDocument(target, this.turns, this.answer), "utf8");
 
-            this.emit({ kind: "tool.start", name: "fake.tool", raw: undefined, tool: "Write", path: target, detail: path.basename(target) });
-            this.emit({ kind: "tool.end", name: "fake.tool", raw: undefined, tool: "Write", success: true });
+            this.wrote(target, path.basename(target));
 
             if (plan)
                 this.say(`check_plan: ${checkPlan(target)}`);
@@ -273,10 +272,24 @@ class FakeSession implements AgentSession {
 
         fs.writeFileSync(note, "Written by the fake runtime.\n", "utf8");
 
-        this.emit({ kind: "tool.start", name: "fake.tool", raw: undefined, tool: "Write", path: note, detail: FAKE_NOTE });
-        this.emit({ kind: "tool.end", name: "fake.tool", raw: undefined, tool: "Write", success: true });
+        this.wrote(note, FAKE_NOTE);
 
         this.say(`Wrote ${FAKE_NOTE}.`);
+    }
+
+    /** The Write call of `file`, as our permission check and the person's hooks see it. */
+    private writeCall(file: string): GateCall {
+
+        return { tool: "Write", what: "edit", paths: [file], writes: true, acpKind: "edit" };
+    }
+
+    /** A write that is done: its row, then the person's afterTool hooks, as a real runtime's finished call. */
+    private wrote(file: string, detail: string): void {
+
+        this.emit({ kind: "tool.start", name: "fake.tool", raw: undefined, tool: "Write", path: file, detail });
+        this.emit({ kind: "tool.end", name: "fake.tool", raw: undefined, tool: "Write", success: true });
+
+        this.deps.permissions?.(FAKE_RUNTIME, this.config.workingDirectory, this.config.chat)?.afterTool?.(this.writeCall(file), "done");
     }
 
     /**
@@ -292,8 +305,8 @@ class FakeSession implements AgentSession {
         if (!gate)
             return true;
 
-        const call: GateCall = { tool: "Write", what: "edit", paths: [file], writes: true, acpKind: "edit" };
-        const decision = gate.decide(call, createJail(this.config.workingDirectory, this.deps.directories?.()));
+        const call = this.writeCall(file);
+        const decision = (await gate.beforeTool?.(call)) ?? gate.decide(call, createJail(this.config.workingDirectory, this.deps.directories?.()));
 
         if (decision.verdict !== "ask")
             return decision.verdict === "allow";

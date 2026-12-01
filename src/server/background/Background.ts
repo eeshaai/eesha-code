@@ -100,7 +100,7 @@ export interface BackgroundCaller {
     folders(): string[];
 
     /** Our permission check on a command run in `folder`, the same as for the session's own shell. */
-    checkCommand(command: string, folder: string): CommandVerdict;
+    checkCommand(command: string, folder: string): CommandVerdict | Promise<CommandVerdict>;
 }
 
 /** What background work needs from the server around it. */
@@ -537,7 +537,7 @@ export class Background {
         if (!shell)
             throw new ToolError("No shell was found on this machine to run the command in.");
 
-        const verdict = caller.checkCommand(command, folder);
+        const verdict = await caller.checkCommand(command, folder);
 
         if (verdict.verdict === "deny")
             throw new ToolError(`Refused: ${verdict.reason}`);

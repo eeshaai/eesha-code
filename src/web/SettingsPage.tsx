@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 
-import { FeatureSettings, GeneralSettings, Modal, RuntimeSettings, SettingsFrame, SettingsIntro, StorageSettings } from "../view/ui";
+import { FeatureSettings, GeneralSettings, type HookDraft, type HookMomentChoice, HooksSettings, Modal, RuntimeSettings, SettingsFrame, SettingsIntro, StorageSettings } from "../view/ui";
 import { API, SettingsChange, SettingsView, ThemeChoice } from "../server/protocol";
 import { bridge } from "./bridge";
 import ConnectorsPage from "./ConnectorsPage";
 import FolderPicker from "./FolderPicker";
 import MemoryPage, { MemoryConnector } from "./MemoryPage";
-import { type SettingsSection, settingsAddress } from "./pageRoute";
+import { FIRST_SECTION, type SettingsSection, settingsAddress } from "./pageRoute";
 import { shortPath } from "./shortPath";
 import { applyFontSize } from "./theme";
 import { WorktreeFolders } from "./WorktreeLine";
@@ -24,13 +24,18 @@ import { WorktreeFolders } from "./WorktreeLine";
  *   Runtimes    one card per runtime: its program, Set as default,
  *               the Enabled / Disabled switch, and its denied tools. Add a runtime below
  *               them, and Remove on the ones added.
+ *   Hooks       one row per hook in settings.json (when it runs, which
+ *               kinds of tool call, the command, the timeout), Add a hook
+ *               below them, and Remove on each. Only with the phase2 flag
+ *               on: off, its menu entry is gone and its address shows
+ *               General.
  *   Features    the feature flags that matter here. Hidden: it opens
  *               only at /settings/features?showFF typed by hand, and it
  *               is never in the menu.
  *   Storage     what the trash and old scratch folders hold.
  *
  * The UI library draws it: SettingsFrame for the menu and heading, and
- * GeneralSettings, RuntimeSettings, FeatureSettings and StorageSettings
+ * GeneralSettings, RuntimeSettings, HooksSettings, FeatureSettings and StorageSettings
  * for the sections. This file asks the server and keeps what is typed.
  *
  * A simple control writes its change at once; the text box writes on
@@ -60,18 +65,37 @@ const SECTIONS: { section: SettingsSection; label: string }[] = [
     { section: "connectors", label: "Connectors" },
     { section: "memory", label: "Memory" },
     { section: "runtimes", label: "Runtimes" },
+    { section: "hooks", label: "Hooks" },
     { section: "features", label: "Features (Experimental)" },
     { section: "storage", label: "Storage" }
 ];
 
-export default function SettingsPage({ section, phase2 }: {
+/** When a hook runs, in words. A moment not here is shown by its name. */
+const HOOK_WORDS: Record<string, string> = {
+    beforeTool: "Before a tool call",
+    afterTool: "After a tool call",
+    turnEnd: "When a turn ends",
+    asked: "When the agent asks you something"
+};
 
-    /** The section on screen. Each section is its own page load. */
+/** The moments about one tool call: only these pick the kinds of call (`what`). */
+const TOOL_MOMENTS: readonly string[] = ["beforeTool", "afterTool"];
+
+/** A hook's timeout when none is written, and the longest - the same as DEFAULT_HOOK_SECONDS and MOST_HOOK_SECONDS in hooks.ts. */
+const HOOK_SECONDS = 30;
+const HOOK_MOST_SECONDS = 600;
+
+export default function SettingsPage({ section: asked, phase2 }: {
+
+    /** The section the address names. Each section is its own page load. */
     section: SettingsSection;
 
-    /** The phase2 flag is on: Storage lists the worktrees. */
+    /** The phase2 flag is on: Hooks is in the menu, and Storage lists the worktrees. */
     phase2: boolean;
 }) {
+
+    // Hooks is phase 2 work: with the flag off its address shows General.
+    const section: SettingsSection = asked === "hooks" && !phase2 ? FIRST_SECTION : asked;
 
     const [view, setView] = useState<SettingsView | undefined>();
     const [problem, setProblem] = useState<string | undefined>();
@@ -88,6 +112,14 @@ export default function SettingsPage({ section, phase2 }: {
 
     /** The runtime the Remove question is about. */
     const [removing, setRemoving] = useState<string | undefined>();
+
+    /** The Add a hook form, while it is open. */
+    const [hookDraft, setHookDraft] = useState<HookDraft | undefined>();
+    const [hookSaving, setHookSaving] = useState(false);
+    const [hookProblem, setHookProblem] = useState<string | undefined>();
+
+    /** The place in the list of the hook the Remove question is about. */
+    const [hookRemoving, setHookRemoving] = useState<number | undefined>();
 
     /** The folder picker for "Add a folder…" under Working folders is open. */
     const [pickingWorking, setPickingWorking] = useState(false);
@@ -285,6 +317,54 @@ export default function SettingsPage({ section, phase2 }: {
         await send(API.runtimeRemove, { id });
     };
 
+    /**
+     * Sends the Add a hook form. Only what was filled in is sent: no kinds
+     * ticked (or a moment with no kinds) means every kind, and an empty
+     * timeout means the default. The server checks the hook.
+     */
+    const addHook = async (): Promise<void> => {
+
+        if (!hookDraft || !view)
+            return;
+
+        const timeout = hookDraft.timeout.trim();
+        const what = TOOL_MOMENTS.includes(hookDraft.on) ? view.hookKinds.filter(kind => hookDraft.what.includes(kind)) : [];
+
+        setHookSaving(true);
+        setHookProblem(undefined);
+
+        try {
+
+            const answer = await bridge.request<SettingsView>(API.hookAdd, {
+                on: hookDraft.on,
+                run: hookDraft.run,
+                ...(what.length ? { what } : {}),
+                ...(timeout ? { timeout: Number(timeout) } : {})
+            });
+
+            if (answer.problem || !answer.file)
+                return setHookProblem(answer.problem ?? "The server did not answer.");
+
+            setHookDraft(undefined);
+            show(answer);
+
+        } catch (error) {
+
+            setHookProblem(`Could not reach the server: ${(error as Error).message}`);
+
+        } finally {
+
+            setHookSaving(false);
+        }
+    };
+
+    const removeHook = async (index: number): Promise<void> => {
+
+        setHookRemoving(undefined);
+
+        await send(API.hookRemove, { index, run: view?.hooks[index]?.run });
+    };
+
     /** Fills the Port box with a port nothing uses now. Nothing is saved. */
     const pickFreePort = async (): Promise<void> => {
 
@@ -313,9 +393,10 @@ export default function SettingsPage({ section, phase2 }: {
     };
 
     // Features is never in the menu, not even on its own page: that page
-    // opens only with `?showFF` typed by hand (App.tsx).
+    // opens only with `?showFF` typed by hand (App.tsx). Hooks is in it
+    // only with the phase2 flag on.
     const sections = SECTIONS
-        .filter(one => one.section !== "features")
+        .filter(one => one.section !== "features" && (one.section !== "hooks" || phase2))
         .map(one => ({ id: one.section, label: one.label, href: settingsAddress(one.section) }));
     const title = SECTIONS.find(one => one.section === section)!.label;
 
@@ -495,6 +576,29 @@ export default function SettingsPage({ section, phase2 }: {
                         onRemoveAsk={setRemoving}
                         onRemoveCancel={() => setRemoving(undefined)}
                         onRemoveConfirm={id => void removeRuntime(id)} />
+                )
+                : null}
+
+            {section === "hooks"
+                ? (
+                    <HooksSettings
+                        hooks={view.hooks}
+                        moments={view.hookMoments.map((value): HookMomentChoice => ({ value, label: HOOK_WORDS[value] ?? value, tool: TOOL_MOMENTS.includes(value) }))}
+                        kinds={view.hookKinds}
+                        defaultTimeout={HOOK_SECONDS}
+                        maxTimeout={HOOK_MOST_SECONDS}
+                        locked={locked}
+                        adding={hookDraft}
+                        saving={hookSaving}
+                        addProblem={hookProblem}
+                        onAddOpen={() => setHookDraft({ on: view.hookMoments[0] ?? "", what: [], run: "", timeout: "" })}
+                        onAddChange={setHookDraft}
+                        onAddCancel={() => { setHookDraft(undefined); setHookProblem(undefined); }}
+                        onAddSubmit={() => void addHook()}
+                        removing={hookRemoving}
+                        onRemoveAsk={setHookRemoving}
+                        onRemoveCancel={() => setHookRemoving(undefined)}
+                        onRemoveConfirm={index => void removeHook(index)} />
                 )
                 : null}
 

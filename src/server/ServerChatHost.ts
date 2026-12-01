@@ -3,7 +3,8 @@ import * as os from "os";
 import * as path from "path";
 
 import { agentRuntime, AgentSessions, coreProviders } from "../core/agent";
-import { AnswerBook, type PermissionGate, samePath } from "../core/agent/permissions";
+import { AnswerBook, type GateCall, type PermissionGate, samePath } from "../core/agent/permissions";
+import { type HookSetting, toolHooks } from "../core/hooks/hooks";
 import { EnvService } from "../core/env/envService";
 import { logger } from "../core/logging/logger";
 import type { AskPermission, TurnChanges } from "../core/models/run";
@@ -88,6 +89,9 @@ export interface HostServer {
 
     /** The workspaces' worktree setup commands - see worktreeSetup.ts. Nothing: none here. */
     readonly worktreeSetups?: WorktreeSetups;
+
+    /** The person's hooks in force now - none with the phase2 flag off. Nothing: no hooks here. */
+    hooks?(): readonly HookSetting[];
 
     /** dist/cli.js - started as `eesha mcp --chat <id>` by a runtime for the connector and memory tools. */
     readonly cliPath: string;
@@ -457,14 +461,17 @@ export class ServerChatHost implements ChatHost {
      * `folder` - the one the session's own shell gets on `provider`: its
      * level, the saved answers, and the session's folders.
      */
-    checkCommand(provider: string, command: string, folder: string): CommandVerdict {
+    async checkCommand(provider: string, command: string, folder: string): Promise<CommandVerdict> {
 
         const gate = this.gate(provider, this.workspace() ?? folder);
 
         if (!gate)
             return { verdict: "deny", reason: "This session is not open in Eesha Code." };
 
-        const decision = gate.decide({ tool: "job_start", what: "command", command }, createJail(folder, this.sessionDirectories()));
+        // The person's hooks see the command itself: the runtime's own
+        // check saw only our job_start tool, which always runs.
+        const call: GateCall = { tool: "job_start", what: "command", command };
+        const decision = (await gate.beforeTool?.(call)) ?? gate.decide(call, createJail(folder, this.sessionDirectories()));
 
         return decision.verdict === "ask" ? { verdict: "ask" }
             : decision.verdict === "deny" ? { verdict: "deny", reason: decision.reason }
@@ -540,8 +547,37 @@ export class ServerChatHost implements ChatHost {
             chatId: this.chat.chatId,
             workingFolder: workingDirectory,
             book: this.server.answers,
-            addFolder: folder => this.addFolderFromCard(folder)
+            addFolder: folder => this.addFolderFromCard(folder),
+            ...this.sessionToolHooks(provider, workingDirectory)
         });
+    }
+
+    /**
+     * The person's `beforeTool` and `afterTool` hooks for a session of
+     * this chat. The list is read on every call, so a change on the
+     * settings page holds at once, a running session included. Empty when
+     * the server has no hooks.
+     */
+    protected sessionToolHooks(provider: string, workingDirectory: string): Pick<PermissionGate, "beforeTool" | "afterTool"> {
+
+        const chat = this.chat;
+
+        if (!chat || !this.server.hooks)
+            return {};
+
+        return toolHooks(() => this.server.hooks?.() ?? [], () => ({
+            chatId: chat.chatId,
+            title: chat.title(),
+            ...(this.workspaceName() ? { workspace: this.workspaceName() } : {}),
+            folder: workingDirectory,
+            runtime: provider
+        }));
+    }
+
+    /** The name of the workspace this chat is in, if any. */
+    workspaceName(): string | undefined {
+
+        return this.workspaceId ? workspaceByKey(this.store, this.workspaceId)?.name : undefined;
     }
 
     /** Somebody answers this chat's agent. An evaluation's variant says otherwise - see `ChatHost.unattended`. */

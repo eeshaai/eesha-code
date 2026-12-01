@@ -19,7 +19,7 @@ import {
 } from "./pathJail";
 import type { PathJail } from "./pathJail";
 import { askCard, copilotRequestCall, copilotToolCall, deniedText, gatePermission, UNANSWERED_NOTE, UNANSWERED_TEXT } from "../permissions";
-import type { PermissionGate } from "../permissions";
+import type { GateCall, PermissionGate } from "../permissions";
 import { approvalPermission } from "./copilotApproval";
 import { redactSecret } from "./redactSecrets";
 import { copilotCharge } from "./copilotCharge";
@@ -205,10 +205,13 @@ export class CopilotProvider implements AgentProvider {
                 return session.ask(request);
             };
 
+            // Our own permission check, when the host hands one in.
+            const gate = this.deps.permissions?.("ghcp", config.workingDirectory, config.chat);
+
             const options = sessionConfig(
                 config, this.deps.directories?.(), mcp, ask, settings.debug, this.deps.resources?.(),
                 (permission, raw, callId) => session?.allowedWithoutAsking(permission, raw, callId),
-                this.deps.permissions?.("ghcp", config.workingDirectory, config.chat),
+                gate,
                 (toolName, args) => session?.takeStoppedResult(toolName, args));
 
             // The tools the settings take away: added to the excluded
@@ -254,6 +257,10 @@ export class CopilotProvider implements AgentProvider {
                 resumed,
                 resumeCheck.reason,
                 settings.features.hideCopilotPremiumRequests);
+
+            // The person's afterTool hooks, told as each call completes.
+            if (gate?.afterTool)
+                session.afterTool = (call, outcome) => gate.afterTool?.(call, outcome);
 
             // The mode picked in the compose box - see `COPILOT_MODES`.
             await session.setAgentMode(config.agentMode, config.log);
@@ -496,6 +503,9 @@ export class CopilotAgentSession implements AgentSession {
     /** Per session, because everything it remembers belongs to one conversation. */
     private readonly translator: CopilotEventTranslator;
 
+    /** The person's `afterTool` hooks, from our permission check - set by the provider when there is one. */
+    public afterTool?: PermissionGate["afterTool"];
+
     constructor(
         private readonly client: CopilotClient,
         private readonly session: CopilotSession,
@@ -511,7 +521,7 @@ export class CopilotAgentSession implements AgentSession {
         private readonly hidePremiumRequests = false
     ) {
 
-        this.translator = new CopilotEventTranslator(() => Date.now(), hidePremiumRequests);
+        this.translator = new CopilotEventTranslator(() => Date.now(), hidePremiumRequests, (call, outcome) => this.afterTool?.(call, outcome));
 
         this.id = session.sessionId;
 
@@ -1318,8 +1328,11 @@ export class CopilotEventTranslator {
      *
      * `todos` is the input of an `update_todo` call, also silent: its
      * result becomes the plan, not a tool row.
+     *
+     * `name` and `args` are the call as the agent sent it, for the
+     * person's `afterTool` hooks when it completes.
      */
-    private readonly calls = new Map<string, { tool: string; started: number; silent?: boolean; todos?: unknown }>();
+    private readonly calls = new Map<string, { tool: string; started: number; silent?: boolean; todos?: unknown; name?: string; args?: unknown }>();
 
     /**
      * Sub-agent display names, under every id an event might reference
@@ -1358,7 +1371,14 @@ export class CopilotEventTranslator {
         private readonly now: () => number = () => Date.now(),
 
         /** Leave premium requests out of every charge - see {@link copilotCharge}. */
-        private readonly hidePremiumRequests = false
+        private readonly hidePremiumRequests = false,
+
+        /**
+         * Told each call that ends with a `tool.end`, as the agent sent
+         * it - for the person's `afterTool` hooks. A completion whose
+         * start was never seen is not told.
+         */
+        private readonly ended?: (call: GateCall, outcome: "done" | "failed") => void
     ) { }
 
     public translate(event: SdkEvent): AgentEvent {
@@ -1456,7 +1476,7 @@ export class CopilotEventTranslator {
                 const silent = isAskTool(named);
 
                 if (callId)
-                    this.calls.set(callId, { tool, started: Date.now(), silent });
+                    this.calls.set(callId, { tool, started: Date.now(), silent, name: named, args });
 
                 if (silent)
                     return { ...this.common(event), kind: "other" };
@@ -1559,6 +1579,9 @@ export class CopilotEventTranslator {
                     || asText((data.toolDescription as { name?: string } | undefined)?.name);
 
                 const detail = describeOutcome(data);
+
+                if (call?.name !== undefined)
+                    this.ended?.(copilotToolCall(call.name, call.args), data.success === false ? "failed" : "done");
 
                 return {
                     ...this.common(event),
@@ -2443,7 +2466,7 @@ export function sessionConfig(
         return text ? { modifiedResult: { textResultForLlm: text, resultType: "success" } } : undefined;
     };
 
-    const ourPreToolUse: NonNullable<SessionHooks["onPreToolUse"]> = input => {
+    const ourPreToolUse: NonNullable<SessionHooks["onPreToolUse"]> = async input => {
 
         // Our own check. "Ask" makes the runtime raise its permission
         // request even when an approval it kept from an earlier session
@@ -2452,7 +2475,10 @@ export function sessionConfig(
         // a request it raises reaches the handler, which lets it through.
         if (gate) {
 
-            const decision = gate.decide(copilotToolCall(input.toolName, input.toolArgs), jail);
+            // The person's hooks first: a block from one wins, and the
+            // permission handler below does not run them again.
+            const call = copilotToolCall(input.toolName, input.toolArgs);
+            const decision = (await gate.beforeTool?.(call)) ?? gate.decide(call, jail);
 
             if (decision.verdict === "deny") {
 

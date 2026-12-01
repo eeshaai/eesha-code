@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
+import type { AgentEvent } from "../../AgentSession";
 import { readCommandList } from "../../commandListFile";
+import { claudeCall, type GateCall } from "../../permissions";
 import { ClaudeAgentSession, MessageQueue } from "../ClaudeProvider";
 
 /**
@@ -851,5 +853,34 @@ describe("ClaudeAgentSession compact", () => {
         await claude.dispose();
 
         await expect(claude.compact()).resolves.toEqual({ ok: false, reason: "The session has ended." });
+    });
+});
+
+describe("ClaudeAgentSession afterTool hooks", () => {
+
+    it("tells the permission check's afterTool each finished call, with the call's input and outcome", async () => {
+
+        const { stream, emit } = fakeStream();
+
+        const claude = session(stream);
+
+        const told: [GateCall, string][] = [];
+        const ends: AgentEvent[] = [];
+
+        claude.afterTool = (call, outcome) => told.push([call, outcome]);
+        claude.on(event => { if (event.kind === "tool.end") ends.push(event); });
+
+        emit({ type: "assistant", message: { content: [{ type: "tool_use", id: "t1", name: "Bash", input: { command: "npm test" } }] } });
+        emit({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t1", is_error: true, content: "boom" }] } });
+
+        // A result whose call was never seen: no hook.
+        emit({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "t9", content: "ok" }] } });
+
+        await vi.waitFor(() => expect(ends).toHaveLength(2));
+
+        expect(told).toEqual([[claudeCall("Bash", { command: "npm test" }), "failed"]]);
+        expect(told[0][0]).toMatchObject({ tool: "Bash", what: "command", command: "npm test" });
+
+        await claude.dispose();
     });
 });

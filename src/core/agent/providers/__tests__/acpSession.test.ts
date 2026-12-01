@@ -13,7 +13,7 @@ import { readCopilotEvent } from "../copilotCliAcpExtension";
 import { McpResolution } from "../mcpConfig";
 import { AgentEvent, describeEvent } from "../../AgentSession";
 import type { AccountUsage } from "../../../models/run";
-import { UNANSWERED_NOTE } from "../../permissions";
+import { acpCall, type GateCall, UNANSWERED_NOTE } from "../../permissions";
 
 function resolution(servers: McpResolution["servers"]): McpResolution {
 
@@ -1959,5 +1959,43 @@ describe("session start times", () => {
     it("does not wait for a model list when no model was picked", () => {
 
         expect(settingsStillMissing({ configOptions: [MODE, AUTOPILOT] }, { model: false, mode: true, switchId: "autopilot" })).toEqual([]);
+    });
+});
+
+describe("AcpAgentSession afterTool hooks", () => {
+
+    it("tells the permission check's afterTool each finished call, with everything its updates said, reads too", async () => {
+
+        const fake = fakeActiveSession();
+        const { connection } = fakeConnection();
+        const s = session(fake.session, connection);
+
+        const told: [GateCall, string][] = [];
+
+        s.afterTool = (call, outcome) => told.push([call, outcome]);
+
+        const turn = s.sendAndWait({ prompt: "go" });
+
+        // The command only comes in a later update, as Kiro sends it.
+        fake.push({ kind: "session_update", update: { sessionUpdate: "tool_call", toolCallId: "t1", title: "Run", kind: "execute", status: "pending" } });
+        fake.push({ kind: "session_update", update: { sessionUpdate: "tool_call_update", toolCallId: "t1", rawInput: { command: "npm test" } } });
+        fake.push({ kind: "session_update", update: { sessionUpdate: "tool_call_update", toolCallId: "t1", status: "failed" } });
+
+        fake.push({ kind: "session_update", update: { sessionUpdate: "tool_call", toolCallId: "t2", title: "Read a.ts", kind: "read", locations: [{ path: "a.ts" }], status: "pending" } });
+        fake.push({ kind: "session_update", update: { sessionUpdate: "tool_call_update", toolCallId: "t2", status: "completed" } });
+
+        // An end whose start was never seen: no hook.
+        fake.push({ kind: "session_update", update: { sessionUpdate: "tool_call_update", toolCallId: "t9", title: "Run", kind: "execute", status: "completed" } });
+
+        fake.resolvePrompt({ stopReason: "end_turn" });
+
+        await turn;
+
+        expect(told).toEqual([
+            [acpCall({ title: "Run", kind: "execute", rawInput: { command: "npm test" } }), "failed"],
+            [acpCall({ title: "Read a.ts", kind: "read", locations: [{ path: "a.ts" }] }), "done"]
+        ]);
+        expect(told[0][0]).toMatchObject({ what: "command", command: "npm test" });
+        expect(told[1][0]).toMatchObject({ what: "read", paths: ["a.ts"] });
     });
 });
