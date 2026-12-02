@@ -3,7 +3,7 @@ import * as fs from "fs";
 import * as path from "path";
 
 import { git, GitError } from "./git";
-import { inWorktrees, worktreesHome } from "./paths";
+import { eeshaPath, inWorktrees, readJson, worktreesHome, writeAtomic } from "./paths";
 import { folderKey, type WorkspaceWorktree, type WorktreeFolderView, type WorktreeOffer, type WorktreeView } from "./protocol";
 
 /*
@@ -21,8 +21,8 @@ import { folderKey, type WorkspaceWorktree, type WorktreeFolderView, type Worktr
  *
  * Finish work item ends it: Keep the branch removes the folder only;
  * Throw it away removes the folder and the branch, and keeps the branch's
- * last commit under `refs/eesha/discarded/<branch>`. A branch on the
- * remote is never deleted.
+ * last commit under `refs/eesha/discarded/<branch>` for 14 days. A branch
+ * on the remote is never deleted.
  */
 
 /** Where a thrown-away branch's last commit is kept. */
@@ -621,6 +621,7 @@ export async function finishWorktree(worktree: WorkspaceWorktree, ending: "keep"
 
     const { repo, branch } = worktree;
     const there = fs.existsSync(worktree.path);
+    const now = Date.now();
 
     if (!fs.existsSync(repo))
         throw new GitError(`The repository ${repo} is not there any more.`);
@@ -637,8 +638,11 @@ export async function finishWorktree(worktree: WorkspaceWorktree, ending: "keep"
 
         const tip = await quiet(repo, ["rev-parse", "--verify", "-q", `refs/heads/${branch}`]);
 
-        if (tip)
+        if (tip) {
+
             await git(repo, ["update-ref", `${DISCARDED_REFS}${branch}`, tip], {});
+            rememberDiscarded(repo, `${DISCARDED_REFS}${branch}`, now);
+        }
     }
 
     if (there) {
@@ -663,11 +667,96 @@ export async function finishWorktree(worktree: WorkspaceWorktree, ending: "keep"
     if (ending === "discard" && await quiet(repo, ["rev-parse", "--verify", "-q", `refs/heads/${branch}`]))
         await git(repo, ["branch", "-D", branch], {});
 
-    return { ...worktree, state: ending === "keep" ? "kept" : "discarded", ended: Date.now() };
+    return { ...worktree, state: ending === "keep" ? "kept" : "discarded", ended: now };
 }
 
 /** How long a thrown-away branch's last commit is kept under `refs/eesha/discarded/`. */
 export const DISCARDED_KEEP_MS = 14 * 24 * 60 * 60_000;
+
+/** One thrown-away branch's kept last commit: its repository, its ref, and when it was thrown away. */
+interface DiscardedTip {
+
+    repo: string;
+    ref: string;
+    at: number;
+}
+
+/**
+ * `~/.eesha/discarded-branches.json`: every kept last commit of a
+ * thrown-away branch, with its time. Kept apart from the workspace and
+ * session records, so deleting one of those never leaves its kept commit
+ * in the repository forever.
+ */
+export function discardedListFile(): string {
+
+    return eeshaPath("discarded-branches.json");
+}
+
+function readDiscarded(): DiscardedTip[] {
+
+    const saved = readJson(discardedListFile());
+
+    if (!Array.isArray(saved))
+        return [];
+
+    return saved.filter((one): one is DiscardedTip =>
+        typeof one?.repo === "string" && typeof one?.ref === "string" && one.ref.startsWith(DISCARDED_REFS) && typeof one?.at === "number");
+}
+
+function sameTip(one: DiscardedTip, repo: string, ref: string): boolean {
+
+    return folderKey(one.repo) === folderKey(repo) && one.ref === ref;
+}
+
+/**
+ * Puts a kept last commit on the list. A branch thrown away again under
+ * the same name moves its time later, never earlier, so its 14 days
+ * start again.
+ */
+function rememberDiscarded(repo: string, ref: string, at: number): void {
+
+    const list = readDiscarded();
+    const known = list.find(one => sameTip(one, repo, ref));
+
+    if (known && known.at >= at)
+        return;
+
+    writeAtomic(discardedListFile(), JSON.stringify([...list.filter(one => one !== known), { repo, ref, at }], null, 2));
+}
+
+/**
+ * Lets go every kept last commit thrown away more than 14 days ago: its
+ * ref is deleted, and it leaves the list. One whose repository is gone
+ * leaves the list too. One git could not delete stays, for the next time.
+ */
+export async function dropOldDiscarded(now: number = Date.now()): Promise<void> {
+
+    const dropped: DiscardedTip[] = [];
+
+    for (const one of readDiscarded()) {
+
+        if (now - one.at <= DISCARDED_KEEP_MS)
+            continue;
+
+        if (fs.existsSync(one.repo)) {
+
+            await quiet(one.repo, ["update-ref", "-d", one.ref]);
+
+            if (await quiet(one.repo, ["rev-parse", "--verify", "-q", one.ref]))
+                continue;
+        }
+
+        dropped.push(one);
+    }
+
+    if (!dropped.length)
+        return;
+
+    // Read again: a branch may have been thrown away while git ran.
+    const list = readDiscarded();
+
+    writeAtomic(discardedListFile(), JSON.stringify(list.filter(one => !dropped.some(gone => sameTip(gone, one.repo, one.ref) && gone.at === one.at)), null, 2));
+}
 
 /**
  * A worktree record checked against the disk, at server start:
@@ -675,7 +764,9 @@ export const DISCARDED_KEEP_MS = 14 * 24 * 60 * 60_000;
  * - Open, folder gone, branch still there: kept as it is - its line says
  *   the folder is gone and offers Make it again.
  * - Open, and the branch or the repository is gone too: `gone`.
- * - Thrown away more than 14 days ago: its kept last commit is let go.
+ * - Thrown away, and its kept last commit still there: put on the list
+ *   with the time it was thrown away, for one thrown away before the list
+ *   was kept. `dropOldDiscarded` lets it go after 14 days.
  *
  * Gives back the record, changed or not.
  */
@@ -683,8 +774,10 @@ export async function checkWorktree(worktree: WorkspaceWorktree, now: number = D
 
     if (worktree.state === "discarded") {
 
-        if (worktree.ended !== undefined && now - worktree.ended > DISCARDED_KEEP_MS && fs.existsSync(worktree.repo))
-            await quiet(worktree.repo, ["update-ref", "-d", `${DISCARDED_REFS}${worktree.branch}`]);
+        const ref = `${DISCARDED_REFS}${worktree.branch}`;
+
+        if (worktree.ended !== undefined && fs.existsSync(worktree.repo) && await quiet(worktree.repo, ["rev-parse", "--verify", "-q", ref]))
+            rememberDiscarded(worktree.repo, ref, worktree.ended);
 
         return worktree;
     }

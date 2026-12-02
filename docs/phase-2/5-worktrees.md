@@ -216,6 +216,7 @@ Everything that reads a session's folders, because the session's first folder is
 4. **Windows file locks.** A program holding files in the worktree (an editor, a running job) stops the removal. Eesha Code's own jobs in it stop first; anything else is named in the message.
 5. **A limit:** at most 10 open worktrees per repository, both levels counted. A schedule that would make an 11th does not start, and its row and a notice say why. This stops a loop of schedules or events from filling the disk.
 6. **Settings › Storage** lists the worktrees: workspace or session, branch, state and size on disk, with **Remove** for those whose workspace or session is gone.
+7. **The 14 days of a thrown-away branch's last commit** are counted from a list in `~/.eesha/discarded-branches.json`, not from the workspace or session record. So deleting the session, or removing the workspace from the list, does not leave the commit in the repository forever. Throwing away a branch of the same name again starts its 14 days again. The list is checked at server start and once a day after that. A branch thrown away before the list was kept is put on it from its record at server start, while that record is still there.
 
 ## 9. The screens
 

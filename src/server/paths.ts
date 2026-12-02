@@ -17,6 +17,8 @@ import * as path from "path";
  *   models/            the model lists the pickers show
  *   cache/connectors.json  the lists the connectors keep - see connectors/cache.ts
  *   memory.db          the memories kept between sessions - see memory/memoryStore.ts
+ *   discarded-branches.json  the kept last commits of thrown-away
+ *                      worktree branches, with when - see worktrees.ts
  *   scratch/<id>/      uploaded files and handover notes of one chat
  *   trash/             files an Undo removed
  *   logs/              the server's log, one file a day

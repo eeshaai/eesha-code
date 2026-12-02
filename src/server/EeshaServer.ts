@@ -52,7 +52,7 @@ import type { ToPanel } from "../shared/sddMessages";
 import { cookieKey, hostAllowed, isKey, KEY_HEADER, keyCookie, originAllowed, sameSite } from "./security";
 import { checkFolders, isChatId, readSession, recentFolders, rememberFolders, removeSession, sessionBranchOf, sessionIds, writeSession } from "./sessions";
 import { archiveWorkspace, checkStartPick, checkWorkspace, defaultWorkspaceName, newWorkspaceId, readWorkspaces, removeWorkspace, saveWorkspace, sessionFolders, workspaceAt, workspaceByKey } from "./workspaces";
-import { checkWorktree, commitWorktree, copySetupFiles, finishWorktree, isUnder, makeSessionBranch, makeWorktree, mergeWorktree, pushWorktree, remakeWorktree, removeWorktreeFolder, updateWorktree, WORKTREE_LIMIT, worktreeFolders, worktreeOffer, worktreeView } from "./worktrees";
+import { checkWorktree, commitWorktree, copySetupFiles, dropOldDiscarded, finishWorktree, isUnder, makeSessionBranch, makeWorktree, mergeWorktree, pushWorktree, remakeWorktree, removeWorktreeFolder, updateWorktree, WORKTREE_LIMIT, worktreeFolders, worktreeOffer, worktreeView } from "./worktrees";
 import { WorktreeSetups } from "./worktreeSetup";
 import { readServerSettings, sameFolder, serverSettingsFrom, FONT_SIZE, type Theme } from "./settings";
 import { addHook, addRuntime, backgroundOn, changeSettings, evalsOn, freePort, hooksInForce, type NewHook, type NewRuntime, phase2On, removeHook, removeRuntime, saveSettingsText, settingsView } from "./settingsPage";
@@ -193,6 +193,9 @@ const PHASE2_OFF = "Worktrees are off. Turn on the phase2 feature flag in ~/.ees
  * page that was closed or reloaded has them stopped.
  */
 const RUN_GRACE_MS = 30_000;
+
+/** How often thrown-away branches' kept last commits are looked at again, for a server that runs for weeks. */
+const DISCARDED_CHECK_MS = 24 * 60 * 60_000;
 
 /**
  * The addresses that get the page: each view, and Settings
@@ -362,6 +365,9 @@ export class EeshaServer implements HostServer, SddServer {
     /** Phase 2 work - worktrees and hooks now - is on (`features.phase2`). Read at start and when the settings page writes. */
     private phase2 = false;
 
+    /** Lets go thrown-away branches' kept last commits once a day - see `dropOldDiscarded`. */
+    private discardedCheck?: ReturnType<typeof setInterval>;
+
     /** The person's hooks (docs/phase-2/1-hooks.md): none with the phase2 flag off. Read at start and when the settings page writes. */
     private hookList: readonly HookSetting[] = [];
 
@@ -471,6 +477,16 @@ export class EeshaServer implements HostServer, SddServer {
         // With the phase2 flag off: when it is turned on.
         if (this.phase2)
             this.checkWorktreesLater();
+
+        // The same check that start makes, once a day, with the phase2 flag on.
+        this.discardedCheck = setInterval(() => {
+
+            if (this.phase2)
+                void dropOldDiscarded().catch(error => logger.warning(`Eesha Code: letting go of thrown-away branches failed. ${(error as Error).message}`));
+
+        }, DISCARDED_CHECK_MS);
+
+        this.discardedCheck.unref();
     }
 
     private checkWorktreesLater(): void {
@@ -523,6 +539,8 @@ export class EeshaServer implements HostServer, SddServer {
         this.runs.stopAll();
 
         this.background.close();
+
+        clearInterval(this.discardedCheck);
 
         const closing = [...this.chats].map(entry => {
 
@@ -4018,7 +4036,8 @@ export class EeshaServer implements HostServer, SddServer {
 
     /**
      * At start: each workspace's worktree record checked against the disk
-     * (see `checkWorktree`). A record that changed is saved.
+     * (see `checkWorktree`). A record that changed is saved. Then kept
+     * commits of branches thrown away more than 14 days ago are let go.
      */
     private async checkWorktrees(): Promise<void> {
 
@@ -4057,6 +4076,9 @@ export class EeshaServer implements HostServer, SddServer {
 
         if (changed)
             this.toAll({ type: "eesha.listChanged" });
+
+        // After the records: an old thrown-away record has put its kept commit on the list.
+        await dropOldDiscarded();
     }
 
     /** How many worktrees are open in a repository: every workspace's, and every session branch's. */

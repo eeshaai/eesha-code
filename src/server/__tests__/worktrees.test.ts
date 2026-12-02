@@ -5,7 +5,7 @@ import { execFileSync } from "child_process";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { newChatId } from "../../chat/chatRules";
 import { scheduleProblem } from "../background/scheduleApi";
@@ -13,7 +13,7 @@ import { inWorktrees, worktreesHome } from "../paths";
 import { folderKey, sessionBranchName } from "../protocol";
 import { readSession, removeSession, sessionBranchOf, writeSession } from "../sessions";
 import { checkSetup } from "../workspaces";
-import { checkWorktree, cloneFolderOf, closedText, commitWorktree, copySetupFiles, DISCARDED_KEEP_MS, DISCARDED_REFS, finishWorktree, makeSessionBranch, makeWorktree, mergeWorktree, pushWorktree, remakeWorktree, remoteFor, removeWorktreeFolder, updateWorktree, worktreeFolder, worktreeFolders, worktreeOffer, worktreeView } from "../worktrees";
+import { checkWorktree, cloneFolderOf, closedText, commitWorktree, copySetupFiles, DISCARDED_KEEP_MS, DISCARDED_REFS, discardedListFile, dropOldDiscarded, finishWorktree, makeSessionBranch, makeWorktree, mergeWorktree, pushWorktree, remakeWorktree, remoteFor, removeWorktreeFolder, updateWorktree, worktreeFolder, worktreeFolders, worktreeOffer, worktreeView } from "../worktrees";
 import { WorktreeSetups } from "../worktreeSetup";
 
 /*
@@ -483,16 +483,62 @@ describe("checking worktrees when the server starts", () => {
         expect(await checkWorktree(made, 5)).toMatchObject({ state: "gone", ended: 5 });
     });
 
-    it("drops a thrown-away branch's kept tip after 14 days", async () => {
+    it("lets a thrown-away branch's kept last commit go after 14 days, with no record of it needed", async () => {
 
         const made = await makeWorktree({ mainFolder: clone, branch: "old", folderName: "old", label: "old" });
         const ended = await finishWorktree(made, "discard");
         const kept = `${DISCARDED_REFS}old`;
 
-        await checkWorktree(ended, ended.ended! + 1000);
+        // The record is never looked at again: the session or workspace that had it was deleted.
+        await dropOldDiscarded(ended.ended! + 1000);
         expect(sh(clone, "rev-parse", "--verify", "-q", kept)).not.toBe("");
 
-        await checkWorktree(ended, ended.ended! + DISCARDED_KEEP_MS + 1000);
+        await dropOldDiscarded(ended.ended! + DISCARDED_KEEP_MS + 1000);
+        expect(() => sh(clone, "rev-parse", "--verify", "-q", kept)).toThrow();
+    });
+
+    it("puts the kept last commit of a branch thrown away before the list was kept on it, from its record", async () => {
+
+        const made = await makeWorktree({ mainFolder: clone, branch: "older", folderName: "older", label: "older" });
+        const ended = await finishWorktree(made, "discard");
+        const kept = `${DISCARDED_REFS}older`;
+
+        // As if thrown away before the list was kept.
+        fs.rmSync(discardedListFile(), { force: true });
+
+        await dropOldDiscarded(ended.ended! + DISCARDED_KEEP_MS + 1000);
+        expect(sh(clone, "rev-parse", "--verify", "-q", kept)).not.toBe("");
+
+        expect(await checkWorktree(ended)).toBe(ended);
+
+        await dropOldDiscarded(ended.ended! + DISCARDED_KEEP_MS + 1000);
+        expect(() => sh(clone, "rev-parse", "--verify", "-q", kept)).toThrow();
+    });
+
+    it("starts the 14 days again when a branch of the same name is thrown away again", async () => {
+
+        const day = 24 * 60 * 60_000;
+        const first = Date.now();
+        const kept = `${DISCARDED_REFS}again`;
+
+        try {
+
+            vi.spyOn(Date, "now").mockReturnValue(first);
+            await finishWorktree(await makeWorktree({ mainFolder: clone, branch: "again", folderName: "again", label: "again" }), "discard");
+
+            vi.spyOn(Date, "now").mockReturnValue(first + 10 * day);
+            await finishWorktree(await makeWorktree({ mainFolder: clone, branch: "again", folderName: "again", label: "again" }), "discard");
+
+        } finally {
+
+            vi.restoreAllMocks();
+        }
+
+        // 15 days after the first, 5 after the second: kept.
+        await dropOldDiscarded(first + 15 * day);
+        expect(sh(clone, "rev-parse", "--verify", "-q", kept)).not.toBe("");
+
+        await dropOldDiscarded(first + 25 * day);
         expect(() => sh(clone, "rev-parse", "--verify", "-q", kept)).toThrow();
     });
 });
