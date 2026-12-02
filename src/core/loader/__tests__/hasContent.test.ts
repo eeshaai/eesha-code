@@ -1,7 +1,8 @@
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { logger } from "../../logging/logger";
 import { hasContent } from "../hasContent";
 
 /**
@@ -29,9 +30,25 @@ describe("hasContent", () => {
         return target;
     };
 
-    it("is false for a path that does not exist", () => {
+    it("is false for a path that does not exist, and says nothing", () => {
+
+        const warning = vi.spyOn(logger, "warning").mockImplementation(() => undefined);
 
         expect(hasContent(path.join(dir, "nowhere.md"))).toBe(false);
+        expect(warning).not.toHaveBeenCalled();
+
+        warning.mockRestore();
+    });
+
+    it("is false for a path it cannot read, and logs why", () => {
+
+        const warning = vi.spyOn(logger, "warning").mockImplementation(() => undefined);
+
+        // A NUL in the name: the read fails for a reason other than not being there.
+        expect(hasContent(path.join(dir, "bad\0name.md"))).toBe(false);
+        expect(warning).toHaveBeenCalledWith(expect.stringContaining("so it counts as missing"));
+
+        warning.mockRestore();
     });
 
     it("is false for a zero-byte file", () => {

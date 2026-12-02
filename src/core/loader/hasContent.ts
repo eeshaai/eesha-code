@@ -1,4 +1,5 @@
 import * as fs from "fs";
+import { logger } from "../logging/logger";
 
 /**
  * Whether a path holds real content - the existence check every
@@ -29,7 +30,14 @@ export function hasContent(absolute: string): boolean {
 
         return fs.readFileSync(absolute, "utf8").trim().length > 0;
 
-    } catch {
+    } catch (error) {
+
+        // Not there is the usual answer and stays quiet. Any other reason -
+        // a program holding the file, no permission - is logged: the file
+        // counts as missing, and a spec whose idea.md it is drops out of
+        // the spec list.
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT")
+            logger.warning(`Could not read ${absolute}, so it counts as missing: ${(error as Error).message}`);
 
         return false;
     }

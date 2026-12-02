@@ -1,7 +1,22 @@
 import * as fs from "fs";
 import * as path from "path";
 import { hasContent } from "../../core/loader/hasContent";
+import { logger } from "../../core/logging/logger";
 import { SpecFiles } from "./specFiles";
+
+/**
+ * A folder that could not be listed. Not being there is normal and
+ * stays quiet. Any other reason - a program holding it, no permission -
+ * drops its specs from this one read with no other sign, so it is
+ * logged.
+ */
+function unreadable(folder: string, error: NodeJS.ErrnoException): [] {
+
+    if (error.code !== "ENOENT")
+        logger.warning(`SDD: could not read ${folder}, so its specs are left out of this read: ${error.message}`);
+
+    return [];
+}
 
 /**
  * Spec folders on disk, under the configured spec root.
@@ -17,7 +32,8 @@ export class NodeSpecFiles implements SpecFiles {
 
     async specs(): Promise<string[]> {
 
-        const entries = await fs.promises.readdir(this.root, { withFileTypes: true }).catch(() => []);
+        const entries = await fs.promises.readdir(this.root, { withFileTypes: true })
+            .catch((error: NodeJS.ErrnoException) => unreadable(this.root, error));
 
         return entries.filter(entry => entry.isDirectory()).map(entry => entry.name);
     }
@@ -37,7 +53,7 @@ export class NodeSpecFiles implements SpecFiles {
 
         const entries = await fs.promises
             .readdir(folder, { withFileTypes: true })
-            .catch(() => []);
+            .catch((error: NodeJS.ErrnoException) => unreadable(folder, error));
 
         return entries
             .filter(entry => entry.isDirectory() || hasContent(path.join(folder, entry.name)))
