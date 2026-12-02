@@ -21,7 +21,9 @@ import { loadPanelPlace, savePanelPlace } from "./sideState";
  *    workspaces. Picking a workspace opens its page; "No workspace"
  *    opens the start page with the panel on it. So the header always
  *    names the workspace of the page you see. There are no folders here:
- *    a session is in a workspace or in "No workspace".
+ *    a session is in a workspace or in "No workspace". A workspace's row
+ *    is a link, so a middle-click opens its page in a new tab; see
+ *    `placeLink` for why "No workspace" is not.
  * 2. The shown workspace's actions: its page, Edit, Rename, Next work
  *    item, Archive or Unarchive, Delete all sessions, Remove from list.
  *    "No workspace" has only Delete all sessions.
@@ -62,6 +64,18 @@ export function useShownPlace(chats: readonly ChatRow[], workspaces: readonly Wo
         ?? "";
 
     return { groups, shownKey, shown: groups.find(group => group.key === shownKey)! };
+}
+
+/**
+ * The page a place's row links to, so a middle-click opens it in a new
+ * tab. A left click still goes there in this tab. "No workspace" has no
+ * link: its start page shows "No workspace" only when that is saved as
+ * the last pick first, and a new tab would skip the save and show the
+ * last workspace picked instead.
+ */
+export function placeLink(group: Pick<FolderGroup, "key" | "workspace">): string | undefined {
+
+    return group.workspace ? workspaceAddress(group.key) : undefined;
 }
 
 /** A workspace's folders and runtime as lines, for the hover text of its name. */
@@ -148,6 +162,7 @@ export default function WorkspacePicker({ chats, workspaces, place, branch, onAd
         label: group.label,
         icon: group.workspace ? "workspace" : "folder-off",
         end: group.key === shownKey ? "shown" : groupDot(chatsIn(chats, group.key)),
+        href: placeLink(group),
         onSelect: () => pick(group)
     });
 
