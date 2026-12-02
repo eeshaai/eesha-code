@@ -23,7 +23,7 @@ import type { SddPlace } from "./workspacePick";
  *
  * An Eesha style asks, in one window:
  *
- *   - what kind of spec it is, listed as "[style] kind";
+ *   - what kind of spec it is, listed as "kind (style)";
  *   - where it starts from: a line you type, an ADO work item, a GitHub
  *     issue, or files you already have. Not asked when `sdd.source` in
  *     settings.json settles it;
@@ -32,7 +32,7 @@ import type { SddPlace } from "./workspacePick";
  *   - the spec's name, which becomes its folder's name.
  *
  * Create writes the folder and idea.md, with no AI, and opens the
- * spec. No phase starts by itself: you press Next.
+ * spec. No phase starts by itself: you press its Start button.
  *
  * In a workspace linked to a work item or issue, the window starts from
  * that item: the source is ADO or GitHub and the box holds its link. It
@@ -77,6 +77,21 @@ function pointerField(source: string): { label: string; placeholder: string } {
         case "gh": return { label: "Issue", placeholder: "The issue number, or paste its link: 412" };
         default: return { label: "The ask", placeholder: "One line. It goes into idea.md, and you can add more there after." };
     }
+}
+
+/**
+ * Where a style makes its specs, said short: ".eesha\specs in the main
+ * folder" when it is under the folder the spec goes in, else the whole
+ * path.
+ */
+function rootText(root: string, place: SddPlace): string {
+
+    const base = (place.folder ?? place.mainFolder).replace(/[\\/]+$/, "");
+
+    if (base && root.length > base.length + 1 && root.toLowerCase().startsWith(base.toLowerCase()) && /[\\/]/.test(root.charAt(base.length)))
+        return `${root.slice(base.length + 1)} in ${place.folder ? "that folder" : "the main folder"}`;
+
+    return root;
 }
 
 /** Where each source's picker starts: ADO at its work items, GitHub at its repos (then a repo's issues). */
@@ -210,7 +225,7 @@ export default function NewSpecDialog({ place, text: typed, onClose, onMade, onC
     };
 
     return (
-        <Modal show onHide={onClose} className="eesha-wide-modal">
+        <Modal show onHide={onClose} className="eesha-workspace-modal">
             <Modal.Header closeButton onClose={onClose}>
                 <Modal.Title>New spec</Modal.Title>
             </Modal.Header>
@@ -243,7 +258,7 @@ export default function NewSpecDialog({ place, text: typed, onClose, onMade, onC
                             {native
                                 ? (
                                     <>
-                                        <p className="eesha-workspace-quiet">{native.detail}</p>
+                                        <p className="eesha-ws-hint eesha-ws-hint--field">{native.detail}</p>
                                         {native.problem ? <p className="eesha-new-spec-problem">{native.problem}</p> : null}
 
                                         <label className="eesha-workspace-field eesha-workspace-field--top">
@@ -263,17 +278,17 @@ export default function NewSpecDialog({ place, text: typed, onClose, onMade, onC
                                                         <span>Name</span>
                                                         <Input size="sm" aria-label="Spec name" placeholder="rate-limits" value={name} onChange={event => setName(event.target.value)} />
                                                     </label>
-                                                    <p className="eesha-workspace-quiet">The spec folder's name: letters, digits, dots, dashes and underscores. Made under {root}.</p>
+                                                    <p className="eesha-ws-hint eesha-ws-hint--field">Letters, digits, dots, dashes and underscores. Made under {rootText(root!, place)}.</p>
                                                 </>
                                             )
-                                            : <p className="eesha-workspace-quiet">Spec Kit makes the folder under {root} and checks out a branch of the same name.</p>}
+                                            : <p className="eesha-ws-hint eesha-ws-hint--field">Spec Kit makes the folder under {rootText(root!, place)} and checks out a branch of the same name.</p>}
 
                                         {problem ? <p className="eesha-new-spec-problem" role="alert">{problem}</p> : null}
                                     </>
                                 )
                                 : <>
                             <p className="eesha-workspace-quiet">
-                                Writes the spec's folder and its idea.md, with no AI. Then the spec opens; press Next yourself to start its first phase.
+                                Writes the spec's folder and its idea.md, with no AI. Then the spec opens; press its Start button to begin the first phase.
                             </p>
 
                             <label className="eesha-workspace-field">
@@ -294,7 +309,7 @@ export default function NewSpecDialog({ place, text: typed, onClose, onMade, onC
 
                             {onCopyStyle
                                 ? (
-                                    <p className="eesha-workspace-quiet">
+                                    <p className="eesha-ws-hint eesha-ws-hint--field">
                                         Want your own phases?{" "}
                                         <a href="#" onClick={event => { event.preventDefault(); onCopyStyle(); }}>Copy a built-in style</a>
                                         {" "}and change the copy
@@ -389,7 +404,7 @@ export default function NewSpecDialog({ place, text: typed, onClose, onMade, onC
                                                     }} />
                                             )
                                             : null}
-                                        {pickedLine ? <p className="eesha-workspace-quiet">{pickedLine}</p> : null}
+                                        {pickedLine ? <p className="eesha-ws-hint eesha-ws-hint--field">{pickedLine}</p> : null}
                                     </>
                                 )}
 
@@ -397,7 +412,7 @@ export default function NewSpecDialog({ place, text: typed, onClose, onMade, onC
                                 <span>Name</span>
                                 <Input size="sm" aria-label="Spec name" placeholder="mask-secrets-in-logs" value={name} onChange={event => setName(event.target.value)} />
                             </label>
-                            <p className="eesha-workspace-quiet">The spec folder's name: letters, digits, dots, dashes and underscores.{root ? ` Made under ${root}.` : ""}</p>
+                            <p className="eesha-ws-hint eesha-ws-hint--field">Letters, digits, dots, dashes and underscores.{root ? ` Made under ${rootText(root, place)}.` : ""}</p>
 
                             {problem ? <p className="eesha-new-spec-problem" role="alert">{problem}</p> : null}
                                 </>}

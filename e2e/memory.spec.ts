@@ -6,7 +6,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { addWorkspace, consoleErrors, type Eesha, pickRuntime, SESSION_ADDRESS, startEesha } from "./eesha";
 
 /*
- * Memory: the Memory page, the Memory block under Connectors, and
+ * Memory: the Memory page with its settings and memories, and
  * `>memory` in the message box.
  *
  * The fake runtime calls no tool, so a save by the agent is not covered
@@ -139,12 +139,11 @@ test("\"Folder moved\" gives a folder's memory to another folder", async ({ page
     expect(errors).toEqual([]);
 });
 
-test("the Memory block under Connectors saves what the agent may do", async ({ page }) => {
+test("the memory settings on the Memory page save what the agent may do", async ({ page }) => {
 
     const errors = consoleErrors(page);
 
-    await page.goto(eesha.url);
-    await page.goto(`${eesha.origin}/settings/connectors`);
+    await openMemoryPage(page);
 
     const memory = page.getByRole("region", { name: "Memory", exact: true });
     const ask = memory.locator("[aria-labelledby=\"eesha-memory-ask\"]");
@@ -182,16 +181,18 @@ test("`>memory` in the message box lists a memory and sends it with the message"
 
     await page.goto(eesha.url);
     await page.locator("select").filter({ has: page.locator("option", { hasText: "No workspace" }) }).selectOption({ label: "No workspace" });
-    await pickRuntime(page, "fake");
+    await pickRuntime(page, "Fake");
 
     await page.getByRole("textbox", { name: "What do you want to do?" }).fill("hello");
     await page.getByRole("button", { name: "Start session" }).click();
     await expect(page).toHaveURL(SESSION_ADDRESS);
 
     const reply = page.getByRole("textbox", { name: /^Reply/ });
+    const main = page.getByRole("main");
 
-    await expect(reply).toHaveValue("hello\n");
-    await reply.press("Control+End");
+    // Start session sent "hello" as the first message.
+    await expect(main.getByText("Fake runtime, turn 1. No model is called.")).toBeVisible();
+
     await reply.pressSequentially(">memory>");
 
     // A session with no workspace and no folder reaches only global.
@@ -206,9 +207,7 @@ test("`>memory` in the message box lists a memory and sends it with the message"
 
     await page.getByRole("button", { name: "Send message" }).click();
 
-    const main = page.getByRole("main");
-
-    await expect(main.getByText("Fake runtime, turn 1. No model is called.")).toBeVisible();
+    await expect(main.getByText("Fake runtime, turn 2. No model is called.")).toBeVisible();
     await expect(main.getByText("Also sent to the agent")).toBeVisible();
 
     expect(errors).toEqual([]);

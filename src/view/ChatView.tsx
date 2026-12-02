@@ -1,3 +1,4 @@
+import { runtimeName, runtimeNote } from "../shared/runtimeNames";
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AccountUsage, AskOption, AskPermission, ContextItem, ContextPart, ContextUsage, LogAttachment, ModelSpend, RuntimeCommand, Spend, addModelSpend, addSpend, isQuota } from "../core/models/run";
 import { sumCells, totalCells, usageCell, usageCells, usageColumns, type UsageColumn, type UsageLine } from "./usageTable";
@@ -19,7 +20,7 @@ import type { AgentModeOption, ContextWindowSegment, McpServerOption, ModelOptio
 import { MAX_UPLOAD_BYTES } from "../shared/composeFiles";
 import type { FileMatch, PathMatch, SentFile } from "../shared/composeFiles";
 import {
-    ACP_LEVEL_NOTE, ACP_LEVELS, ANSWER_WORDS, answerText, KIND_NAMES, LEVEL_NAMES, levelHint, SDK_LEVELS,
+    ACP_LEVEL_NOTE, ACP_LEVELS, ANSWER_WORDS, answerText, KIND_NAMES, LEVEL_NAMES, LEVEL_SHORT, levelHint, SDK_LEVELS,
     type AnswerScope, type CardAnswer, type PermissionCard as GateCardData, type PermissionLevel
 } from "../core/models/permissionCard";
 import type { SavedAnswerRow } from "../shared/chatMessages";
@@ -1777,15 +1778,16 @@ function sourceText(source: AiSource): string {
     }
 }
 
-/**
- * What the runtime dropdown shows for an id. Only the label changes:
- * `ghcp` is still what settings.json, a style and a stage's `ai:`
- * say, and what every message carries. Any id not listed shows as
- * itself.
- */
-const RUNTIME_LABELS: Record<string, string> = { ghcp: "copilot" };
+/** What a runtime is called on screen - one name everywhere (shared/runtimeNames.ts). */
+export const runtimeLabel = runtimeName;
 
-export const runtimeLabel = (id: string): string => RUNTIME_LABELS[id] ?? id;
+/** A runtime as a row of the runtime picker: its name, and a line on what it is. */
+export function runtimeOption(id: string): { id: string; name: string; description?: string } {
+
+    const note = runtimeNote(id);
+
+    return { id, name: runtimeName(id), ...(note ? { description: note } : {}) };
+}
 
 /**
  * The models the compose box's model button offers for the runtime in
@@ -1978,7 +1980,7 @@ export function providerPartsOf(
         id: "runtime",
         title: "Runtime",
         icon: "sparkle",
-        options: providers.map(id => ({ id, name: runtimeLabel(id) })),
+        options: providers.map(id => runtimeOption(id)),
         value: current.provider,
         onChange: id => { if (id !== current.provider) onPick({ provider: id }); },
         ...(handover
@@ -2034,6 +2036,7 @@ export function providerPartsOf(
         id: "model",
         title: "Model",
         icon: "brain",
+        prefix: "Model:",
         narrow: "cut",
         options: modelOptionsOf(current, choice),
         value: model,
@@ -2293,6 +2296,7 @@ function LevelPicker({ levels, capitalNames, plain }: { levels: ComposeLevels; c
             levels={offered.map(level => ({
                 id: level,
                 name: LEVEL_NAMES[level],
+                short: LEVEL_SHORT[level],
                 hint: levelHint(level, levels.acp),
                 note: levels.acp && (level === "agent" || level === "semi") ? ACP_LEVEL_NOTE : undefined
             }))}

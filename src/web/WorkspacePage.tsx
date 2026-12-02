@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 
 import { startAgoText } from "../view/start/startText";
 import { Button, Checkbox, PermissionLevelPicker, ProviderLine, type StartCard, StartCardView } from "../view/ui";
-import { type ChatRow, type Workspace, workspaceKey, worktreeOpen } from "../server/protocol";
+import { API, type ChatRow, type SpecWidgetView, type Workspace, workspaceKey, worktreeOpen } from "../server/protocol";
+import { bridge } from "./bridge";
 import { chatAddress, goTo } from "./pageRoute";
 import { type StartPickBody, useStartPicks } from "./startPicks";
 import { useNow } from "./StartPage";
@@ -10,6 +11,7 @@ import { stateWord } from "./startView";
 import SchedulesDialog, { schedulesNote, useSchedules } from "./SchedulesDialog";
 import { readWatched } from "./widgets/watchedSpec";
 import { lastSpecChat, runtimeText, type SpecPlace, workspaceChats } from "./workspaceView";
+import { onSpecNote, readSpecNote, specNoteKey, writeSpecNote } from "./specNote";
 
 /*
  * A workspace's own page, at `/<workspace name>` (shared/pageAddress.ts). Top to bottom:
@@ -26,8 +28,10 @@ import { lastSpecChat, runtimeText, type SpecPlace, workspaceChats } from "./wor
  * 1. The spec has a session (its newest phase chat, or a normal chat tied
  *    to it): the page goes to that session, with the spec beside it -
  *    App.tsx does the move; this only says so until it happens.
- * 2. No session has worked on it: a box whose Send starts the spec's
- *    next phase, with what you typed handed to that phase's first pass.
+ * 2. No session has worked on it: a box for an optional note. The spec's
+ *    Start button (in the box over the spec) sends it along to the next
+ *    phase's first pass; Ctrl+Enter in the box starts it too. The box has
+ *    no button of its own: the spec has one start button.
  *
  * Drawn from the UI library's start page parts, not its WorkspacePage:
  * that one has a heading the header already says, and a box whose button
@@ -90,8 +94,33 @@ export default function WorkspacePage(props: WorkspacePageProps): React.JSX.Elem
 /** The pane beside a spec - see the note at the top of this file. */
 function SpecPane({ chats, loaded, workspaceKey: key, spec, onSpecSend }: WorkspacePageProps & { spec: SpecPlace }): React.JSX.Element {
 
-    const [text, setText] = useState("");
+    // The note is shared with the spec's Start button (specNote.ts).
+    const noteKey = specNoteKey(key, spec.spec, spec.folder);
+    const [text, setText] = useState(() => readSpecNote(noteKey));
     const [sending, setSending] = useState(false);
+
+    useEffect(() => {
+
+        setText(readSpecNote(noteKey));
+
+        return onSpecNote(changed => { if (changed === noteKey) setText(readSpecNote(noteKey)); });
+    }, [noteKey]);
+
+    // The phase Start begins, to name it in the box.
+    const [nextLabel, setNextLabel] = useState<string | undefined>();
+
+    useEffect(() => {
+
+        let live = true;
+
+        setNextLabel(undefined);
+
+        void bridge.request<SpecWidgetView>(API.sddWidget, { workspace: key, spec: spec.spec, ...(spec.folder ? { folder: spec.folder } : {}) })
+            .then(answer => { if (live) setNextLabel(answer.next && !answer.next.plan ? answer.next.label : undefined); })
+            .catch(() => undefined);
+
+        return () => { live = false; };
+    }, [key, spec.spec, spec.folder]);
 
     const last = lastSpecChat(chats, key, spec, chatId => readWatched(chatId));
 
@@ -110,8 +139,10 @@ function SpecPane({ chats, loaded, workspaceKey: key, spec, onSpecSend }: Worksp
             return;
 
         setSending(true);
-        void onSpecSend(spec, text).finally(() => setSending(false));
+        void onSpecSend(spec, text).then(() => writeSpecNote(noteKey, "")).finally(() => setSending(false));
     };
+
+    const nextName = nextLabel ?? "the next phase";
 
     return (
         <div className="ee-start eesha-workspace-page">
@@ -122,12 +153,12 @@ function SpecPane({ chats, loaded, workspaceKey: key, spec, onSpecSend }: Worksp
                     </div>
                     <textarea
                         className="ee-start__text"
-                        aria-label="What should the next phase know?"
-                        placeholder="What should the next phase know? Optional - Send with nothing typed starts it as the main button does."
+                        aria-label={`Optional: anything ${nextName} should know`}
+                        placeholder={`Optional: anything ${nextName} should know`}
                         rows={4}
                         value={text}
                         disabled={sending}
-                        onChange={event => setText(event.target.value)}
+                        onChange={event => writeSpecNote(noteKey, event.target.value)}
                         onKeyDown={event => {
 
                             if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
@@ -138,9 +169,10 @@ function SpecPane({ chats, loaded, workspaceKey: key, spec, onSpecSend }: Worksp
                         }} />
                     <div className="ee-start__box-foot">
                         <div className="ee-start__picks">
-                            <span className="ee-start__note">Runs on the runtime and model style.yml names for the phase. Ctrl+Enter to send</span>
+                            <span className="ee-start__note">
+                                {nextLabel ? `Sent along when you press Start ${nextLabel}. Ctrl+Enter starts it too.` : "Sent along when you start the next phase. Ctrl+Enter starts it too."}
+                            </span>
                         </div>
-                        <Button variant="primary" size="lg" className="ee-start__go" disabled={sending} onClick={send}>Send</Button>
                     </div>
                 </section>
             </div>
@@ -230,9 +262,9 @@ function ShownWorkspace({ workspace, chats, onStart, onNextItem, onNewSpec }: Wo
                                             </span>
                                         )
                                         : null}
-                                    <span className="ee-start__note">Ctrl+Enter to send</span>
+                                    <span className="ee-start__note">Ctrl+Enter to start</span>
                                 </div>
-                                <Button variant="primary" size="lg" className="ee-start__go" onClick={send}>Send</Button>
+                                <Button variant="primary" size="lg" className="ee-start__go" onClick={send}>Start session</Button>
                             </div>
                         </section>
                     )

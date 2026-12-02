@@ -17,7 +17,10 @@ let eesha: Eesha;
 
 test.beforeAll(async ({ browser }) => {
 
-    eesha = await startEesha();
+    // Fake is the default runtime: a spec's phases run on the default,
+    // since the built-in styles name no runtime and the spec page has no
+    // runtime picker.
+    eesha = await startEesha({ ai: { "ai@1": { provider: "fake" } } });
 
     const page = await browser.newPage();
 
@@ -85,13 +88,8 @@ test("a phase chat opens beside its spec, and the box and the ⋯ menu say what 
     await page.goto(eesha.url);
     await newSpec(page, "greeting");
 
-    // What every phase runs on, picked in the spec tab's header.
-    await specTab(page).getByRole("button", { name: /^Runtime:/ }).click();
-    await page.getByRole("menuitemradio", { name: "fake", exact: true }).click();
-    await expect(specTab(page).getByRole("button", { name: "Runtime: fake" })).toBeVisible();
-
     // The first phase starts from the spec's main button.
-    await specTab(page).getByRole("button", { name: /^Next: Requirements/ }).click();
+    await specTab(page).getByRole("button", { name: /^Start Requirements/ }).click();
     await expect(page).toHaveTitle(/greeting · Requirements/);
 
     // The fake asks a question: the box says so, and its button puts the
@@ -107,15 +105,15 @@ test("a phase chat opens beside its spec, and the box and the ⋯ menu say what 
 
     // Its document is written: the box says so, and what comes next.
     await expect(specTab(page).getByText(/requirements\.md is written\./)).toBeVisible({ timeout: 30_000 });
-    await expect(specTab(page).getByText(/start Design with the button at the top/)).toBeVisible();
+    await expect(specTab(page).getByText(/When it is right, start Design\./)).toBeVisible();
 
     // The main button starts Design in a new chat, the spec beside it.
-    await specTab(page).getByRole("button", { name: /^Next: Design/ }).click();
+    await specTab(page).getByRole("button", { name: /^Start Design/ }).click();
     await expect(page).toHaveTitle(/greeting · Design/);
     await expect(page).toHaveURL(sessionWithSpec("greeting"));
 
     await answerQuestion(page);
-    await expect(specTab(page).getByRole("button", { name: /^Next: Tasks/ })).toBeVisible({ timeout: 30_000 });
+    await expect(specTab(page).getByRole("button", { name: /^Start Tasks/ })).toBeVisible({ timeout: 30_000 });
     expect(fs.existsSync(path.join(specFolder("greeting"), "design.md"))).toBe(true);
 
     // The ⋯ menu lists the spec's chats by phase and day, newest first; one goes to that chat.
@@ -168,10 +166,10 @@ test(">spec in a normal chat lists the specs, runs their actions, and ties the c
     // A normal session in the workspace, on the fake runtime.
     await page.goto(eesha.url);
     await pickPlaceItem(page, "Workspace page");
+    await pickRuntime(page, "Fake");
     await page.getByRole("textbox", { name: "What do you want to do?" }).fill("hello");
     await page.getByRole("button", { name: "Start session" }).click();
     await expect(page).toHaveURL(SESSION_ADDRESS);
-    await pickRuntime(page, "fake");
 
     const normal = page.url();
     const reply = page.getByRole("textbox", { name: /^Reply/ });

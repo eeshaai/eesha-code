@@ -6,20 +6,22 @@ import { bridge } from "./bridge";
 
 /*
  * The box over a spec's document on the spec page: one line that says
- * what waits for you now, and at most two buttons.
+ * what waits for you now, and at most two buttons, then the spec's one
+ * main button at the line's end (`end`, from the spec's view).
  *
  * 1. The agent asked a question (the server's spec run says so, or the
  *    chat beside the spec waits): "Go to the question" puts the cursor
  *    in that chat, where the question is.
  * 2. The agent is working: the document updates as it writes.
- * 3. The chat's phase wrote its document: read it, add notes, then start
- *    the next phase with the button at the top of the spec. Open notes
- *    can be put in the message box.
+ * 3. Nothing runs: read the last document written, then start the next
+ *    phase with the button at the end of this line. Open notes can be
+ *    put in the message box.
  * 4. Every phase is done.
  *
- * The box never starts anything itself: the one main button is in the
- * spec's header. It reads its facts from the server (`API.sddWidget`)
- * and reads them again when a spec changes.
+ * The main button is the spec view's own (Start Requirements): this box
+ * only draws it where the line says to press it. It reads its facts
+ * from the server (`API.sddWidget`) and reads them again when a spec
+ * changes.
  */
 
 /** What the spec view says that can move the box's numbers. */
@@ -41,6 +43,9 @@ export interface SpecBoxProps {
 
     /** Puts the cursor in the chat's message box. */
     onGoToChat(): void;
+
+    /** The spec's main button, at the end of the line. */
+    end?: React.ReactNode;
 }
 
 function plural(count: number, word: string): string {
@@ -48,7 +53,7 @@ function plural(count: number, word: string): string {
     return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
 
-export default function SpecBox({ workspace, spec, folder, phase, chatWaits, onGoToChat }: SpecBoxProps) {
+export default function SpecBox({ workspace, spec, folder, phase, chatWaits, onGoToChat, end }: SpecBoxProps) {
 
     const [view, setView] = useState<SpecWidgetView | undefined>();
     const [problem, setProblem] = useState<string | undefined>();
@@ -103,10 +108,10 @@ export default function SpecBox({ workspace, spec, folder, phase, chatWaits, onG
     }, [workspace, spec, folder, phase]);
 
     if (problem)
-        return <div className="eesha-spec-box eesha-spec-box--quiet">{problem}</div>;
+        return <div className="eesha-spec-box eesha-spec-box--quiet"><span className="eesha-spec-box__text">{problem}</span>{end}</div>;
 
     if (!view)
-        return null;
+        return <div className="eesha-spec-box"><span className="eesha-spec-box__text" />{end}</div>;
 
     const next = view.next;
     const doc = view.doc;
@@ -117,6 +122,7 @@ export default function SpecBox({ workspace, spec, folder, phase, chatWaits, onG
                 <StatusDot tone="waiting" label="waiting for you" />
                 <span className="eesha-spec-box__text">The agent asked a question and waits for your answer in the chat.</span>
                 <Button type="button" size="sm" variant="primary" onClick={onGoToChat}>Go to the question</Button>
+                {end}
             </div>
         );
 
@@ -125,16 +131,21 @@ export default function SpecBox({ workspace, spec, folder, phase, chatWaits, onG
             <div className="eesha-spec-box eesha-spec-box--working" role="status">
                 <StatusDot tone="working" label="working" />
                 <span className="eesha-spec-box__text">The agent is working on this spec. The document updates as it writes.</span>
+                {end}
             </div>
         );
+
+    // The last document written: what to read before the next phase starts.
+    const lastDone = [...view.phases].reverse().find(one => one.status === "done");
+    const readText = lastDone ? `Read the ${lastDone.label.toLowerCase()} below. ` : "";
 
     const nextText = !next
         ? "Every phase is done."
         : next.blocked
             ? `${next.label} cannot start yet: ${next.blocked}`
             : next.plan
-                ? `Next: ${next.label}. It runs from the plan, wave by wave - start it with the button at the top.`
-                : `When it reads right, start ${next.label} with the button at the top.`;
+                ? `${readText}${next.label} runs from the plan, wave by wave.`
+                : `${readText}When it is right, start ${next.label}.`;
 
     const docText = doc
         ? [
@@ -160,6 +171,7 @@ export default function SpecBox({ workspace, spec, folder, phase, chatWaits, onG
                     </Button>
                 )
                 : null}
+            {end}
         </div>
     );
 }

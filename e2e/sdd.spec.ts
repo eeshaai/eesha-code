@@ -17,7 +17,10 @@ let eesha: Eesha;
 
 test.beforeAll(async ({ browser }) => {
 
-    eesha = await startEesha();
+    // Fake is the default runtime: a spec's phases run on the default,
+    // since the built-in styles name no runtime and the spec page has no
+    // runtime picker.
+    eesha = await startEesha({ ai: { "ai@1": { provider: "fake" } } });
 
     const page = await browser.newPage();
 
@@ -43,21 +46,13 @@ function specTab(page: Page) {
     return page.getByRole("region", { name: "Editor" });
 }
 
-/** Picks what every phase of the spec runs on, in the spec tab's header. */
-async function pickSpecRuntime(page: Page, runtime: string): Promise<void> {
-
-    await specTab(page).getByRole("button", { name: /^Runtime:/ }).click();
-    await page.getByRole("menuitemradio", { name: runtime, exact: true }).click();
-    await expect(specTab(page).getByRole("button", { name: `Runtime: ${runtime}` })).toBeVisible();
-}
-
 /**
  * Presses Next for a phase. The page moves to the new chat the phase
  * runs in - the spec tab beside it - which the page title names.
  */
 async function next(page: Page, spec: string, phase: string, chat = phase): Promise<void> {
 
-    await specTab(page).getByRole("button", { name: new RegExp(`^Next: ${phase}`) }).click();
+    await specTab(page).getByRole("button", { name: new RegExp(`^Start ${phase}`) }).click();
     await expect(page).toHaveTitle(new RegExp(`${spec} · ${chat}`));
     await expect(page).toHaveURL(sessionWithSpec(spec));
 }
@@ -84,7 +79,6 @@ test("a spec runs every phase on the fake runtime", async ({ page }) => {
 
     await page.goto(eesha.url);
     await newSpec(page, "greeting");
-    await pickSpecRuntime(page, "fake");
 
     // Requirements: started by Next, in a chat of its own.
     await next(page, "greeting", "Requirements");
@@ -95,7 +89,7 @@ test("a spec runs every phase on the fake runtime", async ({ page }) => {
     await expect(specTab(page).getByRole("button", { name: "Go to the question" })).toBeVisible();
 
     await answerQuestion(page);
-    await expect(specTab(page).getByRole("button", { name: /^Next: Design/ })).toBeVisible();
+    await expect(specTab(page).getByRole("button", { name: /^Start Design/ })).toBeVisible();
     await expect(specTab(page).getByText(/requirements\.md is written\./)).toBeVisible();
 
     const requirements = fs.readFileSync(path.join(specFolder("greeting"), "requirements.md"), "utf8");
@@ -106,7 +100,7 @@ test("a spec runs every phase on the fake runtime", async ({ page }) => {
     // Design and Tasks: each started by Next, each asks once. Next moves
     // the page to the new chat of the phase it starts, so its question
     // shows with no click on anything.
-    for (const [title, after] of [["Design", /^Next: Tasks/], ["Tasks", /^Next: Implementation/]] as const) {
+    for (const [title, after] of [["Design", /^Start Tasks/], ["Tasks", /^Start Implementation/]] as const) {
 
         await next(page, "greeting", title);
         await answerQuestion(page);
@@ -133,10 +127,8 @@ test("a spec runs every phase on the fake runtime", async ({ page }) => {
     // spec has stopped working: while a wave runs, SDD refuses it.
     await expect(specTab(page).getByRole("button", { name: "Stop", exact: true })).toBeHidden({ timeout: 30_000 });
 
-    // The Implementation chat runs on the spec's AI: its box has no Model
-    // button, while the spec tab's header has one.
+    // The Implementation chat runs on the spec's AI: its box has no Model button.
     await expect(page.getByRole("main").getByRole("button", { name: /^Model:/ })).toHaveCount(0);
-    await expect(specTab(page).getByRole("button", { name: /^Model:/ })).toBeVisible();
 
     const reply = page.getByRole("textbox", { name: /^Reply/ });
 
@@ -147,9 +139,10 @@ test("a spec runs every phase on the fake runtime", async ({ page }) => {
 
     // The Sessions section has one row for the spec, linked to a phase
     // chat with the spec as a tab; the phase chats have no rows of their own.
+    // A phase chat's address is `/<workspace>/<spec>/<session>`.
     await expect(sessions(page).getByRole("link", { name: /^greeting/ }))
-        .toHaveAttribute("href", /^\/\?chat=[^&]+&spec=greeting$/);
-    await expect(sessions(page).locator('a[href^="/?chat="]')).toHaveCount(1);
+        .toHaveAttribute("href", /^\/[^/?]+\/greeting\/[^/?]+$/);
+    await expect(sessions(page).locator('a[href*="/greeting/"]')).toHaveCount(1);
 
     // The spec's ⋯ menu lists its other views and its chats.
     await specTab(page).getByRole("button", { name: "More of this spec" }).click();
@@ -195,12 +188,11 @@ test("at Agent's Choice a phase's write asks with a card in the phase chat", asy
 
     await page.goto(eesha.url);
     await newSpec(page, "asking");
-    await pickSpecRuntime(page, "fake");
 
     // Requirements at Auto: it writes with no card.
     await next(page, "asking", "Requirements");
     await answerQuestion(page);
-    await expect(specTab(page).getByRole("button", { name: /^Next: Design/ })).toBeVisible();
+    await expect(specTab(page).getByRole("button", { name: /^Start Design/ })).toBeVisible();
 
     // The level is per runtime, for every session on the server: set in
     // this phase chat's box, it holds for the next phase's chat too.
@@ -217,7 +209,7 @@ test("at Agent's Choice a phase's write asks with a card in the phase chat", asy
 
     await allow.click();
 
-    await expect(specTab(page).getByRole("button", { name: /^Next: Tasks/ })).toBeVisible();
+    await expect(specTab(page).getByRole("button", { name: /^Start Tasks/ })).toBeVisible();
     expect(fs.existsSync(path.join(specFolder("asking"), "design.md"))).toBe(true);
 
     // Back to Auto, for whatever runs on this server next.

@@ -127,14 +127,14 @@ export function shortcutList(mac: boolean): ShortcutGroup[] {
                 { keys: `${mod}+Shift+O`, does: "New session" },
                 { keys: `${alt}+↑ / ${alt}+↓`, does: "The session above or below in the list" },
                 { keys: `${mod}+K`, does: "Search sessions" },
-                { keys: `${mod}+B`, does: "Show or hide the panel beside the strip (the session list, or the specs)" }
+                { keys: `${mod}+B`, does: "Show or hide the workspace panel (sessions and specs)" }
             ]
         },
         {
             title: "Panels and editor",
             rows: [
-                { keys: `${mod}+Shift+E`, does: "Show or hide the File explorer panel" },
-                { keys: `${mod}+Shift+G`, does: "Show or hide the Git panel (needs a workspace)" },
+                { keys: `${mod}+Shift+E`, does: "Show or hide the Files section" },
+                { keys: `${mod}+Shift+G`, does: "Show or hide the Git section (needs a workspace)" },
                 { keys: `${mod}+Shift+U`, does: "Show or hide the Logs tab" },
                 { keys: `${mod}+P`, does: "Find a file in this session's workspace and open it (needs a workspace)" }
             ]
@@ -151,7 +151,7 @@ export function shortcutList(mac: boolean): ShortcutGroup[] {
         {
             title: "Git",
             rows: [
-                { keys: `${mod}+Enter`, does: "Commit, in the Git panel's message box" }
+                { keys: `${mod}+Enter`, does: "Commit, in the Git section's message box" }
             ]
         },
         {

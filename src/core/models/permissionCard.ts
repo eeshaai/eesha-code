@@ -35,6 +35,14 @@ export const LEVEL_NAMES: Readonly<Record<PermissionLevel, string>> = {
     auto: "Auto"
 };
 
+/** A level's few words on the Permissions button, after its name: "Auto · never asks". */
+export const LEVEL_SHORT: Readonly<Record<PermissionLevel, string>> = {
+    manual: "asks except reads",
+    agent: "asks every time",
+    semi: "asks before commands",
+    auto: "never asks"
+};
+
 /** The line under a level in the menu - as drawn on the approved canvas. */
 export function levelHint(level: PermissionLevel, acp: boolean): string {
 

@@ -1,3 +1,4 @@
+import { runtimeName } from "../shared/runtimeNames";
 import { type ChatRow, folderKey, placeKey, type RecentSpecView, type SpecRowView, type Workspace, workspaceKey } from "../server/protocol";
 import { newestSpecChat } from "./chatGroups";
 import { recentList, waitingChats } from "./startView";
@@ -107,5 +108,5 @@ export function startSpecFacts(spec: RecentSpecView, workspaces: readonly Worksp
 /** The workspace's runtime and model, as the grey line says them: `copilot · sonnet`. Nothing: the server's default. */
 export function runtimeText(workspace: Pick<Workspace, "runtime" | "model">): string | undefined {
 
-    return workspace.runtime ? `${workspace.runtime}${workspace.model ? ` · ${workspace.model}` : ""}` : undefined;
+    return workspace.runtime ? `${runtimeName(workspace.runtime)}${workspace.model ? ` · ${workspace.model}` : ""}` : undefined;
 }

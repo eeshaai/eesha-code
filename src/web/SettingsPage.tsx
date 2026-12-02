@@ -5,9 +5,10 @@ import { API, SettingsChange, SettingsView, ThemeChoice } from "../server/protoc
 import { bridge } from "./bridge";
 import ConnectorsPage from "./ConnectorsPage";
 import FolderPicker from "./FolderPicker";
-import MemoryPage, { MemoryConnector } from "./MemoryPage";
+import MemoryPage from "./MemoryPage";
 import { FIRST_SECTION, type SettingsSection, settingsAddress } from "./pageRoute";
 import { shortPath } from "./shortPath";
+import { runtimeName } from "../shared/runtimeNames";
 import { applyFontSize } from "./theme";
 import { WorktreeFolders } from "./WorktreeLine";
 
@@ -19,8 +20,9 @@ import { WorktreeFolders } from "./WorktreeLine";
  *               folder… opens the folder picker), the port (with Pick a
  *               free port), and the whole settings.json text box for
  *               everything else.
- *   Connectors  ConnectorsPage.tsx, with the Memory block of MemoryPage.tsx under it.
- *   Memory      MemoryPage.tsx: every saved memory, to add, edit and delete.
+ *   Connectors  ConnectorsPage.tsx.
+ *   Memory      MemoryPage.tsx: the memory settings, then every saved
+ *               memory, to add, edit and delete.
  *   Runtimes    one card per runtime: its program, Set as default,
  *               the Enabled / Disabled switch, and its denied tools. Add a runtime below
  *               them, and Remove on the ones added.
@@ -38,8 +40,9 @@ import { WorktreeFolders } from "./WorktreeLine";
  * GeneralSettings, RuntimeSettings, HooksSettings, FeatureSettings and StorageSettings
  * for the sections. This file asks the server and keeps what is typed.
  *
- * A simple control writes its change at once; the text box writes on
- * Save. The server checks every change the way the engine reads the file,
+ * A simple control writes its change at once - a box (the port, a
+ * runtime's denied tools) when you leave it or press Enter; the
+ * settings.json text box writes on its own Save, right under it. The server checks every change the way the engine reads the file,
  * and refuses one it would fail on.
  */
 
@@ -377,7 +380,9 @@ export default function SettingsPage({ section: asked, phase2 }: {
             if (answer.problem || !answer.port)
                 return setProblem(answer.problem ?? "The server gave no port.");
 
+            // Picked is kept: every control on this page saves at once.
             setPort(String(answer.port));
+            change({ port: answer.port });
 
         } catch (error) {
 
@@ -404,12 +409,11 @@ export default function SettingsPage({ section: asked, phase2 }: {
         <SettingsFrame sections={sections} current={section} title={title}>{body}</SettingsFrame>
     );
 
-    // Connectors keeps its own page, with its own saving. Memory is a
-    // connector too: its choices sit under the others.
+    // Connectors keeps its own page, with its own saving.
     if (section === "connectors")
-        return frame(<><ConnectorsPage /><MemoryConnector /></>);
+        return frame(<ConnectorsPage />);
 
-    // Memory keeps its own page too: the memories are not in settings.json.
+    // Memory keeps its own page too, its settings and its memories: they are not in settings.json.
     if (section === "memory")
         return frame(<MemoryPage />);
 
@@ -486,6 +490,8 @@ export default function SettingsPage({ section: asked, phase2 }: {
             {/* Storage clears folders: nothing there is written to settings.json. */}
             <SettingsIntro
                 file={section !== "storage" ? view.file : undefined}
+                fileShort={shortPath(view.file)}
+                {...(section === "general" ? { savedNote: "Every change here is saved at once, except the settings.json box, which has its own Save." } : {})}
                 fileProblem={view.problem}
                 textBoxHref={section === "general" ? undefined : settingsAddress("general")}
                 problem={problem} />
@@ -547,6 +553,7 @@ export default function SettingsPage({ section: asked, phase2 }: {
                     <RuntimeSettings
                         runtimes={listed.map(runtime => ({
                             id: runtime.id,
+                            name: runtimeName(runtime.id),
                             own: Boolean(runtime.own),
                             shown: runtime.shown,
                             found: runtime.found,

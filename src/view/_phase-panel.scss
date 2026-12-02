@@ -310,6 +310,13 @@
         color: var(--color-fg-muted);
         opacity: 0.6;
     }
+
+    // "next" after the phase to start next.
+    &__next {
+        font-size: var(--font-size-xs);
+        font-weight: normal;
+        color: var(--color-fg-muted);
+    }
 }
 
 // The box a Logs tab's panel fills - the same in both panels, since

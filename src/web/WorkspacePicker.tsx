@@ -2,6 +2,7 @@ import React, { useMemo } from "react";
 
 import { LibraryMenu, type MenuEntry, StatusDot, UiIcon } from "../view/ui";
 import { type ChatRow, mainFolderOf, type Workspace, worktreeOpen } from "../server/protocol";
+import { runtimeName } from "../shared/runtimeNames";
 import { type Aliases, chatsIn, deleteWhere, type FolderGroup, groupChats, NO_FOLDER } from "./chatGroups";
 import { chatAddress, goTo, workspaceAddress } from "./pageRoute";
 import { loadPanelPlace, savePanelPlace } from "./sideState";
@@ -25,9 +26,11 @@ import { loadPanelPlace, savePanelPlace } from "./sideState";
  *    is a link, so a middle-click opens its page in a new tab; see
  *    `placeLink` for why "No workspace" is not.
  * 2. The shown workspace's actions: its page, Edit, Rename, Next work
- *    item, Archive or Unarchive, Delete all sessions, Remove from list.
- *    "No workspace" has only Delete all sessions.
+ *    item, Finish work item.
  * 3. Add a workspace.
+ * 4. The ones that take something away, in red: Archive (Unarchive is
+ *    not red), Delete all sessions, Remove from list. "No workspace" has
+ *    only Delete all sessions.
  */
 
 /** Which workspace the page shows, and every place the menu offers. */
@@ -58,7 +61,9 @@ export function useShownPlace(chats: readonly ChatRow[], workspaces: readonly Wo
 
     }, [chats, workspaces]);
 
-    const kept = useMemo(loadPanelPlace, []);
+    // Read on every draw, not once: the header, the Sessions section and
+    // the start page's box must all show the place picked last.
+    const kept = loadPanelPlace();
     const shownKey = [place, kept].find(key => key !== undefined && groups.some(group => group.key === key))
         ?? groups.find(group => group.workspace && !group.hidden)?.key
         ?? "";
@@ -81,7 +86,7 @@ export function placeLink(group: Pick<FolderGroup, "key" | "workspace">): string
 /** A workspace's folders and runtime as lines, for the hover text of its name. */
 function workspaceLines(workspace: Workspace): string {
 
-    const runtime = workspace.runtime ? `${workspace.runtime}${workspace.model ? ` · ${workspace.model}` : ""}` : "the server's default runtime";
+    const runtime = workspace.runtime ? `${runtimeName(workspace.runtime)}${workspace.model ? ` · ${workspace.model}` : ""}` : "the server's default runtime";
     const extras = workspace.folders.slice(1);
 
     return [
@@ -161,7 +166,8 @@ export default function WorkspacePicker({ chats, workspaces, place, branch, onAd
     const placeItem = (group: FolderGroup): MenuEntry => ({
         label: group.label,
         icon: group.workspace ? "workspace" : "folder-off",
-        end: group.key === shownKey ? "shown" : groupDot(chatsIn(chats, group.key)),
+        // The shown place has a tick; the others a dot when a session there is working or waiting.
+        end: group.key === shownKey ? <UiIcon name="check" size="sm" /> : groupDot(chatsIn(chats, group.key)),
         href: placeLink(group),
         onSelect: () => pick(group)
     });
@@ -172,6 +178,17 @@ export default function WorkspacePicker({ chats, workspaces, place, branch, onAd
         if (here.length)
             onDeleteMany(here.map(chat => chat.chatId), deleteWhere(shown.label));
     };
+
+    // Last, after a line: what takes something away, in red.
+    const lastGroup: MenuEntry[] = [
+        ...(workspace
+            ? [workspace.archived
+                ? { label: "Unarchive workspace", icon: "unarchive" as const, onSelect: () => onArchiveWorkspace(shownKey, false) }
+                : { label: "Archive workspace", icon: "archive" as const, danger: true, onSelect: () => onArchiveWorkspace(shownKey, true) }]
+            : []),
+        ...(here.length ? [{ label: "Delete all sessions", icon: "clear-all" as const, danger: true, onSelect: deleteHere }] : []),
+        ...(workspace && !here.length ? [{ label: "Remove from list", icon: "list-remove" as const, danger: true, onSelect: () => onRemoveFolder(shownKey) }] : [])
+    ];
 
     const menu: MenuEntry[] = [
         { heading: "Go to" },
@@ -188,15 +205,9 @@ export default function WorkspacePicker({ chats, workspaces, place, branch, onAd
             : []),
         ...(workspace && !workspace.archived ? [{ label: "Next work item", icon: "next-step" as const, onSelect: () => onNextItem(workspace) }] : []),
         ...(workspace && worktreeOpen(workspace.worktree) ? [{ label: "Finish work item...", icon: "check" as const, onSelect: () => onFinishWorkItem(workspace) }] : []),
-        ...(workspace
-            ? [workspace.archived
-                ? { label: "Unarchive workspace", icon: "unarchive" as const, onSelect: () => onArchiveWorkspace(shownKey, false) }
-                : { label: "Archive workspace", icon: "archive" as const, onSelect: () => onArchiveWorkspace(shownKey, true) }]
-            : []),
-        ...(here.length ? [{ label: "Delete all sessions", icon: "clear-all" as const, onSelect: deleteHere }] : []),
-        ...(workspace && !here.length ? [{ label: "Remove from list", icon: "list-remove" as const, onSelect: () => onRemoveFolder(shownKey) }] : []),
         "divider",
-        { label: "Add a workspace...", icon: "folder-new", onSelect: onAddFolder }
+        { label: "Add a workspace...", icon: "folder-new", onSelect: onAddFolder },
+        ...(lastGroup.length ? ["divider" as const, ...lastGroup] : [])
     ];
 
     const tip = workspace

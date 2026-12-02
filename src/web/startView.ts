@@ -1,4 +1,5 @@
 import { type ChatRow, folderKey, newestAt, type Workspace, workspaceKey } from "../server/protocol";
+import { runtimeName } from "../shared/runtimeNames";
 import { type Aliases, folderName, groupChats, NO_ALIASES, NO_FOLDER } from "./chatGroups";
 
 /*
@@ -37,12 +38,6 @@ export function recentList<T extends Row>(chats: readonly T[], count: number = S
 export function lastChat<T extends Row>(chats: readonly T[]): T | undefined {
 
     return recentList(chats, 1)[0];
-}
-
-/** The folder used last: the first folder of the newest session that has one. */
-export function lastFolder(chats: readonly Row[]): string | undefined {
-
-    return newestFirst(chats.filter(chat => chat.folders.length > 0))[0]?.folders[0];
 }
 
 /** What a session's workspace is called on this page: its first folder's name or alias, else "No workspace". */
@@ -120,5 +115,5 @@ export function defaultsText(folder: string | undefined, workspaces: readonly Wo
     if (!found?.runtime)
         return undefined;
 
-    return found.model ? `${found.runtime} · ${found.model}` : found.runtime;
+    return found.model ? `${runtimeName(found.runtime)} · ${found.model}` : runtimeName(found.runtime);
 }

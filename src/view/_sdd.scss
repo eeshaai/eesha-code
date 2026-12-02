@@ -28,6 +28,24 @@
         margin-right: auto;
     }
 
+    // Under the steps, on a line of its own: opens the prompt the next
+    // phase will run, while another phase's document is on screen.
+    &__prompt-link {
+        flex: 1 0 100%;
+        padding: 0 var(--spacing-md);
+        border: none;
+        background: none;
+        color: var(--color-link);
+        font: inherit;
+        font-size: var(--font-size-sm);
+        text-align: left;
+        cursor: pointer;
+
+        &:hover {
+            text-decoration: underline;
+        }
+    }
+
     // What the reader wants before they start reading: how much has been
     // said about this document, and how much of it has moved. Lives in the
     // space folding the path up the line freed.

@@ -7,7 +7,7 @@
  * Part of SddRunView - see runState.tsx for how the parts fit.
  */
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { useContext, useMemo, useRef, useState } from "react";
 import { Components } from "react-markdown";
 import { CopyButton, Button, Checkbox, CommentBox, UiIcon } from "../../view/ui";
 import Markdown, { CodeFence } from "../../view/Markdown";
@@ -20,6 +20,7 @@ import { fileName, NEXT_TITLE, highlightEars, labelOf, OutlineList, WaveBadge, T
 import type { RunState } from "./runState";
 import type { ImplementState } from "./implementState";
 import type { DocEditing } from "./docEditing";
+import { SpecPageContext } from "./specPage";
 
 /**
  * The task ids on the Next button. A big first wave would stretch the
@@ -37,6 +38,9 @@ function idsOnButton(ids: string[]) {
 }
 
 export function useDocParts(ctx: RunState & ImplementState & DocEditing) {
+
+    /** The page around the spec: what was typed in the box beside it. */
+    const page = useContext(SpecPageContext);
 
     const {
         specStages, documents, requestDocument, saveDocument, gate, decide, isRunning, startPhase,
@@ -429,10 +433,11 @@ export function useDocParts(ctx: RunState & ImplementState & DocEditing) {
      * and tasks remain. While something runs, what is running and Stop.
      * Starting a phase needs no run, only the files.
      *
-     * All three read "Next: <phase>". They are the same act from the
-     * reader's side - move the spec on one step - and calling one of
-     * them Start suggested a beginning rather than the next thing in a
-     * sequence that is already under way.
+     * All three read "Start <phase>", the words the box over the
+     * document uses: "When it is right, start Requirements." On the spec
+     * page the button sits at the end of that box's line, not in the
+     * header (SddRunView.tsx), so the steps get the header's whole
+     * width.
      */
     const startAll = planStage && !position && openWork.length > 0;
 
@@ -455,7 +460,7 @@ export function useDocParts(ctx: RunState & ImplementState & DocEditing) {
 
                     decide(true);
                 }}>
-                Next: {labelOf(specStages, boundary)}
+                Start {labelOf(specStages, boundary)}
             </Button>
         )
         : isRunning && yourTurn !== undefined
@@ -529,10 +534,14 @@ export function useDocParts(ctx: RunState & ImplementState & DocEditing) {
                                 : undefined)}
                         onClick={() => {
 
+                            // What was typed in the box beside the spec goes along: the phase's first note.
+                            const note = page.note?.().trim();
+
                             followNext(boundary);
-                            startPhase(boundary);
+                            startPhase(boundary, undefined, note || undefined);
+                            page.noteSent?.();
                         }}>
-                        Next: {labelOf(specStages, boundary)}
+                        Start {labelOf(specStages, boundary)}
                     </Button>
                 )
                 : startAll
@@ -556,7 +565,7 @@ export function useDocParts(ctx: RunState & ImplementState & DocEditing) {
 
                                 setLaunched(nextUp?.id);
                             }}>
-                            Next: {planLabel}{nextStep.length ? ` ${idsOnButton(nextStep.map(unit => unit.id))}` : ""}
+                            Start {planLabel}{nextStep.length ? ` ${idsOnButton(nextStep.map(unit => unit.id))}` : ""}
                         </Button>
                     )
                     : null;
@@ -599,18 +608,21 @@ export function useDocParts(ctx: RunState & ImplementState & DocEditing) {
      * reachable from their own rows - and the file name, which is in
      * the tab it is about (see `pathLine`).
      */
+    // What the frontmatter says, in the header rather than as a row of
+    // chips inside the document.
+    const metaChip = shownTab !== "prompt" && !executionLens && meta.length > 0
+        ? (
+            <span
+                className="sdd-doc__meta"
+                title={meta.map(([key, value]) => key + ": " + value).join("\n")}>
+                {(meta.find(([key]) => key === "type") ?? meta[0])[1]}
+            </span>
+        )
+        : null;
+
     const actions = (
         <>
-            {/* What the frontmatter says, in the header rather than as a
-                row of chips inside the document. */}
-            {shownTab !== "prompt" && !executionLens && meta.length > 0 && (
-                <span
-                    className="sdd-doc__meta"
-                    title={meta.map(([key, value]) => key + ": " + value).join("\n")}>
-                    {(meta.find(([key]) => key === "type") ?? meta[0])[1]}
-                </span>
-            )}
-
+            {metaChip}
             {primary}
         </>
     );
@@ -1321,7 +1333,7 @@ export function useDocParts(ctx: RunState & ImplementState & DocEditing) {
     return {
         renderers, renderRevision, detailComponents, markdownComponents, railsAllowed, outlineRail,
         notesRail, items, card, currentLabel, nameOf, startAll, blockedNext, primary, pathLine,
-        actions, outlineToggle, docTools, docInfo, promptTools, promptOutlineRail, openTasks,
+        metaChip, actions, outlineToggle, docTools, docInfo, promptTools, promptOutlineRail, openTasks,
         setOpenTasks, toggleOpen, detailsToggle, taskDetails, runControl, taskBox, groupRow,
         taskTree, unitRow
     } as const;

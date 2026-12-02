@@ -74,11 +74,16 @@ export function useRunState(props: SddViewProps) {
      * document still has its log and its prompt.
      *
      * The fallback chain is only for before anyone has picked: the
-     * document at a parked gate (advancing approves it), then the
-     * position, then anything that exists.
+     * document at a parked gate (advancing approves it), then - while
+     * nothing runs - the last document written, then the position, then
+     * anything that exists. The last document comes before the position:
+     * a phase not started yet has only its prompt to show, and the
+     * reader should first read what the next phase works from (a new
+     * spec opens on its idea, not on the Requirements prompt).
      */
     const landed = chosen
         ?? (gate ? underReview(specStages) : undefined)
+        ?? (!isRunning ? underReview(specStages) : undefined)
         ?? specStages.find(stage => stage.name === position?.name)
         ?? underReview(specStages);
 

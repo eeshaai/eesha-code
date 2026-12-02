@@ -4,6 +4,10 @@ import { Button, Input, Select, UiIcon } from "../view/ui";
 import { API, FolderListing } from "../server/protocol";
 import { bridge } from "./bridge";
 import { useFolderBrowser } from "./FolderPicker";
+import { shortPath } from "./shortPath";
+
+/** A folder's path in a folder choice is cut in the middle past this many letters. */
+const FOLDER_LABEL_MAX = 56;
 
 /*
  * The folder part of the workspace window (WorkspaceDialog.tsx): a list
@@ -71,7 +75,8 @@ export function FolderChoice({ recent, value, skip = [], placeholder, label, dis
     const withValue = value && !offered.some(one => same(one, value)) ? [value, ...offered] : offered;
 
     const items = [
-        ...withValue.map(one => ({ id: one, label: one })),
+        // A long path is cut in the middle, so the folder's own name stays in view.
+        ...withValue.map(one => ({ id: one, label: shortPath(one, FOLDER_LABEL_MAX) })),
         { id: BROWSE, label: "Browse for another…" }
     ];
 
@@ -165,8 +170,9 @@ function FolderBrowse({ onPick, onCancel }: { onPick(folder: string): void; onCa
             {problem ? <p className="eesha-new-spec-problem" role="alert">{problem}</p> : null}
 
             <div className="eesha-ws-browse-actions">
-                <Button size="sm" variant="secondary" fill="outline" onClick={onCancel}>Cancel</Button>
-                <Button size="sm" variant="primary" disabled={!typed.trim() || loading} onClick={() => onPick(typed.trim())}>Use this folder</Button>
+                {/* Plain buttons: the window's own Add or Save is its one blue button. */}
+                <Button size="sm" variant="secondary" fill="ghost" onClick={onCancel}>Cancel</Button>
+                <Button size="sm" variant="secondary" fill="outline" disabled={!typed.trim() || loading} onClick={() => onPick(typed.trim())}>Use this folder</Button>
             </div>
         </section>
     );

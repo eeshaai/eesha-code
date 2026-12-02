@@ -12,7 +12,7 @@ describe("startText", () => {
 
     it("counts sessions in words", () => {
 
-        expect(sessionsText(0)).toBe("no sessions yet");
+        expect(sessionsText(0)).toBe("No sessions yet");
         expect(sessionsText(1)).toBe("1 session");
         expect(sessionsText(4)).toBe("4 sessions");
     });

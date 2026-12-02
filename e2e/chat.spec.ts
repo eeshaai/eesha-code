@@ -26,30 +26,28 @@ test("the start page loads with no console errors", async ({ page }) => {
 
     await expect(page.getByRole("textbox", { name: "What do you want to do?" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Start session" })).toBeVisible();
-    await expect(page.getByText("No sessions yet.")).toBeVisible();
+    await expect(page.getByText("No sessions yet.", { exact: true })).toBeVisible();
 
     expect(errors).toEqual([]);
 });
 
-test("Start session opens a session with the text in the box, and Send gets the fake's reply", async ({ page }) => {
+test("Start session sends the text in the box, and the fake replies", async ({ page }) => {
 
     const errors = consoleErrors(page);
 
     await page.goto(eesha.url);
-    await pickRuntime(page, "fake");
+    await pickRuntime(page, "Fake");
 
     await page.getByRole("textbox", { name: "What do you want to do?" }).fill("hello fake");
     await page.getByRole("button", { name: "Start session" }).click();
 
     await expect(page).toHaveURL(SESSION_ADDRESS);
 
+    // The text went as the first message, so the Reply box is empty.
     const reply = page.getByRole("textbox", { name: /^Reply/ });
-
-    // Added text ends with a new line, so more can be typed under it.
-    await expect(reply).toHaveValue("hello fake\n");
-    await page.getByRole("button", { name: "Send message" }).click();
-
     const main = page.getByRole("main");
+
+    await expect(reply).toHaveValue("");
 
     await expect(main.getByText("Fake runtime, turn 1. No model is called.")).toBeVisible();
     await expect(main.getByText(/Nothing was written, because this session names no file/)).toBeVisible();

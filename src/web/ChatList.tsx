@@ -381,7 +381,8 @@ export default function ChatList({ chats, loaded, current, place, open, onToggle
             onToggle: () => toggleGroup("chats"),
             toggleTitle: closed.includes("chats") ? "Show the chats" : "Hide the chats",
             rows: otherChats.map(row),
-            emptyText: needle ? "No session has that name." : !loaded ? "Reading the sessions..." : "No sessions here yet.",
+            // On a first run (no sessions, no workspaces) one line says what the list is for.
+            emptyText: needle ? "No session has that name." : !loaded ? "Reading the sessions..." : !chats.length && !workspaces.length ? "No sessions yet. Sessions you write in show up here." : "No sessions here yet.",
             extra: kiroRows.length
                 ? {
                     label: "Kiro sessions",
@@ -442,8 +443,7 @@ export default function ChatList({ chats, loaded, current, place, open, onToggle
             <SessionList
                 title={`Sessions in ${shown.label}`}
                 className="eesha-place__list"
-                groups={list}
-                note={!chats.length && !workspaces.length && loaded ? "Sessions you write in are listed here." : undefined} />
+                groups={list} />
         </Fold>
     );
 }

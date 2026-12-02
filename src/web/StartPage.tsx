@@ -8,7 +8,7 @@ import type { Aliases } from "./chatGroups";
 import { specHref } from "./chatGroups";
 import { chatAddress } from "./pageRoute";
 import { type StartPickBody, useStartPicks } from "./startPicks";
-import { chatFolder, defaultsText, lastChat, lastFolder, recentList, startFolders, stateWord, waitingChats } from "./startView";
+import { chatFolder, defaultsText, lastChat, recentList, startFolders, stateWord, waitingChats } from "./startView";
 import { RECENT_SPECS_COUNT, startSpecFacts } from "./workspaceView";
 
 export type { StartPickBody } from "./startPicks";
@@ -46,11 +46,18 @@ export interface StartPageProps {
     workspaces: readonly Workspace[];
 
     /**
+     * The workspace the header shows. The box starts on it, so a session
+     * started here goes where the header says. Nothing: "No workspace".
+     */
+    headerWorkspace?: Workspace;
+
+    /**
      * Makes a new session in this folder (none: no folder), opens it, and
      * sends `text` there once it is drawn. `pick`: what the box's pickers
-     * changed - nothing when they still show the defaults.
+     * changed - nothing when they still show the defaults. `workspace`:
+     * the header's workspace's key, when the box still shows its folder.
      */
-    onStart(folder: string | undefined, text: string, pick?: StartPickBody): void;
+    onStart(folder: string | undefined, text: string, pick?: StartPickBody, workspace?: string): void;
 
     /** Opens the search window. */
     onSearch(): void;
@@ -127,46 +134,49 @@ function useRecentSpecs(workspaces: readonly Workspace[]): { specs?: RecentSpecs
     return { specs, problem };
 }
 
-export default function StartPage({ chats, loaded, aliases, workspaces, onStart, onSearch, onAddFolder }: StartPageProps): React.JSX.Element {
+export default function StartPage({ chats, loaded, aliases, workspaces, headerWorkspace, onStart, onSearch, onAddFolder }: StartPageProps): React.JSX.Element {
 
     const now = useNow();
     const recentSpecs = useRecentSpecs(workspaces);
     const waiting = useMemo(() => waitingChats(chats), [chats]);
     const recent = useMemo(() => recentList(chats), [chats]);
     const resume = useMemo(() => lastChat(chats), [chats]);
-    const last = useMemo(() => lastFolder(chats), [chats]);
     const folders = useMemo(() => startFolders(chats, workspaces), [chats, workspaces]);
 
-    // Null until a folder is picked by hand: the box follows the last
-    // folder used, which is only known once the list came.
+    // The header's workspace by its main folder, the way the picker lists it.
+    const headerFolder = headerWorkspace?.folders[0];
+
+    // Null until a folder is picked by hand: the box follows the header.
     const [picked, setPicked] = useState<string | null>(null);
     const [text, setText] = useState("");
 
-    const folder = picked ?? last ?? NO_FOLDER_VALUE;
-    const isLast = last !== undefined && folder === last;
+    const folder = picked ?? headerFolder ?? NO_FOLDER_VALUE;
+    const isHeader = headerWorkspace !== undefined && folder === headerFolder;
     const defaults = defaultsText(folder || undefined, workspaces);
 
-    // The last folder is in the picker even when it is not in the list.
+    // The header's folder is in the picker even when it is not in the list (an archived workspace).
     const choices = useMemo(() => {
 
         // One folder can be spelled two ways (`C:\api`, `c:/api`): the
-        // last folder keeps its own spelling, so the picker can show it.
-        const lastKey = last ? folderKey(last) : undefined;
+        // header's folder keeps its own spelling, so the picker can show it.
+        const headerKey = headerFolder ? folderKey(headerFolder) : undefined;
 
-        const list = folders.map(one => ({ path: folderKey(one.path) === lastKey ? last! : one.path, label: one.label }));
+        const list = folders.map(one => folderKey(one.path) === headerKey
+            ? { path: headerFolder!, label: headerWorkspace?.name ?? one.label }
+            : { path: one.path, label: one.label });
 
-        if (last && !list.some(one => one.path === last))
-            list.unshift({ path: last, label: chatFolder({ folders: [last] }, aliases) });
+        if (headerFolder && !list.some(one => one.path === headerFolder))
+            list.unshift({ path: headerFolder, label: headerWorkspace?.name ?? chatFolder({ folders: [headerFolder] }, aliases) });
 
         return list;
-    }, [folders, last, aliases]);
+    }, [folders, headerFolder, headerWorkspace, aliases]);
 
     // The pickers: runtime, model and Permissions level, as in a
-    // session's compose box. Each shows the folder's saved runtime and
+    // session's compose box. Each shows the workspace's saved runtime and
     // model, else the server's runtime, until picked.
-    const picks = useStartPicks(folder ? newestAt(workspaces, folder) : undefined);
+    const picks = useStartPicks(isHeader ? headerWorkspace : folder ? newestAt(workspaces, folder) : undefined);
 
-    const start = () => onStart(folder || undefined, text, picks.pickBody());
+    const start = () => onStart(folder || undefined, text, picks.pickBody(), isHeader ? workspaceKey(headerWorkspace!) : undefined);
 
     const toSession = (chat: ChatRow): StartSession => ({
         id: chat.chatId,
@@ -206,7 +216,6 @@ export default function StartPage({ chats, loaded, aliases, workspaces, onStart,
             folderChoices={choices}
             folder={folder}
             onFolderChange={setPicked}
-            folderNote={isLast ? "your last folder" : undefined}
             defaultsNote={defaults && !picks.ready ? defaults : undefined}
             text={text}
             onTextChange={setText}

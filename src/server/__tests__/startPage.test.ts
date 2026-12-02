@@ -4,7 +4,7 @@ import "./homeGuard";
 import { describe, expect, it } from "vitest";
 
 import { type ChatRow, folderKey } from "../protocol";
-import { chatFolder, defaultsText, lastChat, lastFolder, recentList, startFolders, stateWord, waitingChats } from "../../web/startView";
+import { chatFolder, defaultsText, lastChat, recentList, startFolders, stateWord, waitingChats } from "../../web/startView";
 
 const chat = (chatId: string, at: number, more: Partial<ChatRow> = {}): ChatRow => ({ chatId, title: chatId, at, folders: [], working: false, ...more });
 
@@ -33,14 +33,6 @@ describe("start page", () => {
 
         expect(recentList(chats).map(one => one.chatId)).toEqual(["design", "a"]);
         expect(lastChat(chats)?.chatId).toBe("design");
-    });
-
-    it("finds the last folder used", () => {
-
-        const chats = [chat("a", 1, { folders: ["D:\\old"] }), chat("b", 5), chat("c", 3, { folders: ["D:\\api", "D:\\web"] })];
-
-        expect(lastFolder(chats)).toBe("D:\\api");
-        expect(lastFolder([chat("x", 1)])).toBeUndefined();
     });
 
     it("names a session's folder by its alias, its name, or No folder", () => {

@@ -336,13 +336,13 @@ export default function WorkspaceDialog({ editing, editKey, next, phase2 = false
                         ? (
                             <div className="eesha-ws-folder" title="Sessions are listed under this folder, so it cannot change.">
                                 <span className="eesha-ws-path">{mainFolder}</span>
-                                <span className="eesha-ws-tag">{worktreeOpen(base?.worktree) ? "Its worktree is made from here" : "SDD specs here"}</span>
+                                <span className="eesha-ws-tag">{worktreeOpen(base?.worktree) ? "Its worktree is made from here" : "Specs are kept here"}</span>
                             </div>
                         )
                         : (
                             <div>
                                 <FolderChoice recent={recent} value={mainFolder} skip={folders} label="Main folder" placeholder="Pick the main folder" onPick={pickMain} />
-                                <p className="eesha-ws-hint">New sessions start here. SDD keeps the specs here.</p>
+                                <p className="eesha-ws-hint">New sessions start here. Specs are kept here too.</p>
                             </div>
                         )}
                 </div>
@@ -376,66 +376,65 @@ export default function WorkspaceDialog({ editing, editKey, next, phase2 = false
 
                 <h3 className="eesha-ws-heading">New sessions start with</h3>
 
-                <div className="eesha-ws-start">
-                    <label>
-                        <span>Runtime</span>
-                        <Select
-                            aria-label="Runtime"
-                            size="sm"
-                            sort={false}
-                            hideSearch
-                            disabled={!options}
-                            placeholder="Loading runtimes…"
-                            items={[{ id: NONE, label: `Server default (${defaultName})` }, ...runtimes]}
-                            labelKey="label"
-                            valueKey="id"
-                            value={options ? runtime : undefined}
-                            onChange={id => {
-                                setRuntime(String(id));
-                                setModel(NONE);
-                                setEffort(NONE);
-                            }} />
-                    </label>
+                {/* One row each, the label on the left, like every other row in this window. */}
+                <label className="eesha-workspace-field">
+                    <span>Runtime</span>
+                    <Select
+                        aria-label="Runtime"
+                        size="sm"
+                        sort={false}
+                        hideSearch
+                        disabled={!options}
+                        placeholder="Loading runtimes…"
+                        items={[{ id: NONE, label: `Server default (${defaultName})` }, ...runtimes]}
+                        labelKey="label"
+                        valueKey="id"
+                        value={options ? runtime : undefined}
+                        onChange={id => {
+                            setRuntime(String(id));
+                            setModel(NONE);
+                            setEffort(NONE);
+                        }} />
+                </label>
 
-                    <label>
-                        <span>Model</span>
-                        {listRuntime && !models
-                            // No list known for this runtime yet: the id is typed.
-                            ? <Input size="sm" aria-label="Model" placeholder="Empty: the runtime's default" value={model} onChange={event => pickModel(event.target.value)} />
-                            : (
-                                <Select
-                                    aria-label="Model"
-                                    size="sm"
-                                    sort={false}
-                                    disabled={!listRuntime}
-                                    disabledKey="disabled"
-                                    items={[
-                                        { id: NONE, label: listRuntime ? "Runtime's default" : "Pick a runtime first", disabled: false },
-                                        ...(models ?? [])
-                                    ]}
-                                    labelKey="label"
-                                    valueKey="id"
-                                    value={model}
-                                    onChange={id => pickModel(String(id))} />
-                            )}
-                    </label>
+                <label className="eesha-workspace-field">
+                    <span>Model</span>
+                    {listRuntime && !models
+                        // No list known for this runtime yet: the id is typed.
+                        ? <Input size="sm" aria-label="Model" placeholder="Runtime's default" value={model} onChange={event => pickModel(event.target.value)} />
+                        : (
+                            <Select
+                                aria-label="Model"
+                                size="sm"
+                                sort={false}
+                                disabled={!listRuntime}
+                                disabledKey="disabled"
+                                items={[
+                                    { id: NONE, label: listRuntime ? "Runtime's default" : "Pick a runtime first", disabled: false },
+                                    ...(models ?? [])
+                                ]}
+                                labelKey="label"
+                                valueKey="id"
+                                value={model}
+                                onChange={id => pickModel(String(id))} />
+                        )}
+                </label>
 
-                    <label>
-                        <span>Effort</span>
-                        {/* Greyed out until the model picked lists effort levels. */}
-                        <Select
-                            aria-label="Effort"
-                            size="sm"
-                            sort={false}
-                            hideSearch
-                            disabled={!efforts?.length}
-                            items={[{ id: NONE, label: "Model's default" }, ...(efforts ?? []).map(level => ({ id: level, label: level }))]}
-                            labelKey="label"
-                            valueKey="id"
-                            value={efforts?.includes(effort) ? effort : NONE}
-                            onChange={id => setEffort(String(id))} />
-                    </label>
-                </div>
+                <label className="eesha-workspace-field">
+                    <span>Effort</span>
+                    {/* Greyed out until the model picked lists effort levels. */}
+                    <Select
+                        aria-label="Effort"
+                        size="sm"
+                        sort={false}
+                        hideSearch
+                        disabled={!efforts?.length}
+                        items={[{ id: NONE, label: "Model's default" }, ...(efforts ?? []).map(level => ({ id: level, label: level }))]}
+                        labelKey="label"
+                        valueKey="id"
+                        value={efforts?.includes(effort) ? effort : NONE}
+                        onChange={id => setEffort(String(id))} />
+                </label>
 
                 <div className="eesha-ws-temp">
                     <Checkbox

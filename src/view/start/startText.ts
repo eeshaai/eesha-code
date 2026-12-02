@@ -47,8 +47,8 @@ export function startAgoText(at: number, now: number): string {
     return /^\d+[mhd]$/.test(short) ? `${short} ago` : short;
 }
 
-/** `no sessions yet`, `1 session`, `4 sessions`. */
+/** `No sessions yet`, `1 session`, `4 sessions`. */
 export function sessionsText(count: number): string {
 
-    return count === 0 ? "no sessions yet" : count === 1 ? "1 session" : `${count} sessions`;
+    return count === 0 ? "No sessions yet" : count === 1 ? "1 session" : `${count} sessions`;
 }

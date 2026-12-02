@@ -38,7 +38,7 @@ import SearchDialog from "./SearchDialog";
 import SettingsPage from "./SettingsPage";
 import StartPage, { type StartPickBody } from "./StartPage";
 import WorkspacePage from "./WorkspacePage";
-import WorkspacePicker from "./WorkspacePicker";
+import WorkspacePicker, { useShownPlace } from "./WorkspacePicker";
 import { exportName } from "./exportName";
 import { isMac, modName, shortcutList, shortcutOf, typesText } from "./shortcuts";
 import { applyFontSize, applyTheme } from "./theme";
@@ -1736,6 +1736,9 @@ export default function App() {
     /** The page's workspace, for the header and the Sessions section: the session's workspace, else "" for No workspace - whatever its folders - else a workspace page's. */
     const herePlace = chat ? chatPlace ?? "" : workspacePage ? workspaceAt : undefined;
 
+    /** The workspace the header shows: the start page's box starts a session there. */
+    const headerPlace = useShownPlace(chats, workspaces, herePlace);
+
     /**
      * The repository the footer names the branch of: the one the session's
      * first folder is in (the folder itself or a folder above it), else the
@@ -1922,14 +1925,19 @@ export default function App() {
             end={
                 <>
                     <HeaderButton label="Search sessions" title={`Search sessions (${mod}+K)`} aria-haspopup="dialog" icon="search" onClick={() => setSearching(true)} />
-                    <LibraryMenu
-                        ariaLabel="More"
-                        placement="bottom"
-                        items={[
-                            { label: "Keyboard shortcuts", icon: "keyboard", end: `${mod}+/`, onSelect: () => setShortcuts(true) },
-                            ...(evalsOn ? [{ label: "Evaluator", icon: "diff" as const, href: evalAddress() }] : [])
-                        ]}
-                        trigger={<HeaderButton label="More" icon="more" />} />
+                    {/* A More menu only when it holds two or more items; with one, that item is its own button. */}
+                    {evalsOn
+                        ? (
+                            <LibraryMenu
+                                ariaLabel="More"
+                                placement="bottom"
+                                items={[
+                                    { label: "Keyboard shortcuts", icon: "keyboard", end: `${mod}+/`, onSelect: () => setShortcuts(true) },
+                                    { label: "Evaluator", icon: "diff", href: evalAddress() }
+                                ]}
+                                trigger={<HeaderButton label="More" icon="more" />} />
+                        )
+                        : <HeaderButton label="Keyboard shortcuts" title={`Keyboard shortcuts (${mod}+/)`} aria-haspopup="dialog" icon="keyboard" onClick={() => setShortcuts(true)} />}
                     <HeaderButton label="Settings" href={settingsAddress()} current={settings} icon="settings" />
                 </>
             } />
@@ -2138,7 +2146,8 @@ export default function App() {
                                         loaded={chatsLoaded}
                                         aliases={aliases}
                                         workspaces={workspaces}
-                                        onStart={(folder, text, pick) => void newChat(folder, text, pick, undefined, true)}
+                                        {...(headerPlace.shown.workspace ? { headerWorkspace: headerPlace.shown.workspace } : {})}
+                                        onStart={(folder, text, pick, workspace) => void newChat(folder, text, pick, workspace, true)}
                                         onSearch={() => setSearching(true)}
                                         onAddFolder={() => setFolderWindow({})} />
                                 </main>

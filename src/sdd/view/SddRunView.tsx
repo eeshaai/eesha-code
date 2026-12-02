@@ -62,10 +62,23 @@ export default function SddRunView(props: SddViewProps) {
 
     const {
         widths, saveWidths, setSelectedName, current, setTab, shownTab, full, items,
-        card, actions, tabs, tillDialog, firstTab
+        card, actions, primary, metaChip, tabs, tillDialog, firstTab, position, busy
     } = { ...runState, ...implementState, ...docEditing, ...docParts, ...phaseTabs };
 
     const page = useContext(SpecPageContext);
+
+    // On the spec page the main button sits at the end of the box's line,
+    // the line that says when to press it. The header keeps the steps.
+    const box = page.box ? page.box(primary) : undefined;
+
+    /**
+     * The phase to start next, while another one is on screen and
+     * nothing runs: a link under the steps opens what it will be told.
+     * The page opens on the last document written, not on that prompt.
+     */
+    const promptOfNext = page.box && position && !position.exists && position.prompt && position.name !== current?.name && !busy
+        ? position
+        : undefined;
 
     /** The phase's main view: the one it opens on. The others are in the ⋯ menu. */
     const main = tabs.find(tab => tab.id === firstTab) ?? tabs[0];
@@ -122,6 +135,18 @@ export default function SddRunView(props: SddViewProps) {
 
                 {tillDialog}
 
+                {promptOfNext
+                    ? (
+                        <button
+                            type="button"
+                            className="sdd-view__prompt-link"
+                            title={promptOfNext.prompt}
+                            onClick={() => { setSelectedName(promptOfNext.name); setTab("prompt"); }}>
+                            See the prompt {promptOfNext.label ?? promptOfNext.name} will run
+                        </button>
+                    )
+                    : null}
+
                 {/* The count of changed blocks is not shown in this
                     header. It is on the Doc tab's "What changed" button,
                     which is the thing you press when you read it - a
@@ -129,8 +154,8 @@ export default function SddRunView(props: SddViewProps) {
                     button that acts on it is an offer. */}
             </header>
             )}
-            actions={actions}
-            card={page.box || card ? <>{page.box}{card}</> : undefined}
+            actions={page.box ? metaChip ?? undefined : actions}
+            card={box || card ? <>{box}{card}</> : undefined}
             tabs={tabs}
             activeTab={shownTab}
             onTab={setTab}

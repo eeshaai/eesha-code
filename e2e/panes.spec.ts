@@ -4,7 +4,7 @@ import * as path from "path";
 
 import { expect, type Page, test } from "@playwright/test";
 
-import { addWorkspace, type Eesha, openSection, SESSION_ADDRESS, startEesha } from "./eesha";
+import { addWorkspace, type Eesha, headerPlace, openSection, startEesha } from "./eesha";
 
 /*
  * The Git and File explorer sections of the workspace panel, on a
@@ -29,13 +29,17 @@ test.afterAll(async () => {
     await eesha?.stop();
 });
 
-/** Starts an empty session in the workspace. */
+/**
+ * Starts an empty session in the workspace. Nothing is sent, so it is not
+ * listed yet and keeps its `/?chat=` address: wait for its Reply box.
+ */
 async function openSession(page: Page): Promise<void> {
 
     await page.goto(eesha.url);
     await page.locator("select").filter({ has: page.locator("option", { hasText: "No workspace" }) }).selectOption({ label: "work" });
     await page.getByRole("button", { name: "Start session" }).click();
-    await expect(page).toHaveURL(SESSION_ADDRESS);
+    await expect(page.getByRole("textbox", { name: /^Reply/ })).toBeVisible();
+    await expect(headerPlace(page)).toContainText("work");
 }
 
 test("the Git section lists a new file, shows its diff, and commits it", async ({ page }) => {

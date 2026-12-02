@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 
-import { ACP_LEVEL_NOTE, ACP_LEVELS, LEVEL_NAMES, levelHint, type PermissionLevel, SDK_LEVELS } from "../core/models/permissionCard";
-import { runtimeLabel } from "../view/ChatView";
+import { ACP_LEVEL_NOTE, ACP_LEVELS, LEVEL_NAMES, LEVEL_SHORT, levelHint, type PermissionLevel, SDK_LEVELS } from "../core/models/permissionCard";
+import { runtimeLabel, runtimeOption } from "../view/ChatView";
 import { type ProviderPart, StartPage as LibraryStartPage } from "../view/ui";
 import { type AiOptions, API, type Workspace } from "../server/protocol";
 import { bridge } from "./bridge";
@@ -98,13 +98,14 @@ export function useStartPicks(saved: Pick<Workspace, "runtime" | "model"> | unde
         parts.push({
             id: "runtime",
             title: "Runtime",
-            options: runtimes.map(id => ({ id, name: runtimeLabel(id) })),
+            options: runtimes.map(id => runtimeOption(id)),
             value: runtime,
             onChange: id => { if (id !== runtime) { setRuntimePick(id); setModelPick(undefined); } },
             picked: runtimePick !== undefined
         }, {
             id: "model",
             title: "Model",
+            prefix: "Model:",
             narrow: "cut",
             options: [{ id: AUTO_MODEL, name: AUTO_MODEL }, ...(model !== AUTO_MODEL && !listed.some(one => one.id === model) ? [{ id: model }] : []), ...listed]
                 .filter((one, index, all) => all.findIndex(other => other.id === one.id) === index)
@@ -146,6 +147,7 @@ export function useStartPicks(saved: Pick<Workspace, "runtime" | "model"> | unde
             levels: (levelNow.acp ? ACP_LEVELS : SDK_LEVELS).map(one => ({
                 id: one,
                 name: LEVEL_NAMES[one],
+                short: LEVEL_SHORT[one],
                 hint: levelHint(one, levelNow.acp),
                 note: levelNow.acp && (one === "agent" || one === "semi") ? ACP_LEVEL_NOTE : undefined
             })),

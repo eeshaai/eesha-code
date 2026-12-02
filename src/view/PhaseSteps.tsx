@@ -92,6 +92,11 @@ export default function PhaseSteps({ items, selectedId, onSelect }: PhaseStepsPr
 
                             <span>{item.label}</span>
 
+                            {/* The phase to start next says so, when another one is open. */}
+                            {item.state === "active" && !selected
+                                ? <span className="phase-steps__next" aria-hidden="true">next</span>
+                                : null}
+
                             <span className="sr-only"> - {SPOKEN[item.state]}</span>
 
                             {item.waiting && (

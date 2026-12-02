@@ -34,13 +34,13 @@ test.beforeEach(() => {
     fs.rmSync(path.join(eesha.work, "fake-note.txt"), { force: true });
 });
 
-/** Opens a fake session in the workspace at `level`, and sends "fake write". */
+/** Opens a fake session in the workspace at `level`; Start session sends "fake write". */
 async function fakeWrite(page: Page, level: string): Promise<void> {
 
     await page.goto(eesha.url);
 
     await page.locator("select").filter({ has: page.locator("option", { hasText: "No workspace" }) }).selectOption({ label: "work" });
-    await pickRuntime(page, "fake");
+    await pickRuntime(page, "Fake");
 
     await page.getByRole("button", { name: /^Permissions:/ }).click();
     await page.getByRole("menuitemradio", { name: new RegExp(`^${level}`) }).click();
@@ -49,8 +49,6 @@ async function fakeWrite(page: Page, level: string): Promise<void> {
     await page.getByRole("textbox", { name: "What do you want to do?" }).fill("fake write");
     await page.getByRole("button", { name: "Start session" }).click();
     await expect(page).toHaveURL(SESSION_ADDRESS);
-
-    await page.getByRole("button", { name: "Send message" }).click();
 }
 
 test("at Auto the write runs with no card", async ({ page }) => {

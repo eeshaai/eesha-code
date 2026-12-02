@@ -16,7 +16,7 @@ import { SddCore } from "../SddCore";
  * offer, how to read the answers, and writing the spec folder.
  */
 
-/** One "[style] kind" row of the spec type pick. */
+/** One "kind (style)" row of the spec type pick. */
 export interface SpecTypeOffer {
 
     label: string;
@@ -45,7 +45,7 @@ export async function specTypeOffers(core: SddCore): Promise<{
         logger.warning(`New Spec: style '${one.id}' could not be loaded - ${one.error}`);
 
     const offers = styles.flatMap(style => style.specTypes.map(specType => ({
-        label: `[${style.name}] ${specType.label}`,
+        label: `${specType.label} (${style.name})`,
         id: { styleId: style.id, specTypeId: specType.id }
     })));
 

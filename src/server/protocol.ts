@@ -1269,7 +1269,7 @@ export interface SpecSessionView {
 /** What the New spec window offers - `API.sddOffers`. */
 export interface NewSpecOffers {
 
-    /** The "[style] kind" rows. */
+    /** The "kind (style)" rows. */
     types: { label: string; styleId: string; specTypeId: string }[];
 
     /** Styles in `sdd.styles` that could not be loaded, with why. */

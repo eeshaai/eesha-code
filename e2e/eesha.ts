@@ -194,11 +194,12 @@ export function consoleErrors(page: Page): string[] {
     return errors;
 }
 
-/** Picks a runtime in the compose row's Runtime menu. */
+/** Picks a runtime in the compose row's Runtime menu, by the name it shows: "Fake", "Copilot". */
 export async function pickRuntime(page: Page, runtime: string): Promise<void> {
 
     await page.getByRole("button", { name: /^Runtime:/ }).click();
-    await page.getByRole("menuitemradio", { name: runtime, exact: true }).click();
+    // An item reads the runtime's name, then a line on what it is.
+    await page.getByRole("menuitemradio").filter({ has: page.getByText(runtime, { exact: true }) }).click();
     await expect(page.getByRole("button", { name: `Runtime: ${runtime}` })).toBeVisible();
 }
 

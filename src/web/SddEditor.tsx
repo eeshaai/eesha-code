@@ -9,11 +9,13 @@ import { bridge } from "./bridge";
 import { chatAddress } from "./pageRoute";
 import { sddLine, specLine, type SpecShown } from "./sddLine";
 import SpecBox from "./SpecBox";
+import { readSpecNote, specNoteKey, writeSpecNote } from "./specNote";
 
 /*
  * The SDD editor: a spec as an editor tab, beside a session - the spec
- * page. Its phases and the one main button are in its header; the box
- * over the document says what waits for you (SpecBox.tsx); the ⋯ menu
+ * page. Its phases are in its header; the box over the document says
+ * what waits for you (SpecBox.tsx) and ends with the one main button;
+ * the ⋯ menu
  * holds the other views (Prompt, Logs, Wave graph) and the spec's older
  * chats. The phase's conversation is not here: it is the phase chat, a
  * normal session beside it. Its line to the server is sddLine.ts, set
@@ -110,9 +112,13 @@ export default function SddEditor({ spec, phase, chatWaits, onGoToChat }: {
             ]
             : [];
 
+        const noteKey = specNoteKey(spec.workspace, spec.spec, spec.folder);
+
         return {
-            box: <SpecBox workspace={spec.workspace} spec={spec.spec} folder={spec.folder} phase={phase} chatWaits={chatWaits} onGoToChat={onGoToChat} />,
-            menu
+            box: end => <SpecBox workspace={spec.workspace} spec={spec.spec} folder={spec.folder} phase={phase} chatWaits={chatWaits} onGoToChat={onGoToChat} end={end} />,
+            menu,
+            note: () => readSpecNote(noteKey),
+            noteSent: () => writeSpecNote(noteKey, "")
         };
 
     }, [sessions, spec.workspace, spec.spec, spec.folder, phase, chatWaits, onGoToChat]);
