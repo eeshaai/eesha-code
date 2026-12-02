@@ -1475,7 +1475,7 @@ export class ChatController {
                 // A phase chat's: the files it may not write, the plan it ticks.
                 const extras: TurnExtras = owner ? await owner.extras() : {};
 
-                // Every session somebody answers is told to call finish_turn.
+                // With the finishTurn flag on, every session somebody answers is told to call finish_turn.
                 ai.args = this.withFinishRule(ai.args, workspace);
 
                 const called = await this.callAgent(
@@ -1583,7 +1583,7 @@ export class ChatController {
 
                 const plugins = this.plugins(this.host.owner?.());
 
-                // Every session somebody answers is told to call finish_turn.
+                // With the finishTurn flag on, every session somebody answers is told to call finish_turn.
                 const ai = { ...call.ai, args: this.withFinishRule(call.ai.args, workspace) };
 
                 // Held after the turn, as every turn of a chat is.
@@ -1763,7 +1763,10 @@ export class ChatController {
                 succeeded: result.success,
                 stopped: this.cancelRequested,
                 ...(this.finished ? { finish: this.finished } : {}),
-                offered: this.finishOffered && sessionId !== undefined,
+                // Read now, not when the session started: with the flag
+                // turned off, a session that already has the tool gets no
+                // "carry on" either.
+                offered: this.finishOffered && sessionId !== undefined && this.host.finishTurnOn?.() === true,
                 attended: this.host.unattended?.() !== true,
                 carried: this.carried,
                 ...(ticked ? { ticked } : {})
@@ -1801,18 +1804,18 @@ export class ChatController {
 
     /**
      * `args` with the finish_turn rule after the standing instructions
-     * they already carry, for every session somebody answers - an
-     * evaluation's variant has no finish_turn (see finishTurn.ts). The
-     * runtime reads it only when a session starts. A `file://` value is
-     * read here, the same way `ai@1` reads it, so the rule can go after
-     * its text.
+     * they already carry, for every session somebody answers, while the
+     * `finishTurn` flag is on - an evaluation's variant has no finish_turn
+     * (see finishTurn.ts). The runtime reads it only when a session
+     * starts. A `file://` value is read here, the same way `ai@1` reads
+     * it, so the rule can go after its text.
      */
     private withFinishRule(args: Record<string, unknown>, workspace: string): Record<string, unknown> {
 
         const given = args.systemInstructions;
 
         // Not text: `ai@1` refuses it and says why.
-        if (this.host.unattended?.() === true || (given !== undefined && typeof given !== "string"))
+        if (this.host.finishTurnOn?.() !== true || this.host.unattended?.() === true || (given !== undefined && typeof given !== "string"))
             return args;
 
         const text = resolveSystemInstructions(given, workspace)?.trim();

@@ -2153,9 +2153,9 @@ describe("a phase chat - one SDD made for a phase of a spec", () => {
             ai: { uses: "ai@1", args: { provider: "claude", model: "spec-model", agentMode: "spec" } }
         });
 
-        // Neither the chat's tools pick nor its standing instructions:
-        // only the finish_turn rule every session gets.
-        expect(turn.call()!.ai.args.systemInstructions).toBe(FINISH_TURN_RULE);
+        // Neither the chat's tools pick nor its standing instructions -
+        // and no finish_turn rule with the finishTurn flag off.
+        expect(turn.call()!.ai.args.systemInstructions).toBeUndefined();
         // The phase's document is put aside before the message goes, so
         // "What changed" shows what this turn did.
         expect(events).toEqual(["started", "baseline"]);
@@ -2373,13 +2373,14 @@ describe("a turn the host holds back", () => {
  */
 describe("finish_turn - a turn that ended in the middle of the work", () => {
 
-    /** A chat whose runtime holds its sessions, telling the test each notice. */
+    /** A chat whose runtime holds its sessions, telling the test each notice. The finishTurn flag is on. */
     function held(unattended = false) {
 
         const { host, sessions } = fakeHost();
         const notices: ChatNotice[] = [];
 
         host.notify = (_chat, notice) => { notices.push(notice); };
+        host.finishTurnOn = () => true;
 
         if (unattended)
             host.unattended = () => true;
@@ -2559,6 +2560,45 @@ describe("finish_turn - a turn that ended in the middle of the work", () => {
         calls[2].finish();
 
         await until(() => notices.length === 1);
+    });
+
+    it("with the finishTurn flag off, gives neither the rule nor a carry on, and stops at once when it is turned off", async () => {
+
+        const { host, chat, send, notices } = held();
+
+        host.finishTurnOn = () => false;
+
+        const first = nextTurn("s1");
+
+        await started(chat, send, first);
+
+        expect(first.call()!.ai.args.systemInstructions).toBeUndefined();
+
+        first.finish();
+        await until(() => notices.length === 1);
+
+        expect(notices[0]).toEqual({ kind: "ended", outcome: "done" });
+        expect(runSessionMock).toHaveBeenCalledTimes(1);
+
+        // On when the turn starts, off before it ends: the session got the
+        // rule and the tool, but no "carry on" goes out.
+        host.finishTurnOn = () => true;
+
+        const second = nextTurn("s1");
+
+        send("go on");
+        await until(() => second.call() !== undefined);
+        chat.finishTurnOffered();
+
+        expect(second.call()!.ai.args.systemInstructions).toBe(FINISH_TURN_RULE);
+
+        host.finishTurnOn = () => false;
+        second.finish();
+
+        await until(() => notices.length === 2);
+
+        expect(notices[1]).toEqual({ kind: "ended", outcome: "done" });
+        expect(runSessionMock).toHaveBeenCalledTimes(2);
     });
 
     it("gives an evaluation's variant neither the rule nor a carry on", async () => {

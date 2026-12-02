@@ -153,6 +153,13 @@ export interface ChatHost {
     unattended?(): boolean;
 
     /**
+     * The `finishTurn` feature flag is on: a session somebody answers is
+     * told to call finish_turn, and a turn that ends without it gets a
+     * "carry on" message - see finishTurn.ts. Nothing: off.
+     */
+    finishTurnOn?(): boolean;
+
+    /**
      * Why nothing may be sent to this chat any more - its work item's
      * worktree, or its own branch, was finished. Nothing when it may.
      */

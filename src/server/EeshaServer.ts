@@ -56,7 +56,7 @@ import { archiveWorkspace, checkStartPick, checkWorkspace, defaultWorkspaceName,
 import { checkWorktree, commitWorktree, copySetupFiles, dropOldDiscarded, finishWorktree, isUnder, makeSessionBranch, makeWorktree, mergeWorktree, pushWorktree, remakeWorktree, removeWorktreeFolder, updateWorktree, WORKTREE_LIMIT, worktreeFolders, worktreeOffer, worktreeView } from "./worktrees";
 import { WorktreeSetups } from "./worktreeSetup";
 import { readServerSettings, sameFolder, serverSettingsFrom, FONT_SIZE, type Theme } from "./settings";
-import { addHook, addRuntime, backgroundOn, changeSettings, evalsOn, freePort, hooksInForce, type NewHook, type NewRuntime, phase2On, removeHook, removeRuntime, saveSettingsText, settingsView } from "./settingsPage";
+import { addHook, addRuntime, backgroundOn, changeSettings, evalsOn, finishTurnOn, freePort, hooksInForce, type NewHook, type NewRuntime, phase2On, removeHook, removeRuntime, saveSettingsText, settingsView } from "./settingsPage";
 import { Background, stampText } from "./background/Background";
 import type { Schedule } from "./background/backgroundStore";
 import { desktopNotice } from "./background/desktopNotice";
@@ -372,6 +372,9 @@ export class EeshaServer implements HostServer, SddServer {
     /** Background work is on (`features.backgroundTasks`) - read at start and when the settings page writes. */
     private backgroundFlag = false;
 
+    /** finish_turn is on (`features.finishTurn`) - read at start and when the settings page writes. */
+    private finishTurnFlag = false;
+
     /** Phase 2 work - worktrees and hooks now - is on (`features.phase2`). Read at start and when the settings page writes. */
     private phase2 = false;
 
@@ -451,6 +454,7 @@ export class EeshaServer implements HostServer, SddServer {
 
         this.evals = await evalsOn();
         this.backgroundFlag = await backgroundOn();
+        this.finishTurnFlag = await finishTurnOn();
         this.phase2 = await phase2On();
         this.hookList = await hooksInForce();
 
@@ -835,15 +839,18 @@ export class EeshaServer implements HostServer, SddServer {
         // The memory tools and the background ones sit on the same server as the connectors' tools.
         if (route === "/control/connectors/tools") {
 
+            // finish_turn only with the finishTurn flag on.
+            const listsFinish = finishes && this.finishTurnFlag;
+
             // The session loaded our tools: from now on a turn of it that
             // ends without finish_turn gets a "carry on" message.
-            if (finishes)
+            if (listsFinish)
                 turnEntry.controller.finishTurnOffered();
 
             return sendJson(response, 200, {
                 tools: [
                     ...this.connectors.tools(), ...this.memory.tools(), ...this.background.tools(), ...(this.phase2 ? this.skills.tools() : []),
-                    ...(finishes ? [FINISH_TURN_TOOL] : [])
+                    ...(listsFinish ? [FINISH_TURN_TOOL] : [])
                 ]
             });
         }
@@ -1853,8 +1860,8 @@ export class EeshaServer implements HostServer, SddServer {
 
                 const info: SessionInfo = {
                     instructionFiles,
-                    // Every session somebody answers gets our server, for finish_turn.
-                    sentServers: !entry.host.unattended() || this.connectors.connected() || this.memory.on() || entry.host.ownSkills() ? [CONNECTORS_SERVER_NAME] : []
+                    // With the finishTurn flag on, every session somebody answers gets our server, for finish_turn.
+                    sentServers: (this.finishTurnFlag && !entry.host.unattended()) || this.connectors.connected() || this.memory.on() || entry.host.ownSkills() ? [CONNECTORS_SERVER_NAME] : []
                 };
 
                 return sendJson(response, 200, info);
@@ -2488,6 +2495,10 @@ export class EeshaServer implements HostServer, SddServer {
             if (on)
                 this.checkWorktreesLater();
         });
+
+        // finish_turn: sessions started from now on get the tool or not.
+        // A "carry on" stops at once in every chat with the flag off.
+        void finishTurnOn().then(on => { this.finishTurnFlag = on; });
 
         // Background work: what is due is looked at again, and the strips
         // on screen are drawn again - empty with the flag off.
@@ -4991,6 +5002,12 @@ export class EeshaServer implements HostServer, SddServer {
     skillsOn(): boolean {
 
         return this.phase2;
+    }
+
+    /** Whether sessions get finish_turn now - see `HostServer.finishTurnOn`. */
+    finishTurnOn(): boolean {
+
+        return this.finishTurnFlag;
     }
 
     /** Starts the `turnEnd` or `asked` hooks for one notice. How each ends goes only to the log. */

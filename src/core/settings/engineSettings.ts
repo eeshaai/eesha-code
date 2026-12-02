@@ -252,6 +252,19 @@ export const FEATURE_FLAGS = {
     backgroundTasks: "Let the AI wake its chat later or when a background command ends, and let a workspace run a message on a schedule.",
 
     /**
+     * finish_turn - see `chat/finishTurn.ts`. Every chat's agent gets the
+     * finish_turn tool and is told to call it at the end of each turn. A
+     * turn that ends without it gets a "carry on" message from Eesha
+     * Code, at most 3 times. Each turn costs one more model round.
+     *
+     * Off by default. Off, no session gets the tool or the rule, and no
+     * "carry on" message is sent - also not in a session that got the
+     * tool while it was on. A session started after the flag is turned
+     * on gets the tool.
+     */
+    finishTurn: "Give every chat's agent a finish_turn tool to call at the end of each turn. When a turn ends without it, Eesha Code asks the agent to carry on, up to 3 times. Each turn costs one more model round.",
+
+    /**
      * The maintainer's own check of phase 2 work before anyone else sees
      * it - see docs/phase-2. Not a choice for people using Eesha Code:
      * it is not on the settings page, and it is turned on only by hand in

@@ -1935,8 +1935,14 @@ describe("memory", () => {
 
         expect(await listed()).toEqual([]);
 
-        // The server still goes to the session: it serves finish_turn.
-        expect(JSON.parse((await post("/api/session/info", { view: "view-mem-info" })).text).sentServers).toEqual(["eesha-connectors"]);
+        // With the finishTurn flag off, nothing is left for our server to serve.
+        expect(JSON.parse((await post("/api/session/info", { view: "view-mem-info" })).text).sentServers).toEqual([]);
+
+        // With it on, the server still goes to the session: it serves finish_turn.
+        expect((await post("/api/settings/change", { flag: { name: "finishTurn", on: true } })).status).toBe(200);
+
+        await vi.waitFor(async () =>
+            expect(JSON.parse((await post("/api/session/info", { view: "view-mem-info" })).text).sentServers).toEqual(["eesha-connectors"]));
     });
 
     it("saves what a session's agent asks to save, tells its tab, and shows it on the Memory page", async () => {
@@ -1991,7 +1997,14 @@ describe("memory", () => {
         open.push(tab);
         await tab.next("eesha.hello");
 
-        expect(await names({ chat: "fin-chat" })).toContain("finish_turn");
+        // Off by default: the session gets no finish_turn, and the chat is not told it has it.
+        expect(await names({ chat: "fin-chat" })).not.toContain("finish_turn");
+        expect(made.find(one => one.chatId === "fin-chat")!.offered).toBe(false);
+
+        expect((await post("/api/settings/change", { flag: { name: "finishTurn", on: true } })).status).toBe(200);
+
+        await vi.waitFor(async () => expect(await names({ chat: "fin-chat" })).toContain("finish_turn"));
+
         expect(await names({ chat: "nobody" })).not.toContain("finish_turn");
 
         // A spec's phase chat: connector questions go to the spec, finish_turn to the chat.
