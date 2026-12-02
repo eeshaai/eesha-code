@@ -18,6 +18,7 @@ import type { Connectors } from "../connectors/Connectors";
 import { Memory } from "../memory/Memory";
 import { MemoryStore } from "../memory/memoryStore";
 import { FileStore } from "../fileStore";
+import { eeshaPath } from "../paths";
 import { type PromptRequest, type ToPage, type Workspace, workspaceKey } from "../protocol";
 import { specEventsPath } from "../../core/events/eventFile";
 import { snapshot, writeNotes } from "../../sdd/panel/reviewStore";
@@ -411,6 +412,128 @@ describe("Copy a style", () => {
         expect(await specs.copyStyle({ workspace: key, styleId: "custom", name: "x" })).toEqual({ problem: "Pick where the copy goes." });
         expect(await specs.copyStyle({ workspace: "gone", styleId: "custom", place: "workspace", name: "x" })).toEqual({ problem: "That workspace is not here any more. Reload the page." });
         expect(fs.existsSync(path.join(main, ".eesha", "styles"))).toBe(false);
+    });
+});
+
+describe("Write a style with AI", () => {
+
+    // Found when a test runs, never when the file loads: the setup moves
+    // the home folder to a throwaway one only after the file has loaded.
+    let settings: string;
+    let kept: string | undefined;
+
+    beforeEach(() => {
+
+        settings = eeshaPath("settings.json");
+        kept = fs.existsSync(settings) ? fs.readFileSync(settings, "utf8") : undefined;
+    });
+
+    afterEach(() => {
+
+        if (kept === undefined)
+            fs.rmSync(settings, { force: true });
+        else
+            fs.writeFileSync(settings, kept, "utf8");
+    });
+
+    it("copies Custom into the workspace and answers a workspace chat with the message and the files", async () => {
+
+        const done = await specs.writeStyle({ workspace: workspaceKey(workspace), place: "workspace", name: "team-flow", text: "  Add a threat model after design.  " });
+
+        if ("problem" in done)
+            throw new Error(done.problem);
+
+        const styles = path.join(main, ".eesha", "styles");
+
+        expect(fs.readFileSync(path.join(styles, "team-flow", "style.yml"), "utf8")).toMatch(/^id: team-flow$/m);
+        expect(done.style).toEqual({ id: "team-flow", folder: path.join(styles, "team-flow"), workspace: workspaceKey(workspace) });
+        expect(done.chat.folder).toBe(main);
+        expect(done.chat.workspace).toBe(workspaceKey(workspace));
+        expect(done.chat.files).toEqual([
+            path.join(styles, "team-flow", "style.yml"),
+            path.join(styles, "sdd-style.schema.json"),
+            path.join(styles, "grammar.md")
+        ]);
+        expect(done.chat.text).toContain("Change the SDD style in .eesha/styles/team-flow/ so it does this:\n\nAdd a threat model after design.\n");
+        expect(done.chat.text).toContain("the style rules in sdd-style.schema.json");
+        expect(done.chat.text).toContain("Write only inside .eesha/styles/team-flow/.");
+        expect(sent.some(one => one.message.type === "eesha.specsChanged")).toBe(true);
+    });
+
+    it("runs a profile style's chat on the profile's styles folder, with no workspace", async () => {
+
+        const done = await specs.writeStyle({ workspace: workspaceKey(workspace), place: "profile", name: "my-flow", text: "Two phases only." });
+
+        if ("problem" in done)
+            throw new Error(done.problem);
+
+        const styles = path.join(profilePath(), "styles");
+
+        try {
+
+            expect(done.chat.folder).toBe(styles);
+            expect(done.chat.workspace).toBeUndefined();
+            expect(done.chat.text).toContain("Change the SDD style in my-flow/ so it does this:");
+
+        } finally {
+
+            fs.rmSync(styles, { recursive: true, force: true });
+        }
+    });
+
+    it("refuses an empty ask, a missing place and a taken name, and copies nothing", async () => {
+
+        const key = workspaceKey(workspace);
+
+        expect(await specs.writeStyle({ workspace: key, place: "workspace", name: "x", text: "  " })).toEqual({ problem: "Say what the style should do." });
+        expect(await specs.writeStyle({ workspace: key, name: "x", text: "a" })).toEqual({ problem: "Pick where the style goes." });
+        expect(await specs.writeStyle({ workspace: key, place: "workspace", name: "custom", text: "a" })).toEqual({ problem: "A style named 'custom' already exists." });
+        expect(await specs.writeStyle({ workspace: "gone", place: "workspace", name: "x", text: "a" })).toEqual({ problem: "That workspace is not here any more. Reload the page." });
+        expect(fs.existsSync(path.join(main, ".eesha", "styles"))).toBe(false);
+    });
+
+    it("checks a style: its kinds and phases in order, or why it does not load", async () => {
+
+        await specs.writeStyle({ workspace: workspaceKey(workspace), place: "workspace", name: "team-flow", text: "a" });
+
+        const check = await specs.checkStyle(placeOf(workspace), "team-flow");
+
+        expect(check).toMatchObject({ loads: true, name: "Custom", offered: false });
+        expect(check.loads && check.types.find(type => type.label === "Bug fix")?.phases).toEqual(["Idea", "Requirements", "Tasks", "Implementation"]);
+
+        const file = path.join(main, ".eesha", "styles", "team-flow", "style.yml");
+
+        fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/^schema: 1$/m, "schema: nope"), "utf8");
+
+        const broken = await specs.checkStyle(placeOf(workspace), "team-flow");
+
+        expect(broken.loads).toBe(false);
+        expect(!broken.loads && broken.problem).toContain("team-flow");
+    });
+
+    it("offers a style in New spec by adding it to sdd.styles, keeping the default beside it", async () => {
+
+        fs.rmSync(settings, { force: true });
+
+        await specs.writeStyle({ workspace: workspaceKey(workspace), place: "workspace", name: "team-flow", text: "a" });
+
+        expect(await specs.offerStyle(placeOf(workspace), "team-flow")).toEqual({ ok: true });
+        expect(JSON.parse(fs.readFileSync(settings, "utf8")).sdd.styles).toEqual(["custom", "team-flow"]);
+        expect(await specs.checkStyle(placeOf(workspace), "team-flow")).toMatchObject({ loads: true, offered: true });
+
+        // Twice is still once.
+        expect(await specs.offerStyle(placeOf(workspace), "team-flow")).toEqual({ ok: true });
+        expect(JSON.parse(fs.readFileSync(settings, "utf8")).sdd.styles).toEqual(["custom", "team-flow"]);
+    });
+
+    it("does not offer a style that does not load", async () => {
+
+        fs.rmSync(settings, { force: true });
+
+        const done = await specs.offerStyle(placeOf(workspace), "nope");
+
+        expect("problem" in done && done.problem).toContain("Style 'nope' does not load");
+        expect(fs.existsSync(settings)).toBe(false);
     });
 });
 

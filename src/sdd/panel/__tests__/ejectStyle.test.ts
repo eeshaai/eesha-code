@@ -3,7 +3,7 @@ import * as os from "os";
 import * as path from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { ejectedText, ejectPreview, ejectStyle, styleNameProblem, stylesFolders } from "../ejectStyle";
+import { ejectedText, ejectPreview, ejectStyle, STYLE_SCHEMA_FILE, styleNameProblem, stylesFolders } from "../ejectStyle";
 
 /** The repository's own `resources`, so the shipped `custom` style is what gets copied. */
 const resources = path.resolve(__dirname, "..", "..", "..", "..", "resources");
@@ -64,6 +64,24 @@ describe("ejecting a built-in style", () => {
         expect(second.grammarTo).toBeUndefined();
         expect(fs.readFileSync(first.grammarTo!, "utf8")).toBe("edited");
         expect(ejectedText(second)).not.toContain("grammar");
+    });
+
+    it("copies the style rules beside the grammar, over an older copy every time", async () => {
+
+        const folders = stylesFolders(resources, home, workspace);
+        const shipped = fs.readFileSync(path.join(resources, "schemas", STYLE_SCHEMA_FILE), "utf8");
+
+        const first = await ejectStyle(folders, "custom", folders.workspace!);
+
+        expect(first.schemaTo).toBe(path.join(folders.workspace!, STYLE_SCHEMA_FILE));
+        expect(fs.readFileSync(first.schemaTo!, "utf8")).toBe(shipped);
+        expect(ejectedText(first)).toContain(`What style.yml may say is in ${first.schemaTo}.`);
+
+        fs.writeFileSync(first.schemaTo!, "old rules", "utf8");
+
+        await ejectStyle(folders, "custom", folders.workspace!);
+
+        expect(fs.readFileSync(first.schemaTo!, "utf8")).toBe(shipped);
     });
 
     it("has no workspace folder when no folder is open", () => {

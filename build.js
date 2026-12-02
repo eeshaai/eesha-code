@@ -11,6 +11,8 @@ const sass = require("sass");
  *   pluginWorker.js   the sandbox a user plugin runs in
  *   claude-agent-sdk/ the Claude Agent SDK's code file and its licence
  *   resources/styles/ SDD's built-in styles, read from disk
+ *   resources/schemas/sdd-style.schema.json
+ *                     the style rules, copied beside a copied style
  *   web/              the page
  *
  * The Claude and Copilot programs are not shipped: the person's own
@@ -155,6 +157,10 @@ async function main() {
         fs.copyFileSync(path.join(claudeSdkFolder, file), path.join(out, "claude-agent-sdk", file));
 
     fs.cpSync(path.join(__dirname, "resources", "styles"), path.join(out, "resources", "styles"), { recursive: true });
+
+    // The style rules: a copied style gets them beside its grammar.md.
+    fs.mkdirSync(path.join(out, "resources", "schemas"), { recursive: true });
+    fs.copyFileSync(path.join(__dirname, "resources", "schemas", "sdd-style.schema.json"), path.join(out, "resources", "schemas", "sdd-style.schema.json"));
 
     fs.copyFileSync(path.join(__dirname, "THIRD-PARTY-NOTICES.md"), path.join(out, "THIRD-PARTY-NOTICES.md"));
 

@@ -774,6 +774,74 @@
     }
 }
 
+// Over the message box of a chat that writes a style: whether the style
+// loads, and its phases (StyleCheck.tsx). Drawn by Eesha Code, not the AI.
+.eesha-style-check {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 10px;
+    border: 1px solid var(--color-border);
+    border-radius: 4px;
+    background: var(--color-bg-subtle);
+    font-size: var(--font-size-sm);
+
+    p {
+        margin: 0;
+    }
+}
+
+.eesha-style-check--bad {
+    border-color: var(--color-fg-danger, #f14c4c);
+}
+
+.eesha-style-check__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+
+    strong {
+        color: var(--color-fg);
+        font-weight: 600;
+    }
+}
+
+.eesha-style-check__by {
+    margin-left: auto;
+    color: var(--color-fg-muted);
+}
+
+.eesha-style-check__types {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 2px 12px;
+    margin: 0;
+
+    dt {
+        color: var(--color-fg-muted);
+    }
+
+    dd {
+        margin: 0;
+    }
+}
+
+.eesha-style-check__error {
+    padding: 4px 8px;
+    border-radius: 4px;
+    background: var(--color-bg);
+    font-family: var(--eesha-mono-font-family);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.eesha-style-check__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
 // The Copy a style window's list of files the copy takes.
 .eesha-copy-style-files {
     margin: 0 0 8px;

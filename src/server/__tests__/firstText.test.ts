@@ -3,7 +3,7 @@ import "./homeGuard";
 
 import { describe, expect, it } from "vitest";
 
-import { firstTextMessage, firstTextValue } from "../../web/firstText";
+import { firstTextFiles, firstTextMessage, firstTextValue } from "../../web/firstText";
 
 describe("first message of a new session", () => {
 
@@ -32,5 +32,25 @@ describe("first message of a new session", () => {
         expect(firstTextMessage(null, "c1")).toBeUndefined();
         expect(firstTextMessage("{not json", "c1")).toBeUndefined();
         expect(firstTextMessage(JSON.stringify({ chatId: "c1", text: 5, send: true }), "c1")).toBeUndefined();
+    });
+});
+
+describe("files with the first message", () => {
+
+    it("are kept with the text, for that session only", () => {
+
+        const kept = firstTextValue("c1", "hello", false, ["D:/repo/.eesha/styles/a/style.yml", "D:/repo/.eesha/styles/grammar.md"]);
+
+        expect(firstTextFiles(kept, "c1")).toEqual(["D:/repo/.eesha/styles/a/style.yml", "D:/repo/.eesha/styles/grammar.md"]);
+        expect(firstTextFiles(kept, "c2")).toEqual([]);
+        expect(firstTextMessage(kept, "c1")).toEqual({ type: "addText", text: "hello" });
+    });
+
+    it("are none when none were given, or storage holds something broken", () => {
+
+        expect(firstTextFiles(firstTextValue("c1", "hello", false), "c1")).toEqual([]);
+        expect(JSON.parse(firstTextValue("c1", "hello", false))).not.toHaveProperty("files");
+        expect(firstTextFiles("{not json", "c1")).toEqual([]);
+        expect(firstTextFiles(JSON.stringify({ chatId: "c1", text: "a", files: ["x", 5, ""] }), "c1")).toEqual(["x"]);
     });
 });

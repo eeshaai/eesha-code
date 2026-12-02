@@ -80,6 +80,21 @@ export interface Ejected {
 
     /** Where the shared grammar was copied to, when it was. */
     grammarTo?: string;
+
+    /** Where the style rules were copied to, when this build has them. */
+    schemaTo?: string;
+}
+
+/**
+ * The style rules: what style.yml may say, as a JSON schema. Shipped in
+ * `<resources>/schemas`, beside the built-in styles' own folder.
+ */
+export const STYLE_SCHEMA_FILE = "sdd-style.schema.json";
+
+/** The style rules file of this build, next to its built-in styles. */
+export function styleSchemaOf(folders: StylesFolders): string {
+
+    return path.join(path.dirname(folders.builtin), "schemas", STYLE_SCHEMA_FILE);
 }
 
 /**
@@ -177,12 +192,31 @@ export async function ejectStyle(folders: StylesFolders, id: string, stylesRoot:
     if (grammarCopied)
         await fs.promises.copyFile(grammarFrom, grammarTo);
 
+    // The style rules, beside the grammar, for whoever changes the copy:
+    // a person, or a chat told to read them. Unlike the grammar it is
+    // written over every time: nobody edits it, and an older copy would
+    // state rules this build no longer has.
+    const schemaFrom = styleSchemaOf(folders);
+    const schemaTo = path.join(stylesRoot, STYLE_SCHEMA_FILE);
+    const schemaCopied = fs.existsSync(schemaFrom);
+
+    if (schemaCopied)
+        await fs.promises.copyFile(schemaFrom, schemaTo);
+
     // Logged because anything that reads oddly afterwards starts here,
     // and by then the notice is gone.
     logger.info(`Ejected style '${id}' as '${newId}' to ${targetRoot} (${plan.copies.length} file(s)).`
-        + (grammarCopied ? ` Copied the shared ${GRAMMAR_FILE} to ${grammarTo}.` : ""));
+        + (grammarCopied ? ` Copied the shared ${GRAMMAR_FILE} to ${grammarTo}.` : "")
+        + (schemaCopied ? ` Copied the style rules to ${schemaTo}.` : ""));
 
-    return { id, newId, targetRoot, files: plan.copies.length, ...(grammarCopied ? { grammarTo } : {}) };
+    return {
+        id,
+        newId,
+        targetRoot,
+        files: plan.copies.length,
+        ...(grammarCopied ? { grammarTo } : {}),
+        ...(schemaCopied ? { schemaTo } : {})
+    };
 }
 
 /**
@@ -197,8 +231,9 @@ export function ejectedText(done: Ejected): string {
         + (done.grammarTo
             ? `The shared ${GRAMMAR_FILE} was copied to ${done.grammarTo}, and every style now reads that copy. `
             + "Edit it with care - it states the shapes the spec panel reads, and dropping one turns that part "
-            + "of the panel off without saying so."
-            : "");
+            + "of the panel off without saying so. "
+            : "")
+        + (done.schemaTo ? `What ${STYLE_FILE} may say is in ${done.schemaTo}.` : "");
 }
 
 /** The style ids under a styles folder - every directory in it. None when the folder is not there. */

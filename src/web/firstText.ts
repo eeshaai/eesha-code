@@ -21,15 +21,41 @@ export interface FirstText {
 
     /** True: send it on arrival. Otherwise it only goes in the message box. */
     send?: boolean;
+
+    /** Full paths put in the message box as file chips, before the text - Write a style with AI's. */
+    files?: string[];
 }
 
 /** What the chat view is told on arrival: send the text, or put it in the box. */
 export type FirstTextMessage = { type: "sendText"; text: string } | { type: "addText"; text: string };
 
 /** What to keep in storage for this session. */
-export function firstTextValue(chatId: string, text: string, send: boolean): string {
+export function firstTextValue(chatId: string, text: string, send: boolean, files: readonly string[] = []): string {
 
-    return JSON.stringify({ chatId, text, ...(send ? { send: true } : {}) } satisfies FirstText);
+    return JSON.stringify({ chatId, text, ...(send ? { send: true } : {}), ...(files.length ? { files: [...files] } : {}) } satisfies FirstText);
+}
+
+/**
+ * The files to put in the message box before the text, from what storage
+ * holds - none when it holds nothing for this session, or nothing usable.
+ */
+export function firstTextFiles(stored: string | null, chatId: string): string[] {
+
+    let first: Partial<Record<keyof FirstText, unknown>> | null;
+
+    try {
+
+        first = JSON.parse(stored ?? "null") as typeof first;
+
+    } catch {
+
+        return [];
+    }
+
+    if (!first || first.chatId !== chatId || !Array.isArray(first.files))
+        return [];
+
+    return first.files.filter((one): one is string => typeof one === "string" && one.length > 0);
 }
 
 /**

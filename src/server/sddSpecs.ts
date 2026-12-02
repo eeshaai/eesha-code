@@ -6,13 +6,16 @@ import { specEventsPath } from "../core/events/eventFile";
 import { parseEvents, sessionRuns } from "../core/events/runEvents";
 import { profileDirectory } from "../core/loader/profilePaths";
 import { logger } from "../core/logging/logger";
-import { Sources } from "../sdd/config/sddConfig";
+import { Defaults, Sources } from "../sdd/config/sddConfig";
 import { SddController } from "../sdd/panel/SddController";
 import { ejectedText, ejectPreview, ejectStyle, styleIds, type StylesFolders } from "../sdd/panel/ejectStyle";
 import { createNativeFolder, createSpec, nativeOffers, pointerFor, sourceLabel, specNameProblem, specTypeOffers, takenSpecNames, type Pointer } from "../sdd/panel/newSpec";
 import { clearHistory } from "../sdd/panel/reviewStore";
 import { listSpecs, specRow } from "../sdd/panel/specList";
+import { WRITE_FROM, writeStyleMessage } from "../sdd/panel/writeStyle";
+import { GRAMMAR_FILE } from "../sdd/phase/grammar";
 import { STYLES_DIR } from "../sdd/registry/NodeStyleFiles";
+import { STYLE_FILE } from "../sdd/registry/StyleRegistry";
 import { IDEA, IMPLEMENT } from "../sdd/model/style";
 import { SddCore, WORKFLOWS_DIR } from "../sdd/SddCore";
 import type { ToPanel, ToSddView } from "../shared/sddMessages";
@@ -23,9 +26,10 @@ import type { SessionPlace } from "./memory/Memory";
 import type { ChatStore } from "../chat/chatStore";
 import type { PhaseOwner } from "../chat/chatHost";
 import type { ChatSpecLink } from "../shared/chatMessages";
-import { type CopyStyleAsk, type CopyStyleOffers, folderKey, type NewSpecAnswer, type NewSpecAsk, type NewSpecOffers, type PromptRequest, mainFolderOf, type RecentSpecsView, type RecentSpecView, type SpecExplorerView, type SpecFolderView, type SpecListView, type SpecRowView, type SpecSessionView, type SpecSort, type SpecTreeRow, type SpecWidgetView, type ToPage, type Workspace, workFoldersOf, workspaceKey } from "./protocol";
+import { type CopyStyleAsk, type CopyStyleOffers, folderKey, type NewSpecAnswer, type NewSpecAsk, type NewSpecOffers, type PromptRequest, mainFolderOf, type RecentSpecsView, type RecentSpecView, type SpecExplorerView, type SpecFolderView, type SpecListView, type SpecRowView, type SpecSessionView, type SpecSort, type SpecTreeRow, type SpecWidgetView, type StyleCheck, type ToPage, type Workspace, workFoldersOf, workspaceKey, type WriteStyleAnswer, type WriteStyleAsk } from "./protocol";
 import type { PlacedSpec } from "./sddPaths";
 import { specWidget } from "./sddWidget";
+import { editSettingsJson } from "./settingsPage";
 import { readWorkspaces } from "./workspaces";
 
 /*
@@ -829,6 +833,134 @@ export class SddSpecs {
 
             return { problem: (error as Error).message };
         }
+    }
+
+    /**
+     * Write a style with AI: copies the built-in Custom style under the
+     * name typed, then answers the chat that changes it - its folder, the
+     * message for its box, the files to attach - and the style it writes.
+     * Nothing is sent: the person reads the message and presses Send.
+     */
+    async writeStyle(ask: Partial<WriteStyleAsk>): Promise<WriteStyleAnswer> {
+
+        const place = this.placeAt(ask.workspace);
+
+        if (!place)
+            return { problem: "That workspace is not here any more. Reload the page." };
+
+        if (ask.place !== "workspace" && ask.place !== "profile")
+            return { problem: "Pick where the style goes." };
+
+        const want = typeof ask.text === "string" ? ask.text.trim() : "";
+
+        if (!want)
+            return { problem: "Say what the style should do." };
+
+        const folders = stylesFoldersOf(this.server, place);
+        const stylesRoot = ask.place === "workspace" ? folders.workspace! : folders.profile;
+
+        let done: Awaited<ReturnType<typeof ejectStyle>>;
+
+        try {
+
+            done = await ejectStyle(folders, WRITE_FROM, stylesRoot, typeof ask.name === "string" ? ask.name : "");
+
+        } catch (error) {
+
+            return { problem: (error as Error).message };
+        }
+
+        this.server.toAll({ type: "eesha.specsChanged" });
+
+        // A chat writes only inside its own folders. A workspace style is
+        // inside the workspace, so its chat is a chat of the workspace. A
+        // profile style is in no workspace, so its chat runs on the
+        // profile's styles folder, which holds the grammar and the rules too.
+        const inWorkspace = ask.place === "workspace";
+        const chatFolder = inWorkspace ? place.mainFolder : stylesRoot;
+        const grammar = path.join(stylesRoot, GRAMMAR_FILE);
+
+        const files = [path.join(done.targetRoot, STYLE_FILE), done.schemaTo, fs.existsSync(grammar) ? grammar : undefined]
+            .filter((one): one is string => one !== undefined);
+
+        const seen = path.relative(chatFolder, done.targetRoot).split(path.sep).join("/") + "/";
+
+        return {
+            chat: {
+                folder: chatFolder,
+                ...(inWorkspace ? { workspace: place.key } : {}),
+                text: writeStyleMessage(seen, want, done.schemaTo !== undefined),
+                files
+            },
+            style: { id: done.newId, folder: done.targetRoot, workspace: place.key }
+        };
+    }
+
+    /**
+     * Loads one style the way New spec loads it, freshly from disk: each
+     * kind of spec with its phases in order, and whether New spec offers
+     * it - or why it does not load.
+     */
+    async checkStyle(place: SddPlace, id: string): Promise<StyleCheck> {
+
+        const core = await coreOf(this.server, place);
+
+        try {
+
+            const style = await core.registry.load(id);
+
+            const labelOf = (stage: string) => style.stages.find(one => one.id === stage)?.label ?? stage;
+
+            return {
+                loads: true,
+                name: style.name,
+                types: style.specTypes.map(type => ({ label: type.label, phases: type.stages.map(labelOf) })),
+                offered: core.config.styles.includes(id)
+            };
+
+        } catch (error) {
+
+            return { loads: false, problem: (error as Error).message };
+        }
+    }
+
+    /**
+     * Adds a style to `sdd.styles` in settings.json, so New spec offers
+     * it. Only a style that loads: a broken one would only show New spec
+     * an error. With no `sdd.styles` yet, the built-in default stays in
+     * the list beside it.
+     */
+    async offerStyle(place: SddPlace, id: string): Promise<{ ok: true } | { problem: string }> {
+
+        const check = await this.checkStyle(place, id);
+
+        if (!check.loads)
+            return { problem: `Style '${id}' does not load: ${check.problem}` };
+
+        const done = await editSettingsJson(json => {
+
+            const sdd = json.sdd ?? {};
+
+            if (typeof sdd !== "object" || Array.isArray(sdd))
+                return "'sdd' in settings.json is not an object. Fix settings.json first.";
+
+            const styles = (sdd as Record<string, unknown>).styles ?? Defaults.styles;
+
+            if (!Array.isArray(styles))
+                return "'sdd.styles' in settings.json is not a list. Fix settings.json first.";
+
+            if (!styles.includes(id))
+                json.sdd = { ...sdd, styles: [...styles, id] };
+
+            return undefined;
+        });
+
+        if ("problem" in done)
+            return done;
+
+        this.server.toAll({ type: "eesha.specsChanged" });
+
+        return { ok: true };
     }
 
     /**

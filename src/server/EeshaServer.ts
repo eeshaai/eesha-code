@@ -42,7 +42,7 @@ import { deleteInKiro, KiroList, kiroSessionOf, renameInKiro } from "./kiroList"
 import { eeshaPath, readJson } from "./paths";
 import { chatEventsPath, eventsRoot } from "../core/events/eventFile";
 import { levelsOf, writeLevel } from "../chat/permissionLevels";
-import { AiOptions, ALIAS_LIMIT, API, ChatInfo, ChatMark, ChatRow, type CopyStyleAsk, EVAL_TEXT_MAX, EVAL_VARIANTS_MAX, type EvalFileChange, type EvalReport, type EvalRow, type EvalVariantReport, type EvalView, folderKey, isChatMark, type KiroRow, type NewSpecAsk, PromptRequest, SessionInfo, SettingsChange, ToPage, type UpgradedView, sessionBranchName, type Workspace, type WorkspaceLink, type WorkspaceWorktree, workspaceKey, worktreeOpen } from "./protocol";
+import { AiOptions, ALIAS_LIMIT, API, ChatInfo, ChatMark, ChatRow, type CopyStyleAsk, EVAL_TEXT_MAX, EVAL_VARIANTS_MAX, type EvalFileChange, type EvalReport, type EvalRow, type EvalVariantReport, type EvalView, folderKey, isChatMark, type KiroRow, type NewSpecAsk, PromptRequest, SessionInfo, SettingsChange, ToPage, type UpgradedView, sessionBranchName, type Workspace, type WorkspaceLink, type WorkspaceWorktree, workspaceKey, worktreeOpen, type WriteStyleAsk } from "./protocol";
 import { placeProblem, placeRoots, type SddServer, SddSpecs, specProblem } from "./sddSpecs";
 import { NO_WORKSPACE_SPECS, specCommand, specPathReference, specPathRows } from "./sddPaths";
 import type { PathMatch } from "../shared/composeFiles";
@@ -2142,6 +2142,9 @@ export class EeshaServer implements HostServer, SddServer {
             case API.sddCreate:
             case API.sddCopyOffers:
             case API.sddCopyStyle:
+            case API.sddWriteStyle:
+            case API.sddCheckStyle:
+            case API.sddOfferStyle:
             case API.sddSort:
             case API.sddClearHistory:
             case API.sddExplorer:
@@ -4737,6 +4740,13 @@ export class EeshaServer implements HostServer, SddServer {
                 return sendJson(response, "problem" in done ? 400 : 200, done);
             }
 
+            if (route === API.sddWriteStyle) {
+
+                const done = await this.sdd.writeStyle(body as Partial<WriteStyleAsk>);
+
+                return sendJson(response, "problem" in done ? 400 : 200, done);
+            }
+
             // The start page: specs from every workspace, so no one workspace.
             if (route === API.sddRecent) {
 
@@ -4812,6 +4822,19 @@ export class EeshaServer implements HostServer, SddServer {
 
             if (route === API.sddCopyOffers)
                 return sendJson(response, 200, await this.sdd.copyOffers(place));
+
+            if (route === API.sddCheckStyle || route === API.sddOfferStyle) {
+
+                if (typeof body.style !== "string" || !body.style)
+                    return sendJson(response, 400, { problem: "Say which style." });
+
+                if (route === API.sddCheckStyle)
+                    return sendJson(response, 200, await this.sdd.checkStyle(place, body.style));
+
+                const offered = await this.sdd.offerStyle(place, body.style);
+
+                return sendJson(response, "problem" in offered ? 409 : 200, offered);
+            }
 
             if (route === API.sddSort) {
 

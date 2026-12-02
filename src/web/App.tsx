@@ -6,7 +6,7 @@ import type { AgentFile } from "../view/chat/pendingChanges";
 import type { SessionConnector, SessionExtras } from "../view/chat/SessionPanel";
 import { CommandBlockContext } from "../view/commandBlock";
 import { AppFooter, AppHeader, AppShell, Button, type FileEntry, type FileSelection, HeaderButton, languageOf, LibraryMenu, Modal, PanelButton, PanelView, PopoverDefaults, SidePanel, UiIcon } from "../view/ui";
-import { API, type UpgradedView, ChatInfo, ChatMark, ChatRow, type ConnectorCard, folderKey, GitDiffAsk, GitStatus, KiroRow, PromptRequest, ReviewFile, SearchHit, type SessionInfo, type SettingsView, type SpecSessionView, type Workspace, workspaceKey, worktreeOpen } from "../server/protocol";
+import { API, type UpgradedView, ChatInfo, ChatMark, ChatRow, type ConnectorCard, folderKey, GitDiffAsk, GitStatus, KiroRow, PromptRequest, ReviewFile, SearchHit, type SessionInfo, type SettingsView, type SpecSessionView, type StyleChat, type Workspace, workspaceKey, worktreeOpen } from "../server/protocol";
 import { focusSdd } from "../sdd/view/host";
 import { bridge } from "./bridge";
 import ChatList from "./ChatList";
@@ -16,7 +16,7 @@ import { PromptDialog, ReviewDialog, ShortcutsDialog, Toast, Toasts } from "./Di
 import EditorArea, { type DiffLayout, type EditorHelp } from "./EditorArea";
 import { closeTab, EditorTab, keepTab, NO_TABS, openTab, showTab, tabId, TabsState, TabWhat, type TurnDiff } from "./editorTabs";
 import { gitMarks, pathKey, pathParts } from "./fileMarks";
-import { FIRST_TEXT_KEY, type FirstTextMessage, firstTextMessage, firstTextValue } from "./firstText";
+import { FIRST_TEXT_KEY, firstTextFiles, type FirstTextMessage, firstTextMessage, firstTextValue } from "./firstText";
 import FilesPane from "./FilesPane";
 import FindFileDialog from "./FindFileDialog";
 import FolderPicker from "./FolderPicker";
@@ -26,8 +26,11 @@ import { chatAddress, evalAddress, FIRST_SECTION, goTo, pageInAddress, sddInAddr
 import { CHAT_MAX, CHAT_MIN, editorFits, type Fold as FoldName, loadPanels, loadWidths, NAV_MAX, NAV_MIN, PAGE_MIN, PAGE_WIDTH, PANEL_ON_LOAD, pageWidth, type PanelState, savePanels, saveWidths, showFold, toggleFold, Widths } from "./sideState";
 import { noticeText, pageTitle, showNotice } from "./notices";
 import CopyStyleDialog from "./CopyStyleDialog";
+import WriteStyleDialog from "./WriteStyleDialog";
+import { StyleCheckCard, StyleLine, useStyleCheck } from "./StyleCheck";
 import NewSpecDialog from "./NewSpecDialog";
 import { readWatched, specOfFiles, type WatchedSpec, writeWatched } from "./widgets/watchedSpec";
+import { readStyleChat, styleChanges, writeStyleChat } from "./widgets/styleChat";
 import { lastSpecChat } from "./workspaceView";
 import { type SpecAction, type SpecCommandAnswer, specCommand, specsNamed } from "../shared/specPaths";
 import { specLine } from "./sddLine";
@@ -330,6 +333,7 @@ export default function App() {
      */
     const [newSpecIn, setNewSpecIn] = useState<{ folder?: string; text?: string; place?: SddPlace } | undefined>();
     const [copyStyleOpen, setCopyStyleOpen] = useState(false);
+    const [writeStyleOpen, setWriteStyleOpen] = useState(false);
 
     /**
      * The panels this session had open before a reload of this browser
@@ -670,7 +674,12 @@ export default function App() {
      * false only puts it in the message box. `pick`: the start box's
      * runtime, model and level, when changed there.
      */
-    const newChat = useCallback(async (folder?: string, text = "", pick?: StartPickBody, workspace?: string, send = false) => {
+    /**
+     * `style`: Write a style with AI's chat - `files` go in its box as
+     * file chips before the text, and the chat is kept as the one that
+     * writes that style.
+     */
+    const newChat = useCallback(async (folder?: string, text = "", pick?: StartPickBody, workspace?: string, send = false, style?: { files: readonly string[]; style: StyleChat }) => {
 
         let answer: { chatId?: string; problem?: string };
 
@@ -693,12 +702,15 @@ export default function App() {
         if (text.trim())
             try {
 
-                sessionStorage.setItem(FIRST_TEXT_KEY, firstTextValue(answer.chatId, text, send));
+                sessionStorage.setItem(FIRST_TEXT_KEY, firstTextValue(answer.chatId, text, send, style?.files));
 
             } catch {
 
                 // A browser that keeps nothing: the text is lost, the session still opens.
             }
+
+        if (style)
+            writeStyleChat(answer.chatId, style.style);
 
         goTo(chatAddress(answer.chatId));
 
@@ -921,10 +933,14 @@ export default function App() {
             return;
 
         let message: FirstTextMessage | undefined;
+        let files: string[] = [];
 
         try {
 
-            message = firstTextMessage(sessionStorage.getItem(FIRST_TEXT_KEY), chatId);
+            const stored = sessionStorage.getItem(FIRST_TEXT_KEY);
+
+            message = firstTextMessage(stored, chatId);
+            files = firstTextFiles(stored, chatId);
 
             if (message)
                 sessionStorage.removeItem(FIRST_TEXT_KEY);
@@ -938,7 +954,14 @@ export default function App() {
 
             const told = message;
 
-            setTimeout(() => bridge.toView(told), 0);
+            // The files first, so the chips are in the box before the text is sent or read.
+            setTimeout(() => {
+
+                if (files.length)
+                    bridge.toView({ type: "addFiles", files: files.map(path => ({ path, name: fileName(path) })) });
+
+                bridge.toView(told);
+            }, 0);
         }
     }, [chat, chatId]);
 
@@ -1518,6 +1541,29 @@ export default function App() {
     }, [chatId]);
 
     /**
+     * The style this chat writes - Write a style with AI (see
+     * widgets/styleChat.ts). Checked after each turn that changed a file
+     * in its folder.
+     */
+    const [styleChat, setStyleChat] = useState<StyleChat | undefined>(() => readStyleChat(bridge.chatId));
+
+    useEffect(() => setStyleChat(readStyleChat(chatId)), [chatId]);
+
+    const styleShown = chatOn ? styleChat : undefined;
+    const styleCheck = useStyleCheck(styleShown, running, styleShown ? styleChanges(agentFiles, styleShown.folder) : "");
+
+    const openStyleFile = useCallback(() => {
+
+        if (!styleShown)
+            return;
+
+        const file = `${styleShown.folder}${styleShown.folder.includes("\\") ? "\\" : "/"}style.yml`;
+
+        open({ kind: "file", path: file }, "style.yml", file, false);
+
+    }, [styleShown, open]);
+
+    /**
      * One `>spec>NAME>action` (see shared/specPaths.ts): the server runs
      * it and says what the page does next. `quiet`: only tie the chat to
      * the spec - a problem is not said. `text`: for `next`, what the
@@ -1657,14 +1703,30 @@ export default function App() {
                             onAgentFiles={setAgentFiles}
                             onTurnMessages={setTurnMessages}
                             takeSend={takeSend}
-                            composeTop={chatWorktree
+                            composeTop={chatWorktree || (styleShown && styleCheck.check)
                                 ? (
-                                    <WorktreeLine
-                                        workspace={chatWorktree}
-                                        chatId={chat?.chatId}
-                                        again={repos}
-                                        onFinish={session => { setFinishingSession(session ? chat?.chatId : undefined); setFinishing(chatWorktree); }}
-                                        onNote={text => addToast(text)} />
+                                    <>
+                                        {chatWorktree
+                                            ? (
+                                                <WorktreeLine
+                                                    workspace={chatWorktree}
+                                                    chatId={chat?.chatId}
+                                                    again={repos}
+                                                    onFinish={session => { setFinishingSession(session ? chat?.chatId : undefined); setFinishing(chatWorktree); }}
+                                                    onNote={text => addToast(text)} />
+                                            )
+                                            : null}
+                                        {styleShown
+                                            ? (
+                                                <StyleCheckCard
+                                                    style={styleShown}
+                                                    check={styleCheck.check}
+                                                    offerProblem={styleCheck.offerProblem}
+                                                    onOffer={() => void styleCheck.offer()}
+                                                    onOpen={openStyleFile} />
+                                            )
+                                            : null}
+                                    </>
                                 )
                                 : undefined} />
                     </CommandBlockContext.Provider>
@@ -2101,6 +2163,15 @@ export default function App() {
                                             hidden={editorShown && besideHidden}
                                             onWidth={chat => setWidths(current => ({ ...current, chat }))}>
                                             {phaseLine}
+                                            {styleShown
+                                                ? (
+                                                    <StyleLine
+                                                        style={styleShown}
+                                                        checking={styleCheck.check?.state === "checking"}
+                                                        onOpen={openStyleFile}
+                                                        onCheck={() => void styleCheck.run()} />
+                                                )
+                                                : null}
                                             <main className="eesha-main">{main}</main>
                                         </SidePanel>
                                     </div>
@@ -2215,12 +2286,25 @@ export default function App() {
                         onClose={() => setNewSpecIn(undefined)}
                         onMade={name => goTo(workspaceAddress(specPlace.key, { spec: name, ...(newSpecIn.folder ? { folder: newSpecIn.folder } : {}) }))}
                         onChat={(folder, text, workspace) => { setNewSpecIn(undefined); void newChat(folder, text, undefined, workspace); }}
-                        onCopyStyle={() => { setNewSpecIn(undefined); setCopyStyleOpen(true); }} />
+                        onCopyStyle={() => { setNewSpecIn(undefined); setCopyStyleOpen(true); }}
+                        onWriteStyle={() => { setNewSpecIn(undefined); setWriteStyleOpen(true); }} />
                 )
                 : null}
 
             {copyStyleOpen && sddShown
                 ? <CopyStyleDialog place={sddShown} onClose={() => setCopyStyleOpen(false)} />
+                : null}
+
+            {writeStyleOpen && sddShown
+                ? (
+                    <WriteStyleDialog
+                        place={sddShown}
+                        onClose={() => setWriteStyleOpen(false)}
+                        onChat={made => {
+                            setWriteStyleOpen(false);
+                            void newChat(made.chat.folder, made.chat.text, undefined, made.chat.workspace, false, { files: made.chat.files, style: made.style });
+                        }} />
+                )
                 : null}
 
             {shortcuts ? <ShortcutsDialog list={shortcutList(isMac())} onClose={() => setShortcuts(false)} /> : null}

@@ -58,6 +58,9 @@ export interface NewSpecDialogProps {
     /** The "Copy a built-in style" link: this window closes and the Copy a style window opens. */
     onCopyStyle?(): void;
 
+    /** The "write one with AI" link: this window closes and the Write a style with AI window opens. */
+    onWriteStyle?(): void;
+
     /** Spec Kit: open a new chat in `folder` with `text` waiting in its box. */
     onChat(folder: string, text: string, workspace: string): void;
 }
@@ -79,7 +82,7 @@ function pointerField(source: string): { label: string; placeholder: string } {
 /** Where each source's picker starts: ADO at its work items, GitHub at its repos (then a repo's issues). */
 const PICK_ROOT: Record<string, string[]> = { ado: ["ado", "workitems"], gh: ["github"] };
 
-export default function NewSpecDialog({ place, text: typed, onClose, onMade, onCopyStyle, onChat }: NewSpecDialogProps) {
+export default function NewSpecDialog({ place, text: typed, onClose, onMade, onCopyStyle, onWriteStyle, onChat }: NewSpecDialogProps) {
 
     const [offers, setOffers] = useState<NewSpecOffers | undefined>();
     const [problem, setProblem] = useState<string | undefined>();
@@ -294,7 +297,11 @@ export default function NewSpecDialog({ place, text: typed, onClose, onMade, onC
                                     <p className="eesha-workspace-quiet">
                                         Want your own phases?{" "}
                                         <a href="#" onClick={event => { event.preventDefault(); onCopyStyle(); }}>Copy a built-in style</a>
-                                        {" "}and change the copy.
+                                        {" "}and change the copy
+                                        {onWriteStyle
+                                            ? <>, or <a href="#" onClick={event => { event.preventDefault(); onWriteStyle(); }}>write one with AI</a></>
+                                            : null}
+                                        .
                                     </p>
                                 )
                                 : null}

@@ -1379,6 +1379,52 @@ export interface CopyStyleAsk {
     name: string;
 }
 
+/** Write a style with AI - `API.sddWriteStyle`. The built-in Custom style is the one copied. */
+export interface WriteStyleAsk {
+
+    /** The workspace, by its key - see `workspaceKey`. */
+    workspace: string;
+
+    place: CopyStylePlace;
+
+    /** The new style's name: its folder and its `id:`. */
+    name: string;
+
+    /** What the style should do, in the person's own words. */
+    text: string;
+}
+
+/** A chat that writes a style: which style, kept by the page for that chat. */
+export interface StyleChat {
+
+    /** The style's id - its folder's name. */
+    id: string;
+
+    /** The style's folder, as a full path. */
+    folder: string;
+
+    /** The workspace the style was made from. The style is checked through it. */
+    workspace: string;
+}
+
+/**
+ * The copy is made: the chat to open - its folder, its workspace when it
+ * has one, the message for its box and the files to attach - and the
+ * style that chat writes. Nothing is sent.
+ */
+export type WriteStyleAnswer =
+    | { chat: { folder: string; workspace?: string; text: string; files: string[] }; style: StyleChat }
+    | { problem: string };
+
+/**
+ * A style loaded the way New spec loads it - `API.sddCheckStyle`. It
+ * loads: each kind of spec with its phases, in order, and whether New
+ * spec offers it. It does not: why.
+ */
+export type StyleCheck =
+    | { loads: true; name: string; types: { label: string; phases: string[] }[]; offered: boolean }
+    | { loads: false; problem: string };
+
 /** After a confirm's action: its Keep tick box was left ticked. */
 export const KEEP_FOLDER = "\nkeep folder";
 
@@ -1827,6 +1873,18 @@ export const API = {
 
     /** CopyStyleAsk → `{ text }` or `{ problem }`. Copies a built-in style as a new style. */
     sddCopyStyle: "/api/sdd/copy-style",
+
+    /**
+     * WriteStyleAsk → WriteStyleAnswer. Copies the built-in Custom style
+     * under the name typed, then answers the chat that changes it.
+     */
+    sddWriteStyle: "/api/sdd/write-style",
+
+    /** `{ workspace, style }` → StyleCheck. Loads the style the way New spec does. */
+    sddCheckStyle: "/api/sdd/check-style",
+
+    /** `{ workspace, style }` → `{ ok }` or `{ problem }`. Adds a style that loads to sdd.styles in settings.json. */
+    sddOfferStyle: "/api/sdd/offer-style",
 
     /** `{ workspace, sort }` → `{ ok }`. Keeps the workspace's spec order; every tab reads its list again. */
     sddSort: "/api/sdd/sort",
