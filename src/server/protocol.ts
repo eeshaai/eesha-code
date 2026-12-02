@@ -1552,7 +1552,8 @@ export const API = {
     renameKiro: "/api/kiro/rename",
 
     /**
-     * Workspace → `{ ok: true }` or `{ problem }`. With `key`: changes the
+     * Workspace → `{ ok: true, key }` or `{ problem }`; the answer's `key` is the
+     * saved workspace's, so the page can open a new one. With `key`: changes the
      * workspace with that key. Without: adds one - a second one on a main
      * folder that has a workspace already gets a key of its own. `name`
      * empty: the main folder's name. `link` is the work item's or issue's

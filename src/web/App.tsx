@@ -2254,7 +2254,14 @@ export default function App() {
                         editKey={folderWindow.editing && workspaces.some(one => workspaceKey(one) === workspaceKey(folderWindow.editing!)) ? workspaceKey(folderWindow.editing) : undefined}
                         next={folderWindow.next}
                         phase2={phase2}
-                        onClose={() => setFolderWindow(undefined)} />
+                        onClose={() => setFolderWindow(undefined)}
+                        onAdded={key => {
+
+                            setFolderWindow(undefined);
+
+                            // The lists first, so the new page finds its workspace and does not say it is gone.
+                            void loadChats().then(() => goTo(workspaceAddress(key)));
+                        }} />
                 )
                 : null}
 

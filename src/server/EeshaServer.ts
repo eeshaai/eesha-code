@@ -1446,6 +1446,8 @@ export class EeshaServer implements HostServer, SddServer {
 
                 return sendJson(response, 200, {
                     ok: true,
+                    // The page opens a new workspace's page by it.
+                    key: workspaceKey(workspace),
                     ...(started && "problem" in started ? { note: `The worktree was made, but its setup did not start: ${started.problem}` } : {}),
                     ...(copied.length ? { copied } : {})
                 });

@@ -1815,14 +1815,21 @@ describe("more than one workspace on a folder - one per work item", () => {
 
         const folder = temporaryFolder();
 
-        expect((await post("/api/workspaces/save", { name: "12 Login", folders: [folder], runtime: "claude" })).status).toBe(200);
-        expect((await post("/api/workspaces/save", { name: "13 Logout", folders: [folder] })).status).toBe(200);
+        const first = await post("/api/workspaces/save", { name: "12 Login", folders: [folder], runtime: "claude" });
+        const added = await post("/api/workspaces/save", { name: "13 Logout", folders: [folder] });
+
+        expect(first.status).toBe(200);
+        expect(added.status).toBe(200);
 
         const both = await listed();
         const second = both.find(one => one.name === "13 Logout")!;
 
         expect(both.map(one => one.name).sort()).toEqual(["12 Login", "13 Logout"]);
         expect(second.id?.startsWith(`${folderKey(folder)}::`)).toBe(true);
+
+        // Each answer has the key of the workspace it added: the page opens it by that key.
+        expect(JSON.parse(first.text).key).toBe(folderKey(folder));
+        expect(JSON.parse(added.text).key).toBe(second.id);
 
         // From the folder: the newest workspace.
         const newest = JSON.parse((await post("/api/session", { folder })).text).chatId;

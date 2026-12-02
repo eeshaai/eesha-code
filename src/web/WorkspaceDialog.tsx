@@ -21,6 +21,10 @@ import { FolderChoice, useRecentFolders } from "./WorkspaceFolders";
  *   - the one ADO work item or GitHub issue it is for, picked through
  *     the connectors; its number and title fill an empty name.
  *
+ * A workspace this window adds - with Add workspace, Next work item, or
+ * for a folder that was no workspace yet - opens on its own page once
+ * the window closes. A saved change leaves you where you were.
+ *
  * A session already there keeps what it has. When editing, the main
  * folder cannot change: sessions are listed under a workspace by it.
  *
@@ -39,7 +43,7 @@ import { FolderChoice, useRecentFolders } from "./WorkspaceFolders";
 /** The runtime and model lists' "no default" choice. */
 const NONE = "";
 
-export default function WorkspaceDialog({ editing, editKey, next, phase2 = false, onClose }: {
+export default function WorkspaceDialog({ editing, editKey, next, phase2 = false, onClose, onAdded }: {
 
     /** The workspace changed - or, for a folder sessions work in that is no workspace yet, the one it becomes. Nothing: a new one. */
     editing?: Workspace;
@@ -54,6 +58,9 @@ export default function WorkspaceDialog({ editing, editKey, next, phase2 = false
     phase2?: boolean;
 
     onClose(): void;
+
+    /** A workspace was added: the window closes, and the page opens it, by its key. */
+    onAdded(key: string): void;
 }) {
 
     const [options, setOptions] = useState<AiOptions | undefined>();
@@ -78,6 +85,10 @@ export default function WorkspaceDialog({ editing, editKey, next, phase2 = false
 
     /** Saved, with something to say first: only Close is left. */
     const [savedNote, setSavedNote] = useState<string | undefined>();
+
+    /** The key of the workspace this window added. Closing the window then opens its page. */
+    const [addedKey, setAddedKey] = useState<string | undefined>();
+    const close = () => addedKey ? onAdded(addedKey) : onClose();
 
     /** The work item or issue this workspace is for. */
     const [link, setLink] = useState<WorkspaceLink | undefined>(editing?.link);
@@ -234,7 +245,7 @@ export default function WorkspaceDialog({ editing, editKey, next, phase2 = false
 
         try {
 
-            const answer = await bridge.request<{ problem?: string; note?: string }>(API.saveWorkspace, {
+            const answer = await bridge.request<{ problem?: string; note?: string; key?: string }>(API.saveWorkspace, {
                 // Kept on every workspace, also one without a worktree: Next work item copies it.
                 ...(copy.length || run ? { worktreeSetup: { copy, ...(run ? { run } : {}) } } : {}),
                 ...(editKey ? { key: editKey } : {}),
@@ -248,11 +259,18 @@ export default function WorkspaceDialog({ editing, editKey, next, phase2 = false
                 ...(adding && worktreeOn ? { worktree: { branch: branch.trim(), ...(linkedBranch ? { linked: true } : {}) } } : {})
             });
 
+            // A new workspace: its page opens when the window closes.
+            const added = adding && answer.key ? answer.key : undefined;
+
             if (answer.problem)
                 setProblem(answer.problem);
-            else if (answer.note)
+            else if (answer.note) {
                 // Saved, and the worktree made - but its setup did not start. Say so before closing.
                 setSavedNote(answer.note);
+                setAddedKey(added);
+            }
+            else if (added)
+                onAdded(added);
             else
                 onClose();
 
@@ -291,8 +309,8 @@ export default function WorkspaceDialog({ editing, editKey, next, phase2 = false
     );
 
     return (
-        <Modal show onHide={onClose} className="eesha-workspace-modal">
-            <Modal.Header closeButton onClose={onClose}>
+        <Modal show onHide={close} className="eesha-workspace-modal">
+            <Modal.Header closeButton onClose={close}>
                 <Modal.Title>{editing ? "Workspace" : next ? "Next work item" : "Add a workspace"}</Modal.Title>
             </Modal.Header>
             <Modal.Body>
@@ -576,7 +594,7 @@ export default function WorkspaceDialog({ editing, editKey, next, phase2 = false
             </Modal.Body>
             <Modal.Footer>
                 {savedNote
-                    ? <Button variant="primary" size="sm" onClick={onClose}>Close</Button>
+                    ? <Button variant="primary" size="sm" onClick={close}>Close</Button>
                     : (
                         <>
                             <Button variant="secondary" fill="outline" size="sm" onClick={onClose}>Cancel</Button>
