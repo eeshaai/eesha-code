@@ -2,7 +2,7 @@
 
 Status: slices 1 to 5 built (section 10), on branch `phase-2`, behind the `phase2` feature flag. Not committed.
 
-The `phase2` flag is the maintainer's own check before anyone else sees phase 2 work. It is off by default and not on the settings page: turn it on by hand in `~/.eesha/settings.json` with `"features": { "phase2": true }`. Saved through the settings page's text box, open tabs follow at once; edited elsewhere, after a restart. Once the work is checked, the flag and every check of it are deleted. Build first of the phase 2 items: connector events and hooks will start sessions on their own, and those sessions must never edit the files you have open.
+The `phase2` flag is the maintainer's own check before anyone else sees phase 2 work. It is off by default and not on the settings page: turn it on by hand in `~/.eesha/settings.json` with `"features": { "phase2": true }`. Saved through the settings page's text box, open tabs follow at once; edited elsewhere, after a restart. Once the work is checked, the flag and every check of it are deleted. Build first of the phase 2 items: schedules start sessions on their own, and those sessions must never edit the files you have open.
 
 With the `phase2` flag off:
 
@@ -149,7 +149,7 @@ worktreeSetup?: { copy: string[]; run?: string };   // copied by Next work item
       - Base not checked out anywhere: `git update-ref refs/heads/<base> <branch tip> <old base tip>`. No working files change.
       - Base checked out in another worktree: refused, and it names that workspace.
    3. **As one commit** (a tick box): inside the worktree, `git reset --soft <base>` and one commit with the message from the box (AI button there too), then the fast-forward.
-3. **Push and open a pull request.** Pushes the branch, then opens the pull request through the connector (GitHub or Azure DevOps, by the remote), **linked to the work item**: on Azure DevOps through the pull request's work item links; on GitHub with "Closes owner/repo#12" in its text. Title and text are written by the AI from the commits, and you can edit them in the window. Your click is the approval, so no extra card. Needs that connector connected with pull requests on Read and write; if not, this choice says so and links to Connectors. After the pull request opens, the worktree stays, so sessions can fix review comments. Once connector events exist, "PR merged" offers to finish it.
+3. **Push and open a pull request.** Pushes the branch, then opens the pull request through the connector (GitHub or Azure DevOps, by the remote), **linked to the work item**: on Azure DevOps through the pull request's work item links; on GitHub with "Closes owner/repo#12" in its text. Title and text are written by the AI from the commits, and you can edit them in the window. Your click is the approval, so no extra card. Needs that connector connected with pull requests on Read and write; if not, this choice says so and links to Connectors. After the pull request opens, the worktree stays, so sessions can fix review comments.
 4. **Keep the branch.** Removes the folder, keeps the branch.
 5. **Throw it away.** Removes the folder and deletes the local branch. It asks once, with how many commits and files are lost. The branch's last commit is kept for 14 days under `refs/eesha/discarded/<branch>`. A branch that is on the remote is never deleted there.
 6. **Session branches still open** (level 2) are listed. They are not part of the ending: finish them first if you want their work in. Throw it away removes them too, and says so.

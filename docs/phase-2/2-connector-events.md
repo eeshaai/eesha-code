@@ -1,6 +1,10 @@
 # Phase 2 · 2. Events from connectors
 
-Status: idea, picked for phase 2. Not designed yet. Build order: after worktrees (see 5-worktrees.md).
+Status: taken out of phase 2 on 2026-12-01, and parked for a later phase (phase N) on 2026-12-02. Not to be built now.
+
+Why: GitHub and ADO cannot reach a server on 127.0.0.1, so events would come from asking on a timer. A background job already does that today: the AI starts a command that waits on the pull request (for example `gh pr checks 42 --watch`), and the chat is woken when the command ends, with nothing spent while it waits. What events would add on top is small: they would survive a server restart (a job does not), watch ADO without a sign-in in the shell, watch without being asked, and watch more than 3 things per chat. If restarts turn out to hurt in practice, the fix belongs in background jobs, not in a new feature.
+
+The rest of this note is the idea as it was written before it was taken out.
 
 ## 1. What it is
 

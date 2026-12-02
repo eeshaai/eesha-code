@@ -1,6 +1,10 @@
 # Phase 2 · 4. One agent hands work to another runtime
 
-Status: idea, on the phase 2 list. Not designed yet.
+Status: taken out of phase 2 and parked for a later phase (phase N) on 2026-12-02. Not designed. Not to be built now.
+
+Why: the one thing only Eesha Code can do here is mix vendors, and that needs a subscription with each vendor. Few people pay for two. Inside one vendor the runtime already does it: Claude Code's helper agents can run on a cheaper model, and Copilot offers many vendors' models under one subscription. It makes sense once the Eesha runtime exists, because one Eesha subscription would then cover many models.
+
+The rest of this note is the idea as it was written before it was parked.
 
 ## 1. What it is
 
