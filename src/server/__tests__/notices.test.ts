@@ -72,4 +72,11 @@ describe("the tab's title", () => {
         expect(pageTitle("Fix the parser", undefined)).toBe("Fix the parser - Eesha Code");
         expect(pageTitle(undefined, undefined)).toBe("Eesha Code");
     });
+
+    it("puts the workspace's name after the session's name", () => {
+
+        expect(pageTitle("Login page bug", undefined, "Project1")).toBe("Login page bug - Project1 - Eesha Code");
+        expect(pageTitle("Login page bug", "Done", "Project1")).toBe("(Done) Login page bug - Project1 - Eesha Code");
+        expect(pageTitle("Login page bug", undefined, undefined)).toBe("Login page bug - Eesha Code");
+    });
 });

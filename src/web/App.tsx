@@ -967,7 +967,12 @@ export default function App() {
 
     useEffect(() => {
 
-        document.title = pageTitle(chat?.title ?? (workspacePage ? sddWorkspace?.name ?? "Workspace" : undefined), mark);
+        // A session shows its workspace's name after its own. A workspace
+        // page already shows the workspace's name as the title.
+        document.title = pageTitle(
+            chat?.title ?? (workspacePage ? sddWorkspace?.name ?? "Workspace" : undefined),
+            mark,
+            chat ? sddWorkspace?.name : undefined);
 
     }, [chat, mark, workspacePage, sddWorkspace?.name]);
 

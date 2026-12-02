@@ -64,10 +64,13 @@ function clipBody(text: string): string {
     return line.length > MAX_BODY ? `${line.slice(0, MAX_BODY - 1)}…` : line;
 }
 
-/** The tab's title: the session's name, with the mark in front while there is one. */
-export function pageTitle(chatTitle: string | undefined, mark: string | undefined): string {
+/**
+ * The tab's title: the session's name, then its workspace's name when it
+ * is in one, then "Eesha Code". The mark goes in front while there is one.
+ */
+export function pageTitle(chatTitle: string | undefined, mark: string | undefined, workspace?: string): string {
 
-    const base = chatTitle ? `${chatTitle} - Eesha Code` : "Eesha Code";
+    const base = [chatTitle, workspace, "Eesha Code"].filter(Boolean).join(" - ");
 
     return mark ? `(${mark}) ${base}` : base;
 }
