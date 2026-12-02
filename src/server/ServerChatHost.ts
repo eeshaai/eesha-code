@@ -26,6 +26,7 @@ import { foundOnly } from "./doctor";
 import { CLAUDE_MEMORY_ACTION, CLAUDE_MEMORY_HELD, CLAUDE_MEMORY_QUESTION, claudeWaits, memoryEnv } from "./memory/claudeMemory";
 import { saveMemoryChoices } from "./memory/config";
 import { type Memory, MEMORY_PATH, type SessionPlace } from "./memory/Memory";
+import type { Skills } from "./skills/Skills";
 import { SPEC_PATH } from "../shared/specPaths";
 import { APP_INSTRUCTIONS, BACKGROUND_NOTE, connectorsNote, isKiroRuntime, KIRO_PLACE, NO_FOLDER_NOTE, standingInstructions } from "./instructions";
 import { readServerSettings } from "./settings";
@@ -92,6 +93,12 @@ export interface HostServer {
 
     /** The person's hooks in force now - none with the phase2 flag off. Nothing: no hooks here. */
     hooks?(): readonly HookSetting[];
+
+    /** Skills from `.agents/skills` and `.claude/skills` - see skills/Skills.ts. Nothing: none here. */
+    readonly skills?: Skills;
+
+    /** Whether sessions get skills now: only with the phase2 flag on. Nothing: never. */
+    skillsOn?(): boolean;
 
     /** dist/cli.js - started as `eesha mcp --chat <id>` by a runtime for the connector and memory tools. */
     readonly cliPath: string;
@@ -610,9 +617,9 @@ export class ServerChatHost implements ChatHost {
 
         const servers: Record<string, unknown> = {};
 
-        // One server for all of them: the connectors' tools, the memory's
-        // and the background ones.
-        if (this.server.connectors.connected() || this.ownMemory() || this.server.background?.tools().length)
+        // One server for all of them: the connectors' tools, the memory's,
+        // the background ones and skill_read.
+        if (this.server.connectors.connected() || this.ownMemory() || this.server.background?.tools().length || this.ownSkills())
             servers[CONNECTORS_SERVER_NAME] = { command: process.execPath, args: [this.server.cliPath, "mcp", "--chat", this.chat.chatId] };
 
         return servers;
@@ -645,10 +652,22 @@ export class ServerChatHost implements ChatHost {
                 + `Read it with the ${link.connector === "ado" ? "ado" : "gh"} tools when the task needs its details.`
             : undefined;
 
+        // The skills this session can use, with the phase2 flag on.
+        const skills = this.server.skills && this.server.skillsOn?.() ? this.server.skills.instructions(this.memoryPlace().folders) : undefined;
+
         // Memory last: how to use it, and the titles saved now.
         const memory = this.ownMemory() ? this.server.memory.instructions(this.memoryPlace()) : undefined;
 
-        return [app, standing, line, memory].filter(Boolean).join("\n\n") || undefined;
+        return [app, standing, line, skills, memory].filter(Boolean).join("\n\n") || undefined;
+    }
+
+    /**
+     * Whether this session gets the skill_read tool: the phase2 flag is on
+     * and there is at least one skill in its folders or the home folder.
+     */
+    ownSkills(): boolean {
+
+        return !!this.server.skills && this.server.skillsOn?.() === true && this.server.skills.any(this.memoryPlace().folders);
     }
 
     /**

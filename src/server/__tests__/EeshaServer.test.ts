@@ -3089,3 +3089,89 @@ describe("hooks behind the phase2 flag", () => {
         await session.dispose();
     });
 });
+
+describe("skills behind the phase2 flag", () => {
+
+    /** The header `eesha mcp` proves itself with. */
+    const control = (route: string, body: unknown) => call("POST", route, { [KEY_HEADER]: KEY, "content-type": "application/json" }, body);
+
+    const listed = async () => (JSON.parse((await control("/control/connectors/tools", { chat: "any" })).text).tools as { name: string }[]).map(tool => tool.name);
+
+    type Instructed = { systemInstructions(provider: string): string | undefined; ownSkills(): boolean };
+
+    afterEach(async () => {
+
+        await post("/api/settings/save", { text: JSON.stringify({ features: { phase2: false } }) });
+        await vi.waitFor(() => expect(server.skillsOn()).toBe(false));
+    });
+
+    /** A folder with one skill in `.agents/skills`, and a chat with a tab on it. */
+    async function chatWithSkill(chatId: string): Promise<{ folder: string; chat: (typeof made)[number] }> {
+
+        const folder = temporaryFolder();
+        const skill = path.join(folder, ".agents", "skills", "deploy");
+
+        fs.mkdirSync(skill, { recursive: true });
+        fs.writeFileSync(path.join(skill, "SKILL.md"), "---\nname: deploy\ndescription: Ships the app.\n---\nRun the script.\n");
+        fs.writeFileSync(path.join(skill, "run.sh"), "echo ship");
+
+        saveChat(chatId, [folder]);
+
+        const tab = await events(`view-${chatId}`, chatId);
+
+        open.push(tab);
+        await tab.next("eesha.hello");
+
+        return { folder, chat: made.find(one => one.chatId === chatId)! };
+    }
+
+    it("gives no tool, no lines and refuses a call while the flag is off", async () => {
+
+        const { chat } = await chatWithSkill("skills-off");
+
+        expect(await listed()).not.toContain("skill_read");
+        expect((chat.host as Instructed).ownSkills()).toBe(false);
+        expect((chat.host as Instructed).systemInstructions("claude") ?? "").not.toContain("deploy");
+
+        const answer = JSON.parse((await control("/control/connectors/call", { chat: "skills-off", name: "skill_read", arguments: { name: "deploy" } })).text);
+
+        expect(answer.isError).toBe(true);
+        expect(answer.text).toContain("phase2 feature flag");
+    });
+
+    it("tells a session its skills and reads one, with the flag on", async () => {
+
+        expect((await post("/api/settings/save", { text: JSON.stringify({ features: { phase2: true } }) })).status).toBe(200);
+        await vi.waitFor(() => expect(server.skillsOn()).toBe(true));
+
+        const { chat } = await chatWithSkill("skills-on");
+        const host = chat.host as Instructed;
+
+        expect(await listed()).toContain("skill_read");
+        expect(host.ownSkills()).toBe(true);
+        expect(host.systemInstructions("claude")).toContain("- deploy (repo): Ships the app.");
+        expect(JSON.parse((await post("/api/session/info", { view: "view-skills-on" })).text).sentServers).toEqual(["eesha-connectors"]);
+
+        const read = JSON.parse((await control("/control/connectors/call", { chat: "skills-on", name: "skill_read", arguments: { name: "deploy" } })).text);
+
+        expect(read.isError).toBeUndefined();
+        expect(read.text).toContain("This skill comes with the project's repository.");
+        expect(read.text).toContain("- run.sh");
+        expect(read.text).toContain("Run the script.");
+
+        const file = JSON.parse((await control("/control/connectors/call", { chat: "skills-on", name: "skill_read", arguments: { name: "deploy", file: "run.sh" } })).text);
+
+        expect(file.text).toContain("echo ship");
+    });
+
+    it("refuses a skill call from a session it does not hold", async () => {
+
+        expect((await post("/api/settings/save", { text: JSON.stringify({ features: { phase2: true } }) })).status).toBe(200);
+        await vi.waitFor(() => expect(server.skillsOn()).toBe(true));
+
+        const answer = JSON.parse((await control("/control/connectors/call", { chat: "nobody", name: "skill_read", arguments: {} })).text);
+
+        expect(answer.isError).toBe(true);
+        expect(answer.text).toContain("not open in Eesha Code");
+    });
+});

@@ -33,6 +33,7 @@ import { INSTRUCTIONS_FOLDER } from "./instructions";
 import { Connectors } from "./connectors/Connectors";
 import { checkMemoryChange, saveMemoryChoices } from "./memory/config";
 import { Memory, MEMORY_TOOL_PREFIX, type SessionPlace } from "./memory/Memory";
+import { SKILL_TOOL_NAME, Skills } from "./skills/Skills";
 import { MemoryStore } from "./memory/memoryStore";
 import { gitReposIn, isInside, listFiles, listFolders, workingFoldersHere } from "./folders";
 import { commitFiles, commitList, fileDiff, findRepos, GitError, isGitAction, repoLists, repoOf, repoStatus, RepoWatch, runAction } from "./git";
@@ -311,6 +312,9 @@ export class EeshaServer implements HostServer, SddServer {
 
     /** The memories kept between sessions - ~/.eesha/memory.db. See memory/Memory.ts. */
     readonly memory: Memory;
+
+    /** Skills from `.agents/skills` and `.claude/skills` - used only with the phase2 flag on. See skills/Skills.ts. */
+    readonly skills = new Skills();
 
     readonly cliPath: string;
 
@@ -795,7 +799,7 @@ export class EeshaServer implements HostServer, SddServer {
 
         // The memory tools and the background ones sit on the same server as the connectors' tools.
         if (route === "/control/connectors/tools")
-            return sendJson(response, 200, { tools: [...this.connectors.tools(), ...this.memory.tools(), ...this.background.tools()] });
+            return sendJson(response, 200, { tools: [...this.connectors.tools(), ...this.memory.tools(), ...this.background.tools(), ...(this.phase2 ? this.skills.tools() : [])] });
 
         if (route !== "/control/connectors/call")
             return sendJson(response, 404, { problem: "Not found." });
@@ -845,6 +849,20 @@ export class EeshaServer implements HostServer, SddServer {
                     ? entry.host.checkCommand(provider, command, folder)
                     : { verdict: "deny", reason: "This chat has no runtime open to check the command for." }
             }));
+        }
+
+        if (body.name === SKILL_TOOL_NAME) {
+
+            if (!this.phase2)
+                return sendJson(response, 200, { text: "Skills are off. They need the phase2 feature flag in ~/.eesha/settings.json.", isError: true });
+
+            // The same folders the session's memory reaches: none in a scratch folder.
+            const place: SessionPlace | undefined = entry ? entry.host.memoryPlace() : chatId ? this.sdd.memoryPlaceOf(chatId) : undefined;
+
+            if (!place)
+                return sendJson(response, 200, { text: "This session is not open in Eesha Code any more, so its skills cannot be read.", isError: true });
+
+            return sendJson(response, 200, this.skills.call(body.arguments, place.folders));
         }
 
         if (body.name.startsWith(MEMORY_TOOL_PREFIX)) {
@@ -1781,7 +1799,7 @@ export class EeshaServer implements HostServer, SddServer {
 
                 const info: SessionInfo = {
                     instructionFiles,
-                    sentServers: this.connectors.connected() || this.memory.on() ? [CONNECTORS_SERVER_NAME] : []
+                    sentServers: this.connectors.connected() || this.memory.on() || entry.host.ownSkills() ? [CONNECTORS_SERVER_NAME] : []
                 };
 
                 return sendJson(response, 200, info);
@@ -4885,6 +4903,12 @@ export class EeshaServer implements HostServer, SddServer {
     hooks(): readonly HookSetting[] {
 
         return this.hookList;
+    }
+
+    /** Whether sessions get skills now - see `HostServer.skillsOn`. */
+    skillsOn(): boolean {
+
+        return this.phase2;
     }
 
     /** Starts the `turnEnd` or `asked` hooks for one notice. How each ends goes only to the log. */
