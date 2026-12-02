@@ -29,6 +29,23 @@ describe("the notice's words", () => {
         });
     });
 
+    it("says the agent waits, is blocked with its reason, or stopped early", () => {
+
+        expect(noticeText(notify({ kind: "ended", outcome: "waiting" }))).toEqual({
+            heading: "Waiting: Fix the parser", body: "The agent is waiting for your answer.", mark: "Waiting"
+        });
+
+        expect(noticeText(notify({ kind: "ended", outcome: "blocked", reason: "The API key\nis missing." }))).toEqual({
+            heading: "Blocked: Fix the parser", body: "The API key is missing.", mark: "Blocked"
+        });
+
+        expect(noticeText(notify({ kind: "ended", outcome: "gaveUp", reason: "The agent stopped 3 times without finishing." }))).toEqual({
+            heading: "Stopped early: Fix the parser",
+            body: "The agent stopped 3 times without finishing. Open the chat and tell it what to do.",
+            mark: "Stopped early"
+        });
+    });
+
     it("shows the question on one line, cut short when long", () => {
 
         expect(noticeText(notify({ kind: "asked", text: "Which store?\n\nSQLite or files?" }))).toEqual({

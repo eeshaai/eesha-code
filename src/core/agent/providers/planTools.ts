@@ -116,6 +116,27 @@ export function markTaskDone(planPath: string, input: PlanToolInput): string {
 }
 
 /**
+ * How many tasks in the plan have a ticked box. Nothing when the file
+ * cannot be read. A chat compares two counts to see whether a turn
+ * ticked anything.
+ */
+export function tickedCount(planPath: string): number | undefined {
+
+    let text: string;
+
+    try {
+
+        text = fs.readFileSync(planPath, "utf8");
+
+    } catch {
+
+        return undefined;
+    }
+
+    return text.split(/\r?\n/).filter(line => ROW.exec(line)?.[2].toLowerCase() === "x").length;
+}
+
+/**
  * The other plan tool: the phase that *writes* the plan checks it the
  * way the panel will read it, before it stops. Without it the agent
  * would find out one revise pass later, when the panel listed the problems

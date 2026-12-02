@@ -416,8 +416,8 @@ export class ServerChatHost implements ChatHost {
                 coreProviders({
                     workspaceFolder: () => undefined,
 
-                    // The connector tools, when a connector is connected:
-                    // our own MCP server, reached through `eesha mcp`,
+                    // Our own tools (connectors, memory, finish_turn and
+                    // the rest): our own MCP server, reached through `eesha mcp`,
                     // which passes each call to this server with the
                     // session's id. Read when a session starts.
                     mcpServers: () => this.hostServers(),
@@ -618,8 +618,9 @@ export class ServerChatHost implements ChatHost {
         const servers: Record<string, unknown> = {};
 
         // One server for all of them: the connectors' tools, the memory's,
-        // the background ones and skill_read.
-        if (this.server.connectors.connected() || this.ownMemory() || this.server.background?.tools().length || this.ownSkills())
+        // the background ones, skill_read and finish_turn. Every session
+        // somebody answers gets finish_turn, so every one gets the server.
+        if (!this.unattended() || this.server.connectors.connected() || this.ownMemory() || this.server.background?.tools().length || this.ownSkills())
             servers[CONNECTORS_SERVER_NAME] = { command: process.execPath, args: [this.server.cliPath, "mcp", "--chat", this.chat.chatId] };
 
         return servers;

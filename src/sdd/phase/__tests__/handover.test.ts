@@ -34,6 +34,17 @@ describe("handoverTranscript", () => {
         expect(text.indexOf("port: 8080")).toBeLessThan(text.indexOf("### Agent\n"));
     });
 
+    it("writes a message Eesha Code sent itself under its own heading, not as the person's", () => {
+
+        const { text } = handoverTranscript([
+            ...events,
+            { kind: "prompt", ownerId: "chat", at, text: "You ended without calling finish_turn.\n", automatic: "The agent ended its turn without calling finish_turn." }
+        ], "chat", { title: "Config", at: 0 });
+
+        expect(text).toContain("### Eesha Code\nYou ended without calling finish_turn.");
+        expect(text).toContain("- Messages from the person: 1");
+    });
+
     it("leaves out reasoning, the old runtime's errors, the 'done' line and other owners", () => {
 
         const { text } = handoverTranscript(events, "chat", { title: "Config", at: 0 });

@@ -84,6 +84,16 @@ const { FakeChat, made } = vi.hoisted(() => {
 
         /** The session it holds - none here. */
         held(): undefined { return undefined; }
+
+        /** Whether the tool server listed finish_turn for its session. */
+        offered = false;
+
+        finishTurnOffered(): void { this.offered = true; }
+
+        /** What each finish_turn call brought. */
+        finishes: unknown[] = [];
+
+        finishTurn(input: unknown): { text: string } { this.finishes.push(input); return { text: "Noted. End your turn now." }; }
     }
 
     return { FakeChat, made };
@@ -1917,7 +1927,9 @@ describe("memory", () => {
         expect((await post("/api/memory/choices", { choices: { access: "off" } })).status).toBe(200);
 
         expect(await listed()).toEqual([]);
-        expect(JSON.parse((await post("/api/session/info", { view: "view-mem-info" })).text).sentServers).toEqual([]);
+
+        // The server still goes to the session: it serves finish_turn.
+        expect(JSON.parse((await post("/api/session/info", { view: "view-mem-info" })).text).sentServers).toEqual(["eesha-connectors"]);
     });
 
     it("saves what a session's agent asks to save, tells its tab, and shows it on the Memory page", async () => {
@@ -1959,6 +1971,39 @@ describe("memory", () => {
 
         // And without the key, nothing at all.
         expect((await call("POST", "/control/connectors/call", { "content-type": "application/json" }, { chat: "nobody", name: "memory_list" })).status).toBe(401);
+    });
+
+    it("gives finish_turn only to a session of a chat it holds, and takes the call there", async () => {
+
+        const names = async (body: unknown) => (JSON.parse((await control("/control/connectors/tools", body)).text).tools as { name: string }[]).map(tool => tool.name);
+
+        saveChat("fin-chat", [temporaryFolder()]);
+
+        const tab = await events("view-fin-chat", "fin-chat");
+
+        open.push(tab);
+        await tab.next("eesha.hello");
+
+        expect(await names({ chat: "fin-chat" })).toContain("finish_turn");
+        expect(await names({ chat: "nobody" })).not.toContain("finish_turn");
+
+        // A spec's phase chat: connector questions go to the spec, finish_turn to the chat.
+        expect(await names({ chat: "some-spec", turn: "fin-chat" })).toContain("finish_turn");
+
+        const finish = async (body: unknown) => JSON.parse((await control("/control/connectors/call", body)).text);
+
+        expect(await finish({ chat: "fin-chat", name: "finish_turn", arguments: { status: "done" } })).toEqual({ text: "Noted. End your turn now." });
+
+        // The chat was told its session has the tool, and got the call as sent.
+        const chat = made.find(one => one.chatId === "fin-chat")!;
+
+        expect(chat.offered).toBe(true);
+        expect(chat.finishes).toEqual([{ status: "done" }]);
+
+        const nobody = await finish({ chat: "nobody", name: "finish_turn", arguments: { status: "done" } });
+
+        expect(nobody.isError).toBe(true);
+        expect(nobody.text).toContain("not open in Eesha Code");
     });
 
     it("adds, changes, moves and deletes memories from the Memory page", async () => {

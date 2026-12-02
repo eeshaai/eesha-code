@@ -177,7 +177,7 @@ export class CopilotProvider implements AgentProvider {
         // missing CLI is a spawn error naming nothing actionable.
         requireCli(env);
 
-        const mcp = resolveMcpServers(withHostServers(settings.ai.mcpServers, this.deps.mcpServers?.("ghcp")), envs, config.mcp);
+        const mcp = resolveMcpServers(withHostServers(settings.ai.mcpServers, this.deps.mcpServers?.("ghcp", config.chat)), envs, config.mcp);
 
         const client = new CopilotClient({
             workingDirectory: config.workingDirectory,

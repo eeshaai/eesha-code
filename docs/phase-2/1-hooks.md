@@ -67,7 +67,7 @@ Status: slices 1 to 6 built (section 8), behind the `phase2` feature flag (see 5
 
    The `tool` part is the same for every runtime: it is the shape our permission check already turns each runtime's call into. `name` is the runtime's own name for the tool, for reading only.
 3. For `afterTool`: the same as `beforeTool` (with `"on": "afterTool"`), plus `"outcome": "done" | "failed"`. `failed` when the runtime said the call failed, or (ACP) that it was cancelled. The call's result text is not sent.
-4. For `turnEnd`: the same top part, plus `"outcome": "done" | "failed"`.
+4. For `turnEnd`: the same top part, plus `"outcome": "done" | "failed" | "waiting" | "blocked" | "gaveUp"`. `waiting` and `blocked` come from the agent's `finish_turn` call. `gaveUp` means the agent kept stopping without finishing and Eesha Code stopped asking it to carry on. For `blocked` and `gaveUp` there is also `"reason"`: the text saying why.
 5. For `asked`: the same top part, plus `"text"`: the question.
 
 ## 5. What the hook's answer means

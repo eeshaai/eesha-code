@@ -8,6 +8,7 @@ import type { FileMatch, PathMatch } from "../shared/composeFiles";
 import type { AiChoiceEnv } from "./aiChoice";
 import type { ChatController } from "./ChatController";
 import type { ChatStore } from "./chatStore";
+import type { TurnOutcome } from "./finishTurn";
 
 /*
  * What one chat needs from the server it runs in. The server supplies
@@ -32,8 +33,14 @@ export const TURN_FAILED = "turn.failed";
 /** What a chat tells its host about as it happens - see `ChatHost.notify`. */
 export type ChatNotice =
 
-    /** A turn ended by itself: the agent finished, or the turn failed. Not one the person stopped. */
-    | { kind: "ended"; outcome: "done" | "failed" }
+    /**
+     * A turn ended by itself - not one the person stopped: the agent
+     * finished, waits for the person, is blocked, or the turn failed; or
+     * the agent kept stopping without finishing and Eesha Code gave up
+     * asking it to carry on (see finishTurn.ts). `reason`: the agent's,
+     * for "blocked"; Eesha Code's, for "gaveUp".
+     */
+    | { kind: "ended"; outcome: TurnOutcome; reason?: string }
 
     /** The agent asked something and is stopped until it is answered. `text` is the question. */
     | { kind: "asked"; text: string };

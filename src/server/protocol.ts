@@ -470,7 +470,7 @@ export interface SettingsChange {
 
 /** What a `eesha.notify` is about - the same shape as the chat's own `ChatNotice`. */
 export type Notice =
-    | { kind: "ended"; outcome: "done" | "failed" }
+    | { kind: "ended"; outcome: "done" | "failed" | "waiting" | "blocked" | "gaveUp"; reason?: string }
     | { kind: "asked"; text: string };
 
 /** The chat a tab shows. */
