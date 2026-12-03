@@ -116,6 +116,18 @@ export function toolHeading(name: string): { verb: string; target: string } | un
     return undefined;
 }
 
+/**
+ * A failed call's reason as one line under a closed group of calls: the
+ * call as its row names it, then why ("Read app.js: no such file"), so
+ * the line says which call it is about without opening the group.
+ */
+export function failureLine(name: string, reason: string): string {
+
+    const heading = toolHeading(name);
+
+    return `${heading ? `${heading.verb} ${heading.target}` : name}: ${reason}`;
+}
+
 /** Each title's opening words and the verb the row shows for them. "Searching web" comes before "Searching". */
 const HEADINGS: ReadonlyArray<[string, string]> = [
     ["Searching web ", "Search web"],

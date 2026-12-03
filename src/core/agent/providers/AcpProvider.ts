@@ -31,7 +31,7 @@ import { createJail, engineDirectories, openJail, pathsIn } from "./pathJail";
 import type { PathJail } from "./pathJail";
 import { acpCall, askCard, gatePermission, UNANSWERED_NOTE, UNANSWERED_TEXT } from "../permissions";
 import type { PermissionGate } from "../permissions";
-import { LINE_LIMIT, VALUE_LIMIT, asText, clip, describeArguments, toolTitle } from "./describe";
+import { LINE_LIMIT, VALUE_LIMIT, asText, clip, describeArguments, toolLabel, toolTitle } from "./describe";
 import { ELICITATION_CAPABILITIES, AcpElicitationRequest, AcpElicitationResponse, askElicitation } from "./acpElicitation";
 import {
     AgentAttachment,
@@ -3387,6 +3387,43 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
 }
 
 /**
+ * Why an ACP tool call failed, as one plain line.
+ *
+ * The text in ACP's `content` comes first: it is what the agent wrote
+ * for a person to read. Listing every field of `rawOutput` instead
+ * printed "message=..." and, for a Kiro command, the same error twice:
+ * once as `output`, again inside `message`. A call with no text there
+ * (Kiro's refused write sends only its diff) falls back to `rawOutput`
+ * itself as text, then its `message`, then its `error`, and only then
+ * to every field.
+ *
+ * Exported for tests.
+ */
+export function acpFailureReason(content: unknown, rawOutput: unknown): string | undefined {
+
+    const written = Array.isArray(content)
+        ? content
+            .map(block => (block as { type?: unknown; content?: { text?: unknown } } | undefined)?.type === "content"
+                ? asText((block as { content?: { text?: unknown } }).content?.text)
+                : "")
+            .filter(text => text.trim())
+            .join("\n")
+        : "";
+
+    const raw = rawOutput && typeof rawOutput === "object" && !Array.isArray(rawOutput)
+        ? rawOutput as { message?: unknown; error?: unknown }
+        : undefined;
+
+    const said = written
+        || asText(rawOutput)
+        || asText(raw?.message)
+        || asText(raw?.error)
+        || asText((raw?.error as { message?: unknown } | undefined)?.message);
+
+    return said.trim() ? clip(said, LINE_LIMIT) : describeArguments(rawOutput);
+}
+
+/**
  * ACP's `session/update` in the engine's terms.
  *
  * Buffers `agent_message_chunk` / `agent_thought_chunk` text per turn
@@ -3638,9 +3675,14 @@ export class AcpEventTranslator {
 
                 const toolCallId = asText(update.toolCallId);
 
-                const tool = toolTitle(
-                    asText(update.title) || asText(update.kind) || "tool",
-                    update.rawInput);
+                // A call ACP marks as running a command is named by its
+                // command, the way every runtime's command is ("Executing
+                // 'npm test'", shown as "Run npm test"). Kiro's title for
+                // one is the model's sentence about it ("Read a file that
+                // does not exist"), which the row cut short before the
+                // raw arguments. A command not sent yet keeps the title.
+                const tool = (asText(update.kind) === "execute" ? toolLabel("shell", update.rawInput) : undefined)
+                    ?? toolTitle(asText(update.title) || asText(update.kind) || "tool", update.rawInput);
 
                 if (toolCallId)
                     this.calls.set(toolCallId, { tool, started: Date.now() });
@@ -3678,7 +3720,11 @@ export class AcpEventTranslator {
                 if (toolCallId)
                     this.calls.delete(toolCallId);
 
-                const detail = describeArguments(update.rawOutput);
+                // A failed call's detail is why it failed, in the words
+                // the agent wrote for a person.
+                const detail = status === "completed"
+                    ? describeArguments(update.rawOutput)
+                    : acpFailureReason((update as { content?: unknown }).content, update.rawOutput);
 
                 return {
                     name: "tool_call_update",

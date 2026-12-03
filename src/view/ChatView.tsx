@@ -5,7 +5,7 @@ import { sumCells, totalCells, usageCell, usageCells, usageColumns, type UsageCo
 import { labelVerb } from "../core/agent/providers/describe";
 import { latestPlan } from "./chat/PlanStrip";
 import { Button, ChatResume, SavedAnswersModal, UsageButton, ChatAnswered, ChatHandoverLine, ChatIntro, ChatProse, ChatRetry, ChatToolCall, ChatToolRun, ChatTurn, ChatTurnNote, ChatTurnText, ChatMessage, ContextWindowButton, CopyButton, UsageCard, UsageRow, UsageSection, UsageTable, ModelRefreshButton, PlanStrip, StatusIndicator, ThinkingBlock, Chip, ClickAwayListener, ContextWindowMeter, ElapsedTimer, Input, MessageJumpButtons, Modal, PermissionPanel, PermissionCard as UiPermissionCard, PermissionLevelPicker, QuestionsPanel, QuestionType, SavedPermissionsList, Select, ShortTime, Progress, PromptInput, PromptInputProvider, Textarea, Toggle, ToolGroup, ToolPanel, UiIcon, UsageBar, usePromptInputContext } from "./ui";
-import { ToolBody, readFile, readRange, toolHeading, toolIcon, toolSummary } from "./chat/toolKinds";
+import { ToolBody, failureLine, readFile, readRange, toolHeading, toolIcon, toolSummary } from "./chat/toolKinds";
 import Markdown from "./Markdown";
 import { fileToBase64 } from "./files/attachments";
 import { commandItems, fileItems, pathItems, toolItems } from "./mentions/mentionItems";
@@ -3741,11 +3741,22 @@ const TurnRow = memo(function TurnRow({ turn, named, stamped, askLive, canAnswer
             {turn.shape === "tools"
                 ? (
                     <ChatToolRun
-                        calls={turn.calls.map(call => ({
-                            key: call.id,
-                            status: !call.outcome ? "pending" as const : call.outcome.ok === false ? "danger" as const : "success" as const,
-                            content: <ToolRow call={call} onOpenFile={onOpenFile} onStop={onStopCall} />
-                        }))}
+                        calls={turn.calls.map(call => {
+
+                            // Why it failed, under the closed group: what the
+                            // runtime said, or our own check's word on a call
+                            // it refused.
+                            const why = call.outcome?.ok === false
+                                ? call.outcome.detail || (call.refused ? call.note : undefined)
+                                : undefined;
+
+                            return {
+                                key: call.id,
+                                status: !call.outcome ? "pending" as const : call.outcome.ok === false ? "danger" as const : "success" as const,
+                                content: <ToolRow call={call} onOpenFile={onOpenFile} onStop={onStopCall} />,
+                                ...(why ? { failureReason: failureLine(call.name, why) } : {})
+                            };
+                        })}
                         summary={toolSummary(turn.calls.map(call => call.name))}
                         // The time shows only once every call has said how long it took.
                         durationMs={turn.calls.every(call => call.outcome?.ms !== undefined)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { argPairs, readFile, readRange, toolHeading, toolIcon, toolSummary } from "../chat/toolKinds";
+import { argPairs, failureLine, readFile, readRange, toolHeading, toolIcon, toolSummary } from "../chat/toolKinds";
 
 /**
  * A tool call drawn by its kind. The kind is the verb at the start of
@@ -76,6 +76,13 @@ describe("tool kinds", () => {
         expect(toolHeading("mcp__github__search_issues")).toBeUndefined();
         expect(toolHeading("Allowed without asking: shell")).toBeUndefined();
         expect(toolHeading("ToolSearch")).toBeUndefined();
+    });
+
+    it("names a failed call the way its row does, then says why", () => {
+
+        expect(failureLine("Reading app.js", "no such file")).toBe("Read app.js: no such file");
+        expect(failureLine("Executing 'npm test'", "exit 1")).toBe("Run npm test: exit 1");
+        expect(failureLine("Read File", "message=Caught error reading: ENOENT")).toBe("Read File: message=Caught error reading: ENOENT");
     });
 
     it("finds the file a read opened, only when it is a full path not cut short", () => {

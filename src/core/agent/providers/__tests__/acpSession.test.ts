@@ -5,7 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 import {
     AcpActiveSession, AcpAgentContext, AcpAgentSession, AcpConnection, AcpPromptResponse, AcpSessionMessage,
     acpStderrStream, acpTokens, describeAcpCost, describeAcpSession, describeAcpUsage, describeCharge, describeStopReason, forwardableMcpServers,
-    isKnownAcpNoise, loadSession, offersLoad, awaitConfigOptions, sdkMessage, settingsStillMissing, startTimesLine, takesImages
+    isKnownAcpNoise, loadSession, offersLoad, awaitConfigOptions, sdkMessage, settingsStillMissing, startTimesLine, takesImages,
+    AcpEventTranslator, acpFailureReason
 } from "../AcpProvider";
 import { ACP_EXTENSIONS, AcpExtension, extensionsFor } from "../acpExtensions";
 import { readKiroV3Info } from "../kiroV3AcpExtension";
@@ -1997,5 +1998,95 @@ describe("AcpAgentSession afterTool hooks", () => {
         ]);
         expect(told[0][0]).toMatchObject({ what: "command", command: "npm test" });
         expect(told[1][0]).toMatchObject({ what: "read", paths: ["a.ts"] });
+    });
+});
+
+describe("An ACP command's row title", () => {
+
+    const started = (update: Record<string, unknown>) =>
+        new AcpEventTranslator().translate({ sessionUpdate: "tool_call", toolCallId: "t1", status: "pending", ...update });
+
+    it("is the command, not the model's sentence about it", () => {
+
+        // As Kiro 3.8.1 sends it.
+        expect(started({
+            title: "Read a file that does not exist",
+            kind: "execute",
+            rawInput: { command: "Get-Content no-such-file.txt", description: "Read a file that does not exist", run_in_background: false }
+        })).toMatchObject({ kind: "tool.start", tool: "Executing 'Get-Content no-such-file.txt'" });
+    });
+
+    it("keeps the title while the command has not been sent", () => {
+
+        expect(started({ title: "Run", kind: "execute" })).toMatchObject({ tool: "Run" });
+    });
+
+    it("leaves calls that run no command as they were", () => {
+
+        expect(started({ title: "Read File", kind: "read", rawInput: { path: "a.txt" } })).toMatchObject({ tool: "Read File" });
+    });
+});
+
+describe("A failed ACP call's reason", () => {
+
+    /** ACP's display text, the way Kiro 3.8.1 sends it. */
+    const text = (said: string) => [{ type: "content", content: { type: "text", text: said } }];
+
+    /** The `tool.end` a failed call turns into. */
+    const ended = (update: Record<string, unknown>) => {
+
+        const translator = new AcpEventTranslator();
+
+        translator.translate({ sessionUpdate: "tool_call", toolCallId: "t1", title: "Read File", kind: "read", status: "pending" });
+
+        return translator.translate({ sessionUpdate: "tool_call_update", toolCallId: "t1", ...update });
+    };
+
+    it("is the text the agent wrote for a person, not every field of the raw output", () => {
+
+        const event = ended({
+            status: "failed",
+            rawOutput: { message: "Caught error reading: ENOENT: no such file or directory, stat 'd:\\a\\missing.txt'" },
+            content: text("Caught error reading: ENOENT: no such file or directory, stat 'd:\\a\\missing.txt'")
+        });
+
+        expect(event).toMatchObject({ kind: "tool.end", success: false, detail: "Caught error reading: ENOENT: no such file or directory, stat 'd:\\a\\missing.txt'" });
+    });
+
+    it("says a failed command's error once, though Kiro sends it twice", () => {
+
+        const said = "Output:\nGet-Content : Cannot find path 'd:\\a\\x.txt' because it does not exist.\r\n\n\nExit Code: 1";
+
+        const reason = acpFailureReason(text(said), {
+            output: "Get-Content : Cannot find path 'd:\\a\\x.txt' because it does not exist.\r\n",
+            exitCode: 1,
+            message: said
+        });
+
+        expect(reason).toBe("Output: Get-Content : Cannot find path 'd:\\a\\x.txt' because it does not exist. Exit Code: 1");
+    });
+
+    it("falls back to the raw output's own words when the display text has none", () => {
+
+        // Kiro's refused write: the display part is only the diff.
+        expect(acpFailureReason(
+            [{ type: "diff", path: "note.txt", newText: "hi" }],
+            { message: "The user rejected this tool call." })).toBe("The user rejected this tool call.");
+
+        expect(acpFailureReason(undefined, "permission denied")).toBe("permission denied");
+        expect(acpFailureReason(undefined, { error: "timed out" })).toBe("timed out");
+        expect(acpFailureReason(undefined, { error: { message: "server gone" } })).toBe("server gone");
+    });
+
+    it("lists the raw output's fields only when nothing in it reads as words", () => {
+
+        expect(acpFailureReason(undefined, { exitCode: 2 })).toBe("exitCode=2");
+        expect(acpFailureReason(undefined, undefined)).toBeUndefined();
+        expect(ended({ status: "failed" })).not.toHaveProperty("detail");
+    });
+
+    it("leaves a call that worked as before: every field of what came back", () => {
+
+        expect(ended({ status: "completed", rawOutput: { items: 3 }, content: text("3 items") })).toMatchObject({ detail: "items=3" });
     });
 });
