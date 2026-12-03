@@ -354,7 +354,7 @@ export class ClaudeProvider implements AgentProvider {
 
         requireCli(binary);
 
-        const mcp = resolveMcpServers(withHostServers(settings.ai.mcpServers, this.deps.mcpServers?.("claude", config.chat)), envs, config.mcp);
+        const mcp = resolveMcpServers(withHostServers(settings.ai.mcpServers, this.deps.mcpServers?.("claude")), envs, config.mcp);
 
         const { query, deleteSession, createSdkMcpServer, tool, getSessionInfo } = await loadSdk();
 

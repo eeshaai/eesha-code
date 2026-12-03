@@ -16,7 +16,6 @@ import type { ChatNotice, PhaseOwner } from "../chat/chatHost";
 import type { PhaseChat } from "../sdd/panel/sddHost";
 import type { SddPlace } from "./ServerSddHost";
 import { listChats, searchChats } from "../chat/chatHistory";
-import { FINISH_TURN_TOOL, FINISH_TURN_TOOL_NAME, type TurnEnding } from "../chat/finishTurn";
 import { defaultRuntimeOf, newChatId, startRuntime } from "../chat/chatRules";
 import type { ChatStore } from "../chat/chatStore";
 import type { ChatSpecLink, ToChatHost, ToChatView } from "../shared/chatMessages";
@@ -56,7 +55,7 @@ import { archiveWorkspace, checkStartPick, checkWorkspace, defaultWorkspaceName,
 import { checkWorktree, commitWorktree, copySetupFiles, dropOldDiscarded, finishWorktree, isUnder, makeSessionBranch, makeWorktree, mergeWorktree, pushWorktree, remakeWorktree, removeWorktreeFolder, updateWorktree, WORKTREE_LIMIT, worktreeFolders, worktreeOffer, worktreeView } from "./worktrees";
 import { WorktreeSetups } from "./worktreeSetup";
 import { readServerSettings, sameFolder, serverSettingsFrom, FONT_SIZE, type Theme } from "./settings";
-import { addHook, addRuntime, backgroundOn, changeSettings, evalsOn, finishTurnOn, freePort, hooksInForce, type NewHook, type NewRuntime, phase2On, removeHook, removeRuntime, saveSettingsText, settingsView } from "./settingsPage";
+import { addHook, addRuntime, backgroundOn, changeSettings, evalsOn, freePort, hooksInForce, type NewHook, type NewRuntime, phase2On, removeHook, removeRuntime, saveSettingsText, settingsView } from "./settingsPage";
 import { Background, stampText } from "./background/Background";
 import type { Schedule } from "./background/backgroundStore";
 import { desktopNotice } from "./background/desktopNotice";
@@ -194,15 +193,6 @@ const PHASE2_OFF = "Worktrees are off. Turn on the phase2 feature flag in ~/.ees
  * page that was closed or reloaded has them stopped.
  */
 const RUN_GRACE_MS = 30_000;
-
-/** How the computer's own notice says a turn ended, when no tab is open. */
-const ENDED_WORDS: Readonly<Record<TurnEnding["outcome"], string>> = {
-    done: "finished",
-    failed: "failed",
-    waiting: "is waiting for you",
-    blocked: "is blocked",
-    gaveUp: "stopped early"
-};
 
 /** How often thrown-away branches' kept last commits are looked at again, for a server that runs for weeks. */
 const DISCARDED_CHECK_MS = 24 * 60 * 60_000;
@@ -372,9 +362,6 @@ export class EeshaServer implements HostServer, SddServer {
     /** Background work is on (`features.backgroundTasks`) - read at start and when the settings page writes. */
     private backgroundFlag = false;
 
-    /** finish_turn is on (`features.finishTurn`) - read at start and when the settings page writes. */
-    private finishTurnFlag = false;
-
     /** Phase 2 work - worktrees and hooks now - is on (`features.phase2`). Read at start and when the settings page writes. */
     private phase2 = false;
 
@@ -454,7 +441,6 @@ export class EeshaServer implements HostServer, SddServer {
 
         this.evals = await evalsOn();
         this.backgroundFlag = await backgroundOn();
-        this.finishTurnFlag = await finishTurnOn();
         this.phase2 = await phase2On();
         this.hookList = await hooksInForce();
 
@@ -829,42 +815,15 @@ export class EeshaServer implements HostServer, SddServer {
             return sendJson(response, 400, { problem: (error as Error).message });
         }
 
-        // The chat whose turns this session runs: a spec's phase chat names
-        // itself in `turn`; every other session's chat is `chat`. Only a
-        // chat somebody answers gets finish_turn - see chat/finishTurn.ts.
-        const turnId = typeof body.turn === "string" ? body.turn : typeof body.chat === "string" ? body.chat : undefined;
-        const turnEntry = turnId ? [...this.chats].find(one => one.controller.chatId === turnId) : undefined;
-        const finishes = turnEntry !== undefined && !turnEntry.host.unattended();
-
         // The memory tools and the background ones sit on the same server as the connectors' tools.
-        if (route === "/control/connectors/tools") {
-
-            // finish_turn only with the finishTurn flag on.
-            const listsFinish = finishes && this.finishTurnFlag;
-
-            // The session loaded our tools: from now on a turn of it that
-            // ends without finish_turn gets a "carry on" message.
-            if (listsFinish)
-                turnEntry.controller.finishTurnOffered();
-
-            return sendJson(response, 200, {
-                tools: [
-                    ...this.connectors.tools(), ...this.memory.tools(), ...this.background.tools(), ...(this.phase2 ? this.skills.tools() : []),
-                    ...(listsFinish ? [FINISH_TURN_TOOL] : [])
-                ]
-            });
-        }
+        if (route === "/control/connectors/tools")
+            return sendJson(response, 200, { tools: [...this.connectors.tools(), ...this.memory.tools(), ...this.background.tools(), ...(this.phase2 ? this.skills.tools() : [])] });
 
         if (route !== "/control/connectors/call")
             return sendJson(response, 404, { problem: "Not found." });
 
         if (typeof body.name !== "string")
             return sendJson(response, 400, { problem: "Send the tool's name." });
-
-        if (body.name === FINISH_TURN_TOOL_NAME)
-            return sendJson(response, 200, finishes
-                ? turnEntry.controller.finishTurn(body.arguments)
-                : { text: "This session is not open in Eesha Code any more, so how the turn ended cannot be noted.", isError: true });
 
         const chatId = typeof body.chat === "string" ? body.chat : undefined;
 
@@ -1860,8 +1819,7 @@ export class EeshaServer implements HostServer, SddServer {
 
                 const info: SessionInfo = {
                     instructionFiles,
-                    // With the finishTurn flag on, every session somebody answers gets our server, for finish_turn.
-                    sentServers: (this.finishTurnFlag && !entry.host.unattended()) || this.connectors.connected() || this.memory.on() || entry.host.ownSkills() ? [CONNECTORS_SERVER_NAME] : []
+                    sentServers: this.connectors.connected() || this.memory.on() || entry.host.ownSkills() ? [CONNECTORS_SERVER_NAME] : []
                 };
 
                 return sendJson(response, 200, info);
@@ -2495,10 +2453,6 @@ export class EeshaServer implements HostServer, SddServer {
             if (on)
                 this.checkWorktreesLater();
         });
-
-        // finish_turn: sessions started from now on get the tool or not.
-        // A "carry on" stops at once in every chat with the flag off.
-        void finishTurnOn().then(on => { this.finishTurnFlag = on; });
 
         // Background work: what is due is looked at again, and the strips
         // on screen are drawn again - empty with the flag off.
@@ -5004,12 +4958,6 @@ export class EeshaServer implements HostServer, SddServer {
         return this.phase2;
     }
 
-    /** Whether sessions get finish_turn now - see `HostServer.finishTurnOn`. */
-    finishTurnOn(): boolean {
-
-        return this.finishTurnFlag;
-    }
-
     /** Starts the `turnEnd` or `asked` hooks for one notice. How each ends goes only to the log. */
     private noticeHooks(entry: ChatEntry, notice: ChatNotice): void {
 
@@ -5031,7 +4979,7 @@ export class EeshaServer implements HostServer, SddServer {
             ...(workspace ? { workspace } : {}),
             folder,
             runtime: entry.controller.held()?.provider ?? "unknown"
-        }, notice.kind === "ended" ? { outcome: notice.outcome, ...(notice.reason ? { reason: notice.reason } : {}) } : { text: notice.text });
+        }, notice.kind === "ended" ? { outcome: notice.outcome } : { text: notice.text });
     }
 
     notify(chat: ChatController, notice: ChatNotice): void {
@@ -5055,14 +5003,14 @@ export class EeshaServer implements HostServer, SddServer {
         // nobody there: the computer says it instead.
         if (this.backgroundFlag && !this.tabs.size && (notice.kind === "ended" || notice.kind === "asked"))
             desktopNotice(
-                notice.kind === "asked" ? `Eesha Code: ${chat.title()} needs you` : `Eesha Code: ${chat.title()} ${ENDED_WORDS[notice.outcome]}`,
-                notice.kind === "asked" ? notice.text : notice.reason ?? "Open Eesha Code to see what it did.");
+                notice.kind === "asked" ? `Eesha Code: ${chat.title()} needs you` : `Eesha Code: ${chat.title()} ${notice.outcome === "failed" ? "failed" : "finished"}`,
+                notice.kind === "asked" ? notice.text : "Open Eesha Code to see what it did.");
 
         // A chat with no tab ended its turn: the list marks it until a
         // tab opens it. Nobody may have heard the notice - no tab at all
         // was open, say.
         if (notice.kind === "ended" && !tab)
-            this.unseen.set(chat.chatId, notice.outcome === "failed" ? "failed" : "done");
+            this.unseen.set(chat.chatId, notice.outcome);
 
         if (entry)
             entry.listedQuestion = entry.controller.waiting;

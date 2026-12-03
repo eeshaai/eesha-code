@@ -82,15 +82,8 @@ function post(route: string, body: unknown, timeout: number): Promise<unknown> {
     });
 }
 
-/**
- * Runs until stdin closes. `turnChat`: the chat whose turns this session
- * runs, when it is not `chatId` - a spec's phase chat, whose connector
- * questions go to the spec's tab (`chatId` is the spec) while its
- * finish_turn calls go to the chat.
- */
-export function runMcpBridge(chatId: string, turnChat?: string): Promise<number> {
-
-    const turn = turnChat ? { turn: turnChat } : {};
+/** Runs until stdin closes. */
+export function runMcpBridge(chatId: string): Promise<number> {
 
     const write = (message: unknown): void => {
 
@@ -121,7 +114,7 @@ export function runMcpBridge(chatId: string, turnChat?: string): Promise<number>
             case "tools/list":
                 try {
 
-                    const listed = await post("/control/connectors/tools", { chat: chatId, ...turn }, LIST_MS) as { tools: unknown[] };
+                    const listed = await post("/control/connectors/tools", { chat: chatId }, LIST_MS) as { tools: unknown[] };
 
                     return answer(id, { tools: listed.tools });
 
@@ -135,7 +128,6 @@ export function runMcpBridge(chatId: string, turnChat?: string): Promise<number>
 
                     const result = await post("/control/connectors/call", {
                         chat: chatId,
-                        ...turn,
                         name: params?.name,
                         arguments: params?.arguments ?? {}
                     }, CALL_MS) as { text: string; isError?: boolean };

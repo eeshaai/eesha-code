@@ -12,7 +12,7 @@ import type { ToPage } from "../server/protocol";
 
 export type NotifyMessage = Extract<ToPage, { type: "eesha.notify" }>;
 
-/** The longest question or reason the notice shows; the rest is in the chat. */
+/** The longest question the notice shows; the rest is in the chat. */
 const MAX_BODY = 180;
 
 /** The notice's heading and text, and the word the tab's title gets. */
@@ -33,35 +33,9 @@ export function noticeText(message: NotifyMessage): { heading: string; body: str
         };
     }
 
-    switch (notice.outcome) {
-
-        case "done":
-            return { heading: `Done: ${title}`, body: "The agent finished its turn.", mark: "Done" };
-
-        case "waiting":
-            return { heading: `Waiting: ${title}`, body: "The agent is waiting for your answer.", mark: "Waiting" };
-
-        case "blocked":
-            return { heading: `Blocked: ${title}`, body: clipBody(notice.reason || "The agent gave no reason."), mark: "Blocked" };
-
-        case "gaveUp":
-            return {
-                heading: `Stopped early: ${title}`,
-                body: clipBody(`${notice.reason ?? "The agent stopped without finishing."} Open the chat and tell it what to do.`),
-                mark: "Stopped early"
-            };
-
-        default:
-            return { heading: `Failed: ${title}`, body: "The turn did not finish. The session says why.", mark: "Failed" };
-    }
-}
-
-/** A notice's text on one line, cut to the length a notice shows. */
-function clipBody(text: string): string {
-
-    const line = text.replace(/\s+/g, " ").trim();
-
-    return line.length > MAX_BODY ? `${line.slice(0, MAX_BODY - 1)}…` : line;
+    return notice.outcome === "done"
+        ? { heading: `Done: ${title}`, body: "The agent finished its turn.", mark: "Done" }
+        : { heading: `Failed: ${title}`, body: "The turn did not finish. The session says why.", mark: "Failed" };
 }
 
 /**

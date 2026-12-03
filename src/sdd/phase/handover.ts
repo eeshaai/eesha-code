@@ -170,8 +170,7 @@ function threadOf(events: readonly RunEvent[], ownerId: string, withOutputs = fa
 
         switch (event.kind) {
 
-            // A message Eesha Code sent itself (a wakeup, a "carry on")
-            // is not the person's.
+            // A message Eesha Code sent itself (a wakeup) is not the person's.
             case "prompt":
                 flushAgent();
                 blocks.push(`${event.automatic ? "### Eesha Code" : "### Person"}\n${text}`);

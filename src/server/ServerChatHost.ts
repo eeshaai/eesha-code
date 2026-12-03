@@ -100,9 +100,6 @@ export interface HostServer {
     /** Whether sessions get skills now: only with the phase2 flag on. Nothing: never. */
     skillsOn?(): boolean;
 
-    /** Whether sessions get finish_turn now: only with the finishTurn flag on. Nothing: never. */
-    finishTurnOn?(): boolean;
-
     /** dist/cli.js - started as `eesha mcp --chat <id>` by a runtime for the connector and memory tools. */
     readonly cliPath: string;
 
@@ -419,8 +416,8 @@ export class ServerChatHost implements ChatHost {
                 coreProviders({
                     workspaceFolder: () => undefined,
 
-                    // Our own tools (connectors, memory, finish_turn and
-                    // the rest): our own MCP server, reached through `eesha mcp`,
+                    // The connector tools, when a connector is connected:
+                    // our own MCP server, reached through `eesha mcp`,
                     // which passes each call to this server with the
                     // session's id. Read when a session starts.
                     mcpServers: () => this.hostServers(),
@@ -596,12 +593,6 @@ export class ServerChatHost implements ChatHost {
         return false;
     }
 
-    /** The finishTurn feature flag is on now - see `ChatHost.finishTurnOn`. */
-    finishTurnOn(): boolean {
-
-        return this.server.finishTurnOn?.() === true;
-    }
-
     /**
      * Whether this session has Eesha Code's memory: its tools, and the
      * lines that say how to use it. A session has it whenever the memory
@@ -627,10 +618,8 @@ export class ServerChatHost implements ChatHost {
         const servers: Record<string, unknown> = {};
 
         // One server for all of them: the connectors' tools, the memory's,
-        // the background ones, skill_read and finish_turn. With the
-        // finishTurn flag on, every session somebody answers gets
-        // finish_turn, so every one gets the server.
-        if ((this.finishTurnOn() && !this.unattended()) || this.server.connectors.connected() || this.ownMemory() || this.server.background?.tools().length || this.ownSkills())
+        // the background ones and skill_read.
+        if (this.server.connectors.connected() || this.ownMemory() || this.server.background?.tools().length || this.ownSkills())
             servers[CONNECTORS_SERVER_NAME] = { command: process.execPath, args: [this.server.cliPath, "mcp", "--chat", this.chat.chatId] };
 
         return servers;

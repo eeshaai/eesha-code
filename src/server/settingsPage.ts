@@ -26,7 +26,7 @@ import { scratchStats, trashStats } from "./storage";
  * The feature flags that change something in Eesha Code. The others
  * (spec documents) belong to the engine.
  */
-export const PAGE_FLAGS = ["evals", "steering", "sessionCost", "hideCopilotPremiumRequests", "backgroundTasks", "finishTurn"] as const;
+export const PAGE_FLAGS = ["evals", "steering", "sessionCost", "hideCopilotPremiumRequests", "backgroundTasks"] as const;
 
 const THEMES: readonly ThemeChoice[] = ["dark", "light", "system"];
 
@@ -214,19 +214,6 @@ export async function backgroundOn(): Promise<boolean> {
     try {
 
         return (await load()).features.backgroundTasks === true;
-
-    } catch {
-
-        return false;
-    }
-}
-
-/** finish_turn is turned on (`features.finishTurn`). Off when the settings cannot be read. */
-export async function finishTurnOn(): Promise<boolean> {
-
-    try {
-
-        return (await load()).features.finishTurn === true;
 
     } catch {
 

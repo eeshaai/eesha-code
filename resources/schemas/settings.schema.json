@@ -390,11 +390,6 @@
           "type": "boolean",
           "description": "Background work. The AI gets tools to wake its own chat later with a message it writes (a wakeup), and to run a command in the background that wakes the chat when the command ends (a job). A workspace page gets a Schedules card: on the days and at the time you set, a new session starts in the workspace with your message. Wakeups and schedules fire only while the Eesha Code server runs; one that was due while it was off fires once when it starts. Off, the AI gets none of these tools and nothing fires; what was saved stays in ~/.eesha/background.json. Default: false.",
           "default": false
-        },
-        "finishTurn": {
-          "type": "boolean",
-          "description": "Give every chat's agent a finish_turn tool and tell it to call the tool at the end of each turn, saying the work is done, it waits for you, or it is blocked. When a turn ends without the call, Eesha Code sends the agent a message asking it to carry on, up to 3 times in the same turn. Each turn costs one more model round for the call. Sessions started after you turn it on get the tool. Off, no session gets the tool and no carry on message is sent. Default: false.",
-          "default": false
         }
       }
     }

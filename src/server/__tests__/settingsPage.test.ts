@@ -72,7 +72,6 @@ describe("what the page shows", () => {
         expect(view.runtimes.filter(runtime => runtime.shown).map(runtime => runtime.id)).toEqual(["claude"]);
         expect(view.flags.map(flag => flag.name)).toEqual([...PAGE_FLAGS]);
         expect(view.flags.find(flag => flag.name === "hideCopilotPremiumRequests")?.on).toBe(true);
-        expect(view.flags.find(flag => flag.name === "finishTurn")?.on).toBe(false);
         expect(view.runtimes.every(runtime => !runtime.own)).toBe(true);
     });
 

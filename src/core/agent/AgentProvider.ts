@@ -206,11 +206,9 @@ export interface ProviderDeps {
      * Read when a session starts. One with the same name as a declared
      * server replaces it.
      *
-     * `provider` is the runtime the session starts on. `chat`: the
-     * conversation the session belongs to (`AgentSessionConfig.chat`),
-     * when the caller names one.
+     * `provider` is the runtime the session starts on.
      */
-    mcpServers?(provider: string, chat?: string): Record<string, unknown>;
+    mcpServers?(provider: string): Record<string, unknown>;
 
     /**
      * Environment values the program itself adds to the runtime's own

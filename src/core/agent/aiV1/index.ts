@@ -302,7 +302,7 @@ const FILE_PREFIX = "file://";
  * writes a full path with this build's own path variables, already
  * resolved by the time this plugin sees the arg.
  */
-export function resolveSystemInstructions(value: unknown, cwd: string): string | undefined {
+function resolveSystemInstructions(value: unknown, cwd: string): string | undefined {
 
     if (value === undefined || value === null)
         return undefined;

@@ -10,7 +10,6 @@ import { profileDebugFlag } from "../core/settings/engineSettings";
 import { buildRegistry } from "../plugins";
 import { answerPluginRequest, pluginApps } from "../plugins/app/PluginAppHost";
 import type { ChatStore } from "../chat/chatStore";
-import { chatOfSession } from "../chat/finishTurn";
 import { levelGate, levelsOf, writeLevel } from "../chat/permissionLevels";
 import { type AnswerBook, samePath } from "../core/agent/permissions";
 import { typedMessageIn } from "../chat/typedMessage";
@@ -62,9 +61,6 @@ export interface SddHostServer {
 
     /** dist/cli.js - started as `eesha mcp --chat <id>` for the connector and memory tools. */
     readonly cliPath: string;
-
-    /** Whether sessions get finish_turn now: only with the finishTurn flag on. Nothing: never. */
-    finishTurnOn?(): boolean;
 
     /**
      * The nonce the page's script policy allows. A plugin's page sits in
@@ -234,18 +230,9 @@ export function serverSddHost(
                     toolsOff: provider => readServerSettings().runtimes[provider]?.toolsOff ?? [],
                     // Claude's own memory, off while ours is on - see claudeMemory.ts.
                     sessionEnv: provider => memoryEnv(provider, server.memory.choices()),
-                    // Our own tool server. With the finishTurn flag on, a
-                    // phase chat's session always gets it, for finish_turn:
-                    // `--turn` names the chat, while connector questions
-                    // still go to the spec's tab.
-                    mcpServers: (_provider, chat) => {
-
-                        const turnChat = chatOfSession(chat);
-
-                        return (turnChat && server.finishTurnOn?.() === true) || server.connectors.connected() || server.memory.on()
-                            ? { [CONNECTORS_SERVER_NAME]: { command: process.execPath, args: [server.cliPath, "mcp", "--chat", specId, ...turnChat ? ["--turn", turnChat] : []] } }
-                            : {};
-                    },
+                    mcpServers: () => server.connectors.connected() || server.memory.on()
+                        ? { [CONNECTORS_SERVER_NAME]: { command: process.execPath, args: [server.cliPath, "mcp", "--chat", specId] } }
+                        : {},
 
                     // One check per session, filed under the chat the
                     // phase names. A session started with no chat has none.

@@ -547,11 +547,7 @@ async function main(): Promise<number> {
                 return 2;
             }
 
-            // A spec's phase chat: the chat its finish_turn calls go to.
-            const turnAt = rest.indexOf("--turn");
-            const turnChat = turnAt >= 0 ? rest[turnAt + 1] : undefined;
-
-            return runMcpBridge(chatId, turnChat);
+            return runMcpBridge(chatId);
         }
 
         case "--version":

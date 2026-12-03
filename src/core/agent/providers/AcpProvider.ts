@@ -363,7 +363,7 @@ export class AcpProvider implements AgentProvider {
         // session on this runtime may not start yet.
         Object.assign(env, this.deps.sessionEnv?.(sessionEnvRuntime(this.agentId, agent.extensions)) ?? {});
 
-        const mcp =resolveMcpServers(withHostServers(settings.ai.mcpServers, this.deps.mcpServers?.(this.agentId, config.chat)), envs, config.mcp);
+        const mcp =resolveMcpServers(withHostServers(settings.ai.mcpServers, this.deps.mcpServers?.(this.agentId)), envs, config.mcp);
 
         // An MCP server's env and header values can be written straight
         // into settings.json, not granted, so the run's masker never

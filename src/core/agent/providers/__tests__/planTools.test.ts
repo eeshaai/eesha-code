@@ -3,7 +3,7 @@ import * as os from "os";
 import * as path from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { CHECK_PLAN_TOOL_NAME, checkPlan, markTaskDone, PlanChecker, planToolJsonSchema, TASK_DONE_TOOL_NAME, tickedCount, usePlanChecker } from "../planTools";
+import { CHECK_PLAN_TOOL_NAME, checkPlan, markTaskDone, PlanChecker, planToolJsonSchema, TASK_DONE_TOOL_NAME, usePlanChecker } from "../planTools";
 
 /**
  * A stand-in reader: the engine cannot import SDD's parser, and neither
@@ -99,23 +99,6 @@ describe(TASK_DONE_TOOL_NAME, () => {
 });
 
 /* The tool reaches Copilot only when the session was handed a plan. */
-describe("ticked boxes", () => {
-
-    it("are counted at any depth, and the count changes when a task is ticked", () => {
-
-        expect(tickedCount(plan)).toBe(1);
-
-        markTaskDone(plan, { task: "1.2" });
-
-        expect(tickedCount(plan)).toBe(2);
-    });
-
-    it("are not counted in a plan that cannot be read", () => {
-
-        expect(tickedCount(path.join(dir, "missing.md"))).toBeUndefined();
-    });
-});
-
 describe("as Copilot is given it", () => {
 
     interface CopilotTool { name: string; skipPermission?: boolean; defer?: string; handler?: (args: unknown) => Promise<unknown> }

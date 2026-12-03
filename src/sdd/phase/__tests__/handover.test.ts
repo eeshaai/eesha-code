@@ -38,10 +38,10 @@ describe("handoverTranscript", () => {
 
         const { text } = handoverTranscript([
             ...events,
-            { kind: "prompt", ownerId: "chat", at, text: "You ended without calling finish_turn.\n", automatic: "The agent ended its turn without calling finish_turn." }
+            { kind: "prompt", ownerId: "chat", at, text: "Check whether the build passed.\n", automatic: "Wakeup set by the AI 10 minutes ago: see if the build passed" }
         ], "chat", { title: "Config", at: 0 });
 
-        expect(text).toContain("### Eesha Code\nYou ended without calling finish_turn.");
+        expect(text).toContain("### Eesha Code\nCheck whether the build passed.");
         expect(text).toContain("- Messages from the person: 1");
     });
 

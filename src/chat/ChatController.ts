@@ -26,7 +26,7 @@ import type { StageAi } from "../shared/runMessages";
 import {
     aiChoiceMessage, isAiPick, modelsOf, offeredRuntimes, providerIds, refreshModels, toolsOf
 } from "./aiChoice";
-import { type ChatHost, type ChatSurface, type PhaseOwner, TURN_FAILED, TURN_STOPPED, type TurnExtras } from "./chatHost";
+import { type ChatHost, type ChatSurface, type PhaseOwner, TURN_FAILED, TURN_STOPPED } from "./chatHost";
 import { listChats } from "./chatHistory";
 import { isAcpRuntime, levelsOf, writeLevel } from "./permissionLevels";
 import { chatPick, defaultRuntimeOf, newChatId, startRuntime } from "./chatRules";
@@ -34,9 +34,6 @@ import { toolsetChoice, toolsetFrom, toolsetKey, withToolset } from "./chatTools
 import { resolveSentFiles } from "./sentFiles";
 import { typedMessageIn, withSentFiles } from "./typedMessage";
 import { changedBetween, contentAt, repoRoot, snapshot } from "./turnSnapshot";
-import { tickedCount } from "../core/agent/providers/planTools";
-import { resolveSystemInstructions } from "../core/agent/aiV1";
-import { afterCall, CARRY_ON_TEXT, carryOnLine, endingLine, type Finish, FINISH_TURN_RULE, isFinishTool, readFinish, type TurnEnding } from "./finishTurn";
 
 /**
  * One chat with an agent, not tied to a spec phase or a workflow step.
@@ -53,15 +50,6 @@ import { afterCall, CARRY_ON_TEXT, carryOnLine, endingLine, type Finish, FINISH_
 
 /** Whose lines they are, inside a chat's events file. One chat per file, so one owner. */
 const OWNER = "chat";
-
-/** What a turn's `run` learns as it goes - see `runTurn`. */
-interface TurnState {
-
-    runtime?: string;
-
-    /** How the turn ended, when the agent said so or Eesha Code gave up asking - see `untilFinished`. */
-    ending?: TurnEnding;
-}
 
 /** A chat's own runtime and model - see {@link ChatController.pickOf}. */
 export const PICK_PREFIX = "chat.pick:";
@@ -123,21 +111,6 @@ export class ChatController {
      */
     private readonly asking = new Map<string, string>();
 
-    /**
-     * The session the chat holds loaded our tools, finish_turn among them
-     * (the tool server says so - see `finishTurnOffered`). Cleared before
-     * a call that starts a session, so a session that could not load them
-     * (MCP turned off by the org, our server did not start) never gets a
-     * "carry on" message it cannot answer. See finishTurn.ts.
-     */
-    private finishOffered = false;
-
-    /** What the agent said in finish_turn during the call in flight. Cleared when each call starts. */
-    private finished?: Finish;
-
-    /** "Carry on" messages sent in the running turn. Back to 0 at each turn, and when the person sends a message into it. */
-    private carried = 0;
-
     constructor(
         private readonly host: ChatHost,
         chatId: string
@@ -145,28 +118,6 @@ export class ChatController {
 
         this.chatId = chatId;
         this.events = this.writerFor(chatId);
-    }
-
-    /** Our tool server listed its tools to this chat's session - see `finishOffered`. */
-    finishTurnOffered(): void {
-
-        this.finishOffered = true;
-    }
-
-    /**
-     * The agent called finish_turn. The answer is what the agent gets back:
-     * a wrong input is said so it can call again.
-     */
-    finishTurn(input: unknown): { text: string; isError?: boolean } {
-
-        const read = readFinish(input);
-
-        if (typeof read === "string")
-            return { text: read, isError: true };
-
-        this.finished = read;
-
-        return { text: "Noted. End your turn now." };
     }
 
     /** Drawn here from now on. The thread is drawn once the view says it is ready. */
@@ -1346,10 +1297,8 @@ export class ChatController {
             if (typed.note)
                 this.post({ type: "log", text: `${typed.note}\n`, stream: "system" });
 
-            // It reached the running turn. The person spoke, so the
-            // "carry on" count starts again.
+            // It reached the running turn.
             this.host.personSent?.();
-            this.carried = 0;
 
             return this.post({
                 type: "log", text: `${text}\n`, stream: "stdout",
@@ -1472,12 +1421,6 @@ export class ChatController {
                 // what was typed. See `goBack`.
                 const carry = !fresh && !last ? this.carryOf(this.chatId) : undefined;
 
-                // A phase chat's: the files it may not write, the plan it ticks.
-                const extras: TurnExtras = owner ? await owner.extras() : {};
-
-                // With the finishTurn flag on, every session somebody answers is told to call finish_turn.
-                ai.args = this.withFinishRule(ai.args, workspace);
-
                 const called = await this.callAgent(
                     {
                         session: OWNER,
@@ -1505,7 +1448,8 @@ export class ChatController {
                         ...(automatic ? { automatic: true } : {}),
                         ...(last && !fresh ? { continueSession: last.sessionId } : {}),
 
-                        ...extras
+                        // A phase chat's: the files it may not write, the plan it ticks.
+                        ...(owner ? await owner.extras() : {})
                     },
                     { workspace, provider, model, plugins: this.plugins(owner), sentWith, ...(automatic ? { automatic } : {}) });
 
@@ -1519,26 +1463,7 @@ export class ChatController {
                 if (!called.result.success && !this.cancelRequested)
                     this.fail(this.failureText(called.result, called.problem, "The message did not go through"));
 
-                // The agent may have stopped in the middle of the work - see
-                // `untilFinished`. Each "carry on" goes into the same
-                // conversation, as Eesha Code's own message.
-                const final = await this.untilFinished(turn, called.result, extras.plan, "The message did not go through", (text, line, sessionId) => this.callAgent(
-                    {
-                        session: OWNER,
-                        prompt: text,
-                        attachments: [],
-                        title: "chat",
-                        ai,
-                        keep: true,
-                        interactive: this.host.unattended?.() !== true,
-                        verbatim: true,
-                        automatic: true,
-                        continueSession: sessionId,
-                        ...extras
-                    },
-                    { workspace, provider, model, plugins: this.plugins(owner), automatic: { line } }));
-
-                return final.success;
+                return called.result.success;
             },
 
             // The spec reads the phase's document again. After the turn
@@ -1579,49 +1504,23 @@ export class ChatController {
 
             runtime: provider,
 
-            run: async turn => {
-
-                const plugins = this.plugins(this.host.owner?.());
-
-                // With the finishTurn flag on, every session somebody answers is told to call finish_turn.
-                const ai = { ...call.ai, args: this.withFinishRule(call.ai.args, workspace) };
+            run: async () => {
 
                 // Held after the turn, as every turn of a chat is.
                 const called = await this.callAgent(
-                    { ...call, ai, session: OWNER, keep: true },
-                    { workspace, provider, model, plugins });
+                    { ...call, session: OWNER, keep: true },
+                    { workspace, provider, model, plugins: this.plugins(this.host.owner?.()) });
+
+                const missing = check(called.result);
 
                 result = called.result;
 
-                if (!result.success && !this.cancelRequested)
-                    this.fail(this.failureText(result, called.problem, "The phase did not complete"));
+                const succeeded = result.success && !missing;
 
-                // The agent may have stopped in the middle of the work - see
-                // `untilFinished`. Each "carry on" goes into the same
-                // conversation as Eesha Code's own message: sent as it is,
-                // with none of the phase's own wrapping.
-                result = await this.untilFinished(turn, result, call.plan, "The phase did not complete", (text, line, sessionId) => this.callAgent(
-                    {
-                        ...call,
-                        ai,
-                        session: OWNER,
-                        keep: true,
-                        prompt: text,
-                        verbatim: true,
-                        automatic: true,
-                        shown: undefined,
-                        sentFiles: undefined,
-                        continueSession: sessionId
-                    },
-                    { workspace, provider, model, plugins, automatic: { line } }));
+                if (!succeeded && !this.cancelRequested)
+                    this.fail(missing ?? this.failureText(result, called.problem, "The phase did not complete"));
 
-                // Checked on how the turn ended, after any "carry on".
-                const missing = result.success ? check(result) : undefined;
-
-                if (missing && !this.cancelRequested)
-                    this.fail(missing);
-
-                return result.success && !missing;
+                return succeeded;
             }
         });
 
@@ -1641,24 +1540,22 @@ export class ChatController {
      * 4. The turn's end, however it went - see `endTurn` - then `ended`.
      *
      * `runtime`: the one the turn runs on, when it is known before `run`
-     * starts. `run` sets `turn.runtime` once it knows, and `turn.ending`
-     * when the agent said how the turn ended (see `untilFinished`).
+     * starts. `run` sets `turn.runtime` once it knows.
      */
     private async runTurn(steps: {
         runtime?: string;
         begun?(): void;
-        run(turn: TurnState): Promise<boolean>;
+        run(turn: { runtime?: string }): Promise<boolean>;
         ended?(succeeded: boolean): Promise<void>;
     }): Promise<void> {
 
         this.busy = true;
         this.cancelRequested = false;
-        this.carried = 0;
         this.post({ type: "busy", running: true });
 
         steps.begun?.();
 
-        const turn: TurnState = { runtime: steps.runtime };
+        const turn = { runtime: steps.runtime };
 
         let before: { root: string; tree: string }[] = [];
         let succeeded = false;
@@ -1675,7 +1572,7 @@ export class ChatController {
 
         } finally {
 
-            await this.endTurn(before, turn.runtime, succeeded, turn.ending);
+            await this.endTurn(before, turn.runtime, succeeded);
 
             await steps.ended?.(succeeded);
 
@@ -1703,14 +1600,6 @@ export class ChatController {
 
         const { workspace, provider, model } = where;
 
-        // A new call: what finish_turn said belongs to the one before.
-        this.finished = undefined;
-
-        // A call that starts a session - none held, or the one held is
-        // not open any more - loads our tools afresh. See `finishOffered`.
-        if (!call.continueSession || !this.host.sessions().get(call.continueSession))
-            this.finishOffered = false;
-
         // So the write below does not repeat what `onSession` did.
         let recorded: string | undefined;
         let problem: string | undefined;
@@ -1729,100 +1618,6 @@ export class ChatController {
             this.events.session(OWNER, result.sessionId, provider, model);
 
         return { result, opened: Boolean(result.sessionId || recorded), problem };
-    }
-
-    /**
-     * After a turn's first call: while the agent ended normally without
-     * calling finish_turn, Eesha Code asks it to carry on - see
-     * finishTurn.ts for when, and how often. Each "carry on" is `again`,
-     * one call with Eesha Code's message into the conversation the chat
-     * holds, inside the same turn: the chat stays busy, one notice goes
-     * out at the end, and SDD sees one result. `plan`: an implementation
-     * chat's plan - a "carry on" that ticks no new box in it is the last.
-     *
-     * Sets `turn.ending`, writes the turn's last line when it ended
-     * waiting, blocked or given up on, and answers the last call's result.
-     * `failed`: what a failed call's line starts with.
-     */
-    private async untilFinished(
-        turn: TurnState,
-        first: CallResult,
-        plan: string | undefined,
-        failed: string,
-        again: (text: string, line: string, sessionId: string) => Promise<{ result: CallResult; problem?: string }>
-    ): Promise<CallResult> {
-
-        let result = first;
-        let ticked: { before: number; after: number } | undefined;
-
-        for (;;) {
-
-            const sessionId = this.held()?.sessionId;
-
-            const step = afterCall({
-                succeeded: result.success,
-                stopped: this.cancelRequested,
-                ...(this.finished ? { finish: this.finished } : {}),
-                // Read now, not when the session started: with the flag
-                // turned off, a session that already has the tool gets no
-                // "carry on" either.
-                offered: this.finishOffered && sessionId !== undefined && this.host.finishTurnOn?.() === true,
-                attended: this.host.unattended?.() !== true,
-                carried: this.carried,
-                ...(ticked ? { ticked } : {})
-            });
-
-            if (!step.carryOn) {
-
-                turn.ending = step.ending;
-
-                const line = this.cancelRequested ? undefined : endingLine(step.ending);
-
-                if (line)
-                    this.post({ type: "log", stream: "system", text: `${line}
-`, meta: { kind: "notice" } });
-
-                return result;
-            }
-
-            this.carried++;
-
-            const before = plan ? tickedCount(plan) : undefined;
-
-            const called = await again(CARRY_ON_TEXT, carryOnLine(this.carried), sessionId!);
-
-            result = called.result;
-
-            if (!result.success && !this.cancelRequested)
-                this.fail(this.failureText(result, called.problem, failed));
-
-            const after = plan ? tickedCount(plan) : undefined;
-
-            ticked = before !== undefined && after !== undefined ? { before, after } : undefined;
-        }
-    }
-
-    /**
-     * `args` with the finish_turn rule after the standing instructions
-     * they already carry, for every session somebody answers, while the
-     * `finishTurn` flag is on - an evaluation's variant has no finish_turn
-     * (see finishTurn.ts). The runtime reads it only when a session
-     * starts. A `file://` value is read here, the same way `ai@1` reads
-     * it, so the rule can go after its text.
-     */
-    private withFinishRule(args: Record<string, unknown>, workspace: string): Record<string, unknown> {
-
-        const given = args.systemInstructions;
-
-        // Not text: `ai@1` refuses it and says why.
-        if (this.host.finishTurnOn?.() !== true || this.host.unattended?.() === true || (given !== undefined && typeof given !== "string"))
-            return args;
-
-        const text = resolveSystemInstructions(given, workspace)?.trim();
-
-        return { ...args, systemInstructions: text ? `${text}
-
-${FINISH_TURN_RULE}` : FINISH_TURN_RULE };
     }
 
     /**
@@ -1862,12 +1657,6 @@ ${FINISH_TURN_RULE}` : FINISH_TURN_RULE };
             processEnv: EnvService.machine(),
             onOutput: (line, stream, meta) => {
 
-                // finish_turn is Eesha Code's own bookkeeping: its call is
-                // not drawn or kept. What the agent said in it shows as the
-                // turn's last line - see `untilFinished`.
-                if ((meta?.kind === "tool.start" || meta?.kind === "tool.end") && isFinishTool(meta.tool))
-                    return;
-
                 // The thread draws no log lines, so the reason goes into
                 // the failure it shows.
                 if (stream === "stderr" && !meta?.kind && line.trim())
@@ -1905,12 +1694,7 @@ ${FINISH_TURN_RULE}` : FINISH_TURN_RULE };
      * off, the host told. `runtime`: the one it ran on, whose session may
      * have sent a new command list.
      */
-    private async endTurn(
-        before: readonly { root: string; tree: string }[],
-        runtime: string | undefined,
-        succeeded: boolean,
-        ending: TurnEnding | undefined
-    ): Promise<void> {
+    private async endTurn(before: readonly { root: string; tree: string }[], runtime: string | undefined, succeeded: boolean): Promise<void> {
 
         // An evaluation's variant: a turn that did not end by itself is
         // written down, so the Evaluator's report does not compare it with
@@ -1947,12 +1731,8 @@ ${FINISH_TURN_RULE}` : FINISH_TURN_RULE };
         // After `changed`, so a name the runtime just gave the chat
         // is the one the notice shows. Not for a turn the person
         // stopped: they pressed Stop, and know.
-        // The notice says how it ended: done, waiting for the person,
-        // blocked, given up on, or failed.
         if (!this.cancelRequested)
-            this.host.notify(this, succeeded
-                ? { kind: "ended", outcome: ending?.outcome ?? "done", ...(ending?.reason ? { reason: ending.reason } : {}) }
-                : { kind: "ended", outcome: "failed" });
+            this.host.notify(this, { kind: "ended", outcome: succeeded ? "done" : "failed" });
     }
 
     /**
