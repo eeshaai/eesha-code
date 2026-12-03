@@ -4,6 +4,7 @@ import * as os from "os";
 import * as path from "path";
 
 import type { Shell } from "./commands";
+import { shellEnv } from "./shellEnv";
 
 /*
  * Run as admin on a command block - Windows only. The command does not
@@ -19,7 +20,8 @@ import type { Shell } from "./commands";
  * (Command Prompt), or when the window does not open.
  *
  * Windows gives the admin window the person's own Windows environment,
- * not the server's.
+ * not the server's: the names settings.json keeps away from commands do
+ * not apply in it.
  */
 
 /** What the admin window asks before it runs the command. */
@@ -245,7 +247,7 @@ export function openAsAdmin(shell: Shell, code: string, folder: string, options:
 
         try {
 
-            const env = options.env ? options.env() : { ...process.env } as Record<string, string>;
+            const env = (options.env ?? shellEnv)();
 
             fs.mkdirSync(scriptFolder, { recursive: true });
 
