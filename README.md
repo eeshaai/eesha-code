@@ -257,6 +257,7 @@ A file link in the thread opens the file as a tab, but only a file inside the se
 3. What it prints shows under the block as it comes, with Stop while it runs, and then the exit code and the time. Colour codes are taken out. Only the last 200,000 characters are kept.
 4. Nobody can type into it. A program that asks a question gets "end of input", and full-screen programs (vim, top) do not work.
 5. Nothing is kept. Opening another session or reloading the page stops a run still going. A run whose page closed stops 30 seconds later. On Windows, a program started from Git Bash may keep running after Stop; PowerShell and Command Prompt stop everything.
+6. Windows only: Run as admin (the shield split in four, before Run) opens the picked shell in its own window as administrator, once you say Yes to the Windows prompt. The window shows the command and runs it only when you press Enter. Close the window to cancel. After that the window stays open as an admin shell in the session's folder. What the command prints shows only in that window, not under the block. That window gets your own Windows environment variables.
 
 ### 3.6 Connectors
 

@@ -26,6 +26,7 @@ import { copyChanges, folderBytes, turnReportsOfFile } from "./evalReport";
 import { evalTasks, evalTasksDir, findingInFolder, taskClosing } from "./evalTasks";
 import { runtimeVersion } from "./runtimeVersion";
 import { FileStore } from "./fileStore";
+import { adminRunsHere, openAsAdmin } from "./adminWindow";
 import { COMMAND_LIMIT, CommandRuns, findShells, type Shell } from "./commands";
 import { CONNECTOR_IDS, type ConnectorId } from "./connectors/config";
 import { CONNECTORS_SERVER_NAME } from "./connectors/mcpBridge";
@@ -2025,9 +2026,15 @@ export class EeshaServer implements HostServer, SddServer {
             }
 
             case API.shells:
-                return sendJson(response, 200, { shells: this.shells().map(({ id, label, kind }) => ({ id, label, kind })) });
+                return sendJson(response, 200, { shells: this.shells().map(({ id, label, kind }) => ({ id, label, kind })), admin: adminRunsHere() });
 
-            case API.run: {
+            case API.run:
+            case API.runAdmin: {
+
+                const admin = route === API.runAdmin;
+
+                if (admin && !adminRunsHere())
+                    return sendJson(response, 400, { problem: "Run as admin works only on Windows." });
 
                 const tab = this.tabOf(body.view);
                 const entry = tab?.chat;
@@ -2053,6 +2060,9 @@ export class EeshaServer implements HostServer, SddServer {
 
                 // The scratch folder is made when the agent first starts in it.
                 fs.mkdirSync(where, { recursive: true });
+
+                if (admin)
+                    return sendJson(response, 200, await openAsAdmin(picked, code, where));
 
                 return sendJson(response, 200, { id: this.runs.start(tab.id, picked, code, where) });
             }

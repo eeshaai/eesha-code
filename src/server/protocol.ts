@@ -1734,7 +1734,11 @@ export const API = {
      */
     gitMessage: "/api/git/message",
 
-    /** `{}` → `{ shells: ShellChoice[] }`. The shells on this machine, the default first. */
+    /**
+     * `{}` → `{ shells: ShellChoice[], admin: boolean }`. The shells on
+     * this machine, the default first. `admin`: Run as admin works here
+     * (Windows only).
+     */
     shells: "/api/shells",
 
     /**
@@ -1746,6 +1750,15 @@ export const API = {
 
     /** `{ view, id }` → `{ ok: true }`. Stops a run this tab started. */
     runStop: "/api/run/stop",
+
+    /**
+     * `{ view, code, shell, folder }` → `{ ok: true }` or `{ problem }`.
+     * Opens the shell in its own window as administrator (Windows only),
+     * in one of this tab's session folders, with the command shown and
+     * waiting for Enter. Answers once the person has answered the Windows
+     * prompt. Nothing the command prints comes back.
+     */
+    runAdmin: "/api/run/admin",
 
     /** `{}` → SettingsView. */
     settings: "/api/settings",

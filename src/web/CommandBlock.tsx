@@ -13,6 +13,10 @@ import { endText, shellFor, shownOutput } from "./runOutput";
  * comes. Nobody types into it; Stop ends it. Nothing is kept: switching
  * sessions or reloading the page stops a run still going.
  *
+ * On Windows the block also has Run as admin: the server opens the shell
+ * in its own admin window with the command shown, waiting for Enter (see
+ * adminWindow.ts). Nothing comes back but whether the window opened.
+ *
  * The library's CommandBlock draws it. This file starts and stops the run
  * on the server and keeps what it printed.
  */
@@ -73,18 +77,26 @@ function listen(): void {
     });
 }
 
-let shellsAsked: Promise<ShellChoice[]> | undefined;
+/** The server machine's shells, and whether it can open one as admin. */
+interface Shells {
+
+    shells: ShellChoice[];
+
+    admin: boolean;
+}
+
+let shellsAsked: Promise<Shells> | undefined;
 
 /** The shells on the server's machine, asked once per page. */
-function loadShells(): Promise<ShellChoice[]> {
+function loadShells(): Promise<Shells> {
 
-    shellsAsked ??= bridge.request<{ shells?: ShellChoice[] }>(API.shells, {})
-        .then(answer => answer.shells ?? [])
+    shellsAsked ??= bridge.request<{ shells?: ShellChoice[]; admin?: boolean }>(API.shells, {})
+        .then(answer => ({ shells: answer.shells ?? [], admin: answer.admin === true }))
         .catch(() => {
 
             shellsAsked = undefined;
 
-            return [];
+            return { shells: [], admin: false };
         });
 
     return shellsAsked;
@@ -123,15 +135,24 @@ interface Shown {
 
     /** The server would not start it. */
     problem?: string;
+
+    /** Opened in an admin window, not run here. */
+    admin?: boolean;
+
+    /** Admin: waiting for the person to answer the Windows prompt. */
+    waiting?: boolean;
 }
 
 export function CommandBlock({ code, language }: { code: string; language: string }) {
 
     const [shells, setShells] = useState<ShellChoice[]>();
+    /** The server can open a shell as admin. */
+    const [adminHere, setAdminHere] = useState(false);
     /** Picked on this block's own list. Until then, the block's language picks (see `shellFor`). */
     const [picked, setPicked] = useState<string>();
     const [shown, setShown] = useState<Shown>();
-    const [picking, setPicking] = useState<FileItem[]>();
+    /** The folders the person picks from, and whether the pick opens an admin window. */
+    const [picking, setPicking] = useState<{ folders: FileItem[]; admin: boolean }>();
     const [starting, setStarting] = useState(false);
     const [, redraw] = useState(0);
 
@@ -142,7 +163,14 @@ export function CommandBlock({ code, language }: { code: string; language: strin
 
         let on = true;
 
-        void loadShells().then(found => on && setShells(found));
+        void loadShells().then(found => {
+
+            if (!on)
+                return;
+
+            setShells(found.shells);
+            setAdminHere(found.admin);
+        });
 
         return () => { on = false; };
     }, []);
@@ -170,7 +198,7 @@ export function CommandBlock({ code, language }: { code: string; language: strin
 
     const shell = shells && (shells.find(one => one.id === picked) ?? shellFor(shells, language, savedShell()));
     const output = shown?.id ? outputs.get(shown.id) : undefined;
-    const running = starting || (!!shown?.id && !output?.done);
+    const running = starting || !!shown?.waiting || (!!shown?.id && !output?.done);
 
     if (live.current && output?.done)
         live.current = undefined;
@@ -201,7 +229,26 @@ export function CommandBlock({ code, language }: { code: string; language: strin
         setShown({ folder: folder.name, id: answer.id });
     };
 
-    const run = async (): Promise<void> => {
+    /** Opens the command in an admin window. The server answers once the Windows prompt is answered. */
+    const openAdmin = async (folder: FileItem): Promise<void> => {
+
+        if (!shell)
+            return;
+
+        setPicking(undefined);
+
+        if (shown?.id)
+            outputs.delete(shown.id);
+
+        setShown({ folder: folder.name, admin: true, waiting: true });
+
+        const answer = await bridge.request<{ ok?: boolean }>(API.runAdmin, { view: bridge.view, code, shell: shell.id, folder: folder.path })
+            .catch(error => ({ problem: (error as Error).message, ok: undefined }));
+
+        setShown({ folder: folder.name, admin: true, ...(answer.ok ? {} : { problem: answer.problem ?? "The server did not open it." }) });
+    };
+
+    const run = async (admin: boolean): Promise<void> => {
 
         setStarting(true);
 
@@ -216,9 +263,9 @@ export function CommandBlock({ code, language }: { code: string; language: strin
             return setShown({ folder: "", problem: answer.problem ?? "This session has no folder to run in." });
 
         if (folders.length === 1)
-            return void start(folders[0]!);
+            return void (admin ? openAdmin : start)(folders[0]!);
 
-        setPicking(folders);
+        setPicking({ folders, admin });
     };
 
     const stop = (): void => {
@@ -247,22 +294,32 @@ export function CommandBlock({ code, language }: { code: string; language: strin
             busy={running}
             runDisabled={!shell || running}
             runTitle={shell ? `Run in ${shell.label}` : "Looking for shells…"}
-            onRun={() => void run()}
-            run={shown && {
-                folder: shown.folder,
-                shell: shell?.label,
-                running,
-                text: output?.text ? shownOutput(output.text) : undefined,
-                cut: output?.cut,
-                problem: shown.problem ?? done?.problem,
-                ended: done ? endText(done) : undefined,
-                failed: done ? done.code !== 0 : undefined,
-                stopped: done?.stopped
-            }}
+            onRun={() => void run(false)}
+            onRunAdmin={adminHere ? () => void run(true) : undefined}
+            runAdminTitle={shell ? `Run as admin in a new ${shell.label} window` : undefined}
+            run={shown && (shown.admin
+                ? { folder: shown.folder, shell: shell?.label, running: !!shown.waiting, problem: shown.problem, admin: true }
+                : {
+                    folder: shown.folder,
+                    shell: shell?.label,
+                    running,
+                    text: output?.text ? shownOutput(output.text) : undefined,
+                    cut: output?.cut,
+                    problem: shown.problem ?? done?.problem,
+                    ended: done ? endText(done) : undefined,
+                    failed: done ? done.code !== 0 : undefined,
+                    stopped: done?.stopped
+                })}
             onStop={stop}
             onClose={close}
-            folders={picking}
-            onFolder={folder => { const item = picking?.find(one => one.path === folder.path); if (item) void start(item); }}
+            folders={picking?.folders}
+            onFolder={folder => {
+
+                const item = picking?.folders.find(one => one.path === folder.path);
+
+                if (item)
+                    void (picking!.admin ? openAdmin : start)(item);
+            }}
             onCancelFolder={() => setPicking(undefined)} />
     );
 }
