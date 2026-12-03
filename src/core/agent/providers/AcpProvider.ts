@@ -1478,7 +1478,7 @@ export async function awaitConfigOptions(
     return {
         sessionId: active.sessionId,
         newSessionResponse: response,
-        prompt: prompt => active.prompt(prompt),
+        prompt: (prompt, options) => active.prompt(prompt, options),
         nextUpdate: () => {
 
             if (held.length)
@@ -2266,6 +2266,13 @@ export class AcpAgentSession implements AgentSession {
      */
     private onStop?: () => void;
 
+    /**
+     * The running turn's own switch for giving up on its `session/prompt`
+     * - a new one per turn, see {@link giveUpAfter}. Left in place after
+     * the turn ends, so {@link gaveUpOn} can still tell what it did.
+     */
+    private turnStop?: AbortController;
+
     /** What vendor extensions keep for this session - see `AcpExtensionTurn.note`. */
     private readonly notes = new Map<string, unknown>();
 
@@ -2464,8 +2471,12 @@ export class AcpAgentSession implements AgentSession {
      * `reason`. The agent marks every tool still running as "cancelled
      * by the user" - but it does the same when it aborts on its own, so
      * without this line the log cannot tell the two apart.
+     *
+     * @param graceMs How long the agent gets to end the turn before this
+     * session stops waiting for it - see {@link giveUpAfter}. A parameter
+     * so tests do not wait out the real grace.
      */
-    public async abort(reason: string = "Stop was pressed"): Promise<void> {
+    public async abort(reason: string = "Stop was pressed", graceMs = ABORT_GRACE_MS): Promise<void> {
 
         // Before the notify, not after: the agent is about to be told
         // the turn is over, and a question still sitting open on the
@@ -2475,6 +2486,59 @@ export class AcpAgentSession implements AgentSession {
         this.publish({ name: SESSION_CANCEL, raw: { reason }, kind: "notice", text: `Sent session/cancel: ${reason}.` });
 
         await this.ctx.notify(SESSION_CANCEL, { sessionId: this.id }).catch(() => undefined);
+
+        this.giveUpAfter(graceMs);
+    }
+
+    /**
+     * Stops waiting for the running turn when the agent has not ended it
+     * `graceMs` after `session/cancel`.
+     *
+     * The protocol says the agent answers `session/prompt` with
+     * `cancelled` once it has stopped. One that never answers would leave
+     * the chat on "working" for good: `send` has no time limit, and
+     * `sendAndWait` only the hour-long backstop. Giving up goes through
+     * the SDK - the turn's signal aborts, the SDK sends
+     * `$/cancel_request`, rejects the prompt with `REQUEST_CANCELLED`
+     * and drops the agent's late answer. The turn then ends as a
+     * `cancelled` one would (see {@link prompt} and {@link pump}).
+     *
+     * The session is kept: unlike Claude's own provider, nothing is
+     * killed, so the next message goes to the same conversation. A
+     * turn that ends within the grace, or no turn at all, is left alone.
+     */
+    private giveUpAfter(graceMs: number): void {
+
+        const turn = this.turnStop;
+
+        if (!turn || turn.signal.aborted || this.state !== "working")
+            return;
+
+        const timer = setTimeout(() => {
+
+            // Ended in time, or a later turn has started since.
+            if (this.disposed || this.turnStop !== turn || this.state !== "working")
+                return;
+
+            this.publish({
+                name: SESSION_CANCEL,
+                raw: { graceMs },
+                kind: "notice",
+                text: `The agent did not end the turn within ${graceMs / 1000} s of session/cancel. Stopped waiting for it.`
+            });
+
+            turn.abort();
+        }, graceMs);
+
+        // A pending give-up must not keep the process alive on its own.
+        timer.unref?.();
+    }
+
+    /** Whether `error` is the turn's `session/prompt` given up on after Stop - see {@link giveUpAfter}. */
+    private gaveUpOn(error: unknown): boolean {
+
+        return this.turnStop?.signal.aborted === true
+            && (error as { code?: unknown } | null | undefined)?.code === REQUEST_CANCELLED;
     }
 
     public async dispose(): Promise<void> {
@@ -2563,14 +2627,33 @@ export class AcpAgentSession implements AgentSession {
 ${message.prompt}` };
     }
 
-    /** Sends `session/prompt` - at once unless an image has to be read first. */
+    /**
+     * Sends `session/prompt` - at once unless an image has to be read
+     * first - with a new {@link turnStop} for this turn.
+     *
+     * A turn given up on after Stop resolves as `cancelled`, the answer
+     * the agent owed, so `send` and `sendAndWait` end it the normal way
+     * instead of as a failure. The pump reads the same error as the
+     * turn's `stop`.
+     */
     private prompt(message: AgentMessage): Promise<AcpPromptResponse> {
 
         const prompt = sdkMessage(message, this.takesImages);
 
-        return prompt instanceof Promise
-            ? prompt.then(blocks => this.activeSession.prompt(blocks))
-            : this.activeSession.prompt(prompt);
+        const turn = this.turnStop = new AbortController();
+        const options: AcpRequestOptions = { cancellationSignal: turn.signal, stopWaitingOnCancel: true };
+
+        const sent = prompt instanceof Promise
+            ? prompt.then(blocks => this.activeSession.prompt(blocks, options))
+            : this.activeSession.prompt(prompt, options);
+
+        return sent.catch((error: unknown) => {
+
+            if (this.gaveUpOn(error))
+                return { stopReason: "cancelled" };
+
+            throw error;
+        });
     }
 
     /**
@@ -3063,21 +3146,32 @@ ${message.prompt}` };
 
             } catch (error) {
 
-                // The same error twice: the connection closed - dispose()
-                // or the agent's own process exiting. Nothing more to
-                // drain.
-                //
-                // A new one is only that turn failing. The session is
-                // still alive and the next message is a new turn, so the
-                // reading goes on. Stopping here would leave a "resume" after a
-                // network drop doing its work with nobody reading it:
-                // no replies on screen and no end of turn, ever.
-                if (failure !== undefined && error === failure)
-                    return;
+                // The turn given up on after Stop - see `giveUpAfter`. The
+                // SDK hands its rejection to this read once, in place of
+                // the `stop` the agent never sent, so it is read as that
+                // `stop`: the turn ends `cancelled`, the same as when the
+                // agent answers.
+                if (this.gaveUpOn(error))
+                    message = { kind: "stop", response: { stopReason: "cancelled" } };
 
-                failure = error;
+                else {
 
-                continue;
+                    // The same error twice: the connection closed - dispose()
+                    // or the agent's own process exiting. Nothing more to
+                    // drain.
+                    //
+                    // A new one is only that turn failing. The session is
+                    // still alive and the next message is a new turn, so the
+                    // reading goes on. Stopping here would leave a "resume" after a
+                    // network drop doing its work with nobody reading it:
+                    // no replies on screen and no end of turn, ever.
+                    if (failure !== undefined && error === failure)
+                        return;
+
+                    failure = error;
+
+                    continue;
+                }
             }
 
             failure = undefined;
@@ -3356,6 +3450,12 @@ export function sdkMessage(
 
 /** Backstop against a session that never resolves `prompt()` at all. The task's own `timeout:` is the real policy. */
 const IDLE_TIMEOUT_MS = 60 * 60 * 1000;
+
+/** How long the agent gets to end the turn after Stop - see `AcpAgentSession.giveUpAfter`. The same grace `ClaudeProvider` gives. */
+const ABORT_GRACE_MS = 5000;
+
+/** JSON-RPC's "request cancelled" code - what the SDK rejects a request with when it stops waiting for it. */
+const REQUEST_CANCELLED = -32800;
 
 /** The most a finished turn waits for the pump to read its `stop` - see `AcpAgentSession.stopRead`. */
 const STOP_READ_WAIT_MS = 5000;
@@ -4171,11 +4271,21 @@ export interface AcpActiveSession {
     /** The whole `session/new` (or `session/load`) response - read for its model list. */
     readonly newSessionResponse: Partial<AcpSessionResponse>;
 
-    prompt(prompt: string | AcpContentBlock[]): Promise<AcpPromptResponse>;
+    prompt(prompt: string | AcpContentBlock[], options?: AcpRequestOptions): Promise<AcpPromptResponse>;
 
     nextUpdate(): Promise<AcpSessionMessage>;
 
     dispose(): void;
+}
+
+/** The SDK's options for one request, as far as this file uses them - see `AcpAgentSession.giveUpAfter`. */
+export interface AcpRequestOptions {
+
+    /** Aborting it gives up on the request - with `stopWaitingOnCancel`, at once. */
+    cancellationSignal?: AbortSignal;
+
+    /** `true`: an abort rejects the request right away with `REQUEST_CANCELLED`, and a late answer is dropped. */
+    stopWaitingOnCancel?: boolean;
 }
 
 export type AcpSessionMessage =
@@ -4283,6 +4393,10 @@ let sdk: Promise<AcpSdk> | undefined;
 
 function loadSdk(): Promise<AcpSdk> {
 
+    // The `/unstable` entry, not the default one. Since SDK 2.0 the default
+    // entry knows only the parts of ACP marked stable, and the SDK's own
+    // migration guide says it can drop unstable fields from what it reads.
+    // This file reads parts marked unstable, such as a turn's `usage`.
     // eslint-disable-next-line @typescript-eslint/no-implied-eval
-    return sdk ??= (import("@agentclientprotocol/sdk") as unknown as Promise<AcpSdk>);
+    return sdk ??= (import("@agentclientprotocol/sdk/unstable") as unknown as Promise<AcpSdk>);
 }

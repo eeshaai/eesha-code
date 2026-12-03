@@ -3,7 +3,7 @@ import { pathToFileURL } from "url";
 import { describe, expect, it, vi } from "vitest";
 
 import {
-    AcpActiveSession, AcpAgentContext, AcpAgentSession, AcpConnection, AcpPromptResponse, AcpSessionMessage,
+    AcpActiveSession, AcpAgentContext, AcpAgentSession, AcpConnection, AcpPromptResponse, AcpRequestOptions, AcpSessionMessage,
     acpStderrStream, acpTokens, describeAcpCost, describeAcpSession, describeAcpUsage, describeCharge, describeStopReason, forwardableMcpServers,
     isKnownAcpNoise, loadSession, offersLoad, awaitConfigOptions, sdkMessage, settingsStillMissing, startTimesLine, takesImages,
     AcpEventTranslator, acpFailureReason
@@ -29,6 +29,9 @@ function fakeActiveSession(sessionId = "test-session"): {
     session: AcpActiveSession;
     push(update: AcpSessionMessage): void;
     promptCalls: unknown[];
+
+    /** Each `prompt()` call's request options - the turn's stop switch, see `AcpAgentSession.giveUpAfter`. */
+    promptOptions: (AcpRequestOptions | undefined)[];
     resolvePrompt(response: AcpPromptResponse): void;
     rejectPrompt(error: Error): void;
 
@@ -44,12 +47,18 @@ function fakeActiveSession(sessionId = "test-session"): {
     let closed = false;
 
     const promptCalls: unknown[] = [];
+    const promptOptions: (AcpRequestOptions | undefined)[] = [];
+
+    // The SDK hands a failed turn's error to one read - the waiting one,
+    // or the next.
+    let queuedError: Error | undefined;
 
     let pending: { resolve(v: AcpPromptResponse): void; reject(e: Error): void } | undefined;
 
     return {
 
         promptCalls,
+        promptOptions,
 
         get disposed() { return closed; },
 
@@ -97,17 +106,49 @@ function fakeActiveSession(sessionId = "test-session"): {
 
             newSessionResponse: {},
 
-            prompt(prompt) {
+            prompt(prompt, options) {
 
                 promptCalls.push(prompt);
+                promptOptions.push(options);
 
-                return new Promise((resolve, reject) => { pending = { resolve, reject }; });
+                return new Promise((resolve, reject) => {
+
+                    pending = { resolve, reject };
+
+                    // What the SDK does with `stopWaitingOnCancel`: the
+                    // prompt rejects at once with "request cancelled", and
+                    // the turn's reader gets the same error once.
+                    if (options?.stopWaitingOnCancel)
+                        options.cancellationSignal?.addEventListener("abort", () => {
+
+                            const error = Object.assign(new Error("Request cancelled"), { code: -32800 });
+
+                            pending?.reject(error);
+                            pending = undefined;
+
+                            const w = waiter;
+                            waiter = undefined;
+
+                            if (w)
+                                w.reject(error);
+                            else
+                                queuedError = error;
+                        });
+                });
             },
 
             nextUpdate() {
 
                 if (closed)
                     return Promise.reject(new Error("closed"));
+
+                if (queuedError) {
+
+                    const error = queuedError;
+                    queuedError = undefined;
+
+                    return Promise.reject(error);
+                }
 
                 if (queue.length)
                     return Promise.resolve(queue.shift()!);
@@ -482,6 +523,101 @@ describe("AcpAgentSession", () => {
             "Sent session/cancel: Stop was pressed.",
             "Sent session/cancel: the run was stopped."
         ]);
+    });
+
+    /* Kiro, Claude or Copilot not answering `session/cancel` must not leave the chat on "working" for good. */
+    it("stops waiting for a turn the agent does not end after Stop, and ends it as cancelled", async () => {
+
+        const fake = fakeActiveSession();
+        const { connection } = fakeConnection();
+        const s = session(fake.session, connection);
+
+        const events: AgentEvent[] = [];
+        s.on(e => events.push(e));
+
+        await s.send({ prompt: "do the thing" });
+
+        expect(s.status).toBe("working");
+
+        await s.abort(undefined, 20);
+
+        await vi.waitFor(() => expect(s.status).toBe("idle"));
+
+        expect(fake.promptOptions[0]?.stopWaitingOnCancel).toBe(true);
+        expect(fake.promptOptions[0]?.cancellationSignal?.aborted).toBe(true);
+
+        expect(events.filter(e => e.kind === "notice").map(e => describeEvent(e)?.text)).toEqual([
+            "Sent session/cancel: Stop was pressed.",
+            "The agent did not end the turn within 0.02 s of session/cancel. Stopped waiting for it.",
+            "The turn was cancelled."
+        ]);
+
+        // Ended as a cancelled turn, not as a failure.
+        expect(events.filter(e => e.kind === "error")).toEqual([]);
+        expect(events.filter(e => e.kind === "idle")).toHaveLength(1);
+    });
+
+    it("sendAndWait resolves, not fails, when Stop gives up on the turn", async () => {
+
+        const fake = fakeActiveSession();
+        const { connection } = fakeConnection();
+        const s = session(fake.session, connection);
+
+        const waiting = s.sendAndWait({ prompt: "do the thing" });
+
+        await vi.waitFor(() => expect(fake.promptCalls).toHaveLength(1));
+
+        await s.abort(undefined, 20);
+
+        await expect(waiting).resolves.toBeUndefined();
+        expect(s.status).toBe("idle");
+    });
+
+    it("leaves a turn alone that the agent ends within the grace", async () => {
+
+        const fake = fakeActiveSession();
+        const { connection } = fakeConnection();
+        const s = session(fake.session, connection);
+
+        const events: AgentEvent[] = [];
+        s.on(e => events.push(e));
+
+        await s.send({ prompt: "do the thing" });
+        await s.abort(undefined, 30);
+
+        fake.resolvePrompt({ stopReason: "cancelled" });
+
+        await vi.waitFor(() => expect(s.status).toBe("idle"));
+        await new Promise(resolve => setTimeout(resolve, 60));
+
+        expect(fake.promptOptions[0]?.cancellationSignal?.aborted).toBe(false);
+        expect(events.filter(e => e.kind === "notice").map(e => describeEvent(e)?.text)).toEqual([
+            "Sent session/cancel: Stop was pressed.",
+            "The turn was cancelled."
+        ]);
+    });
+
+    it("takes the next message in the same session after giving up on a turn", async () => {
+
+        const fake = fakeActiveSession();
+        const { connection } = fakeConnection();
+        const s = session(fake.session, connection);
+
+        await s.send({ prompt: "first" });
+        await s.abort(undefined, 20);
+        await vi.waitFor(() => expect(s.status).toBe("idle"));
+
+        const second = s.sendAndWait({ prompt: "second" });
+
+        await vi.waitFor(() => expect(fake.promptCalls).toHaveLength(2));
+
+        // A new turn, a new switch - the first turn's abort does not carry over.
+        expect(fake.promptOptions[1]?.cancellationSignal?.aborted).toBe(false);
+
+        fake.resolvePrompt({ stopReason: "end_turn" });
+
+        await expect(second).resolves.toBeUndefined();
+        expect(fake.disposed).toBe(false);
     });
 
     it("dispose() ends the SDK session, closes the connection, and stops the pump", async () => {
