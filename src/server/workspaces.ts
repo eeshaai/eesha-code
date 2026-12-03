@@ -333,6 +333,30 @@ export async function saveWorkspace(store: ChatStore, workspace: Workspace): Pro
 }
 
 /**
+ * A machine was renamed on the settings page: each workspace that hid
+ * it by its old name, in any letter case, now hides it by the new one,
+ * so it stays hidden. Nothing is written when no workspace hid it.
+ */
+export async function renameHiddenMachine(store: ChatStore, was: string, name: string): Promise<void> {
+
+    const old = was.toLowerCase();
+    const all = stored(store);
+    let changed = false;
+
+    for (const [key, workspace] of Object.entries(all)) {
+
+        if (!workspace.hiddenMachines?.some(one => one.toLowerCase() === old))
+            continue;
+
+        all[key] = { ...workspace, hiddenMachines: [...new Set(workspace.hiddenMachines.map(one => one.toLowerCase() === old ? name : one))] };
+        changed = true;
+    }
+
+    if (changed)
+        await store.update(WORKSPACES_KEY, all);
+}
+
+/**
  * Takes the workspace with this key off the list. Nothing happens when
  * it is not there.
  */

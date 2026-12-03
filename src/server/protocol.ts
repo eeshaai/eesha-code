@@ -1852,6 +1852,15 @@ export const API = {
      */
     machineAdd: "/api/settings/machine/add",
 
+    /**
+     * `{ was, name, command, args, shell?, folder?, hostFolder? }` → SettingsView or `{ problem }`.
+     * Replaces the machine called `was`, in the same place in `machines`.
+     * `args` is the line as typed, or the list as it was when the line
+     * was not changed. A new name is also put in place of the old one in
+     * each workspace that hides it.
+     */
+    machineEdit: "/api/settings/machine/edit",
+
     /** `{ name }` → SettingsView or `{ problem }`. Removes a machine from `machines`. */
     machineRemove: "/api/settings/machine/remove",
 

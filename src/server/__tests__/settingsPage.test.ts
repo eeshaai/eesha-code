@@ -8,7 +8,7 @@ import * as path from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { eeshaPath } from "../paths";
-import { addHook, addMachine, addRuntime, changeSettings, envView, freePort, machinesInForce, PAGE_FLAGS, removeHook, removeMachine, removeRuntime, saveSettingsText, settingsView, splitArgs } from "../settingsPage";
+import { addHook, addMachine, addRuntime, changeSettings, editMachine, envView, freePort, machinesInForce, PAGE_FLAGS, removeHook, removeMachine, removeRuntime, saveSettingsText, settingsView, splitArgs } from "../settingsPage";
 import { writeSession } from "../sessions";
 import { emptyTrash, orphanScratch, removeOrphanScratch, scratchStats, trashStats } from "../storage";
 
@@ -466,6 +466,55 @@ describe("machines", () => {
         expect(await addMachine({ name: "box", command: "ssh", shell: "powershell", folder: "/srv/app" })).toEqual({ problem: expect.stringContaining("like D:\\deploy") });
         expect(await addMachine({ name: "box", command: "ssh", hostFolder: "relative/path" })).toEqual({ problem: expect.stringContaining("'machines.box'.hostFolder must be a full path on this computer") });
         expect(await addMachine({ name: "box", command: "ssh", args: "\"bash -s" })).toEqual({ problem: expect.stringContaining("not closed") });
+
+        expect(fs.readFileSync(file(), "utf8")).toBe(before);
+    });
+
+    it("edits a machine in its place in the file, renamed or not", async () => {
+
+        await saveSettingsText(JSON.stringify({ eesha: { theme: "light" }, machines: { a: { command: "ssh" }, qmdev: { command: "ssh", args: ["qmdev", "bash -s"] }, c: { command: "docker" } } }));
+
+        expect(await editMachine("qmdev", { name: " winbox ", shell: "powershell", command: "ssh", args: "-o BatchMode=yes qmdev powershell -Command -", folder: " D:\\deploy ", hostFolder: "" })).toEqual({ ok: true });
+
+        expect(written()).toEqual({
+            eesha: { theme: "light" },
+            machines: {
+                a: { command: "ssh" },
+                winbox: { command: "ssh", args: ["-o", "BatchMode=yes", "qmdev", "powershell", "-Command", "-"], shell: "powershell", folder: "D:\\deploy" },
+                c: { command: "docker" }
+            }
+        });
+        expect(Object.keys(written().machines)).toEqual(["a", "winbox", "c"]);
+
+        // Back to sh: the shell and the folder go.
+        expect(await editMachine("winbox", { name: "winbox", shell: "sh", command: "ssh", args: "winbox bash -s", folder: "" })).toEqual({ ok: true });
+        expect(written().machines.winbox).toEqual({ command: "ssh", args: ["winbox", "bash", "-s"] });
+
+        // A new spelling of its own name is not another machine's name.
+        expect(await editMachine("winbox", { name: "WinBox", command: "ssh" })).toEqual({ ok: true });
+        expect(Object.keys(written().machines)).toEqual(["a", "WinBox", "c"]);
+    });
+
+    it("keeps the arguments as a list when Edit sends them back unchanged", async () => {
+
+        await saveSettingsText(JSON.stringify({ machines: { box: { command: "ssh", args: ["box", "echo \"hi\""] } } }));
+
+        expect(await editMachine("box", { name: "box", command: "ssh", args: ["box", "echo \"hi\""], folder: "/srv/app" })).toEqual({ ok: true });
+        expect(written().machines.box).toEqual({ command: "ssh", args: ["box", "echo \"hi\""], folder: "/srv/app" });
+    });
+
+    it("refuses an edit of a machine not in the file, to another machine's name, or that does not check, and leaves the file as it was", async () => {
+
+        await saveSettingsText(JSON.stringify({ machines: { devbox: { command: "ssh" }, other: { command: "ssh" } } }));
+
+        const before = fs.readFileSync(file(), "utf8");
+
+        expect(await editMachine("gone", { name: "gone", command: "ssh" })).toEqual({ problem: expect.stringContaining("not in settings.json") });
+        expect(await editMachine(undefined, { name: "devbox", command: "ssh" })).toEqual({ problem: expect.stringContaining("not in settings.json") });
+        expect(await editMachine("devbox", { name: " ", command: "ssh" })).toEqual({ problem: expect.stringContaining("Give the machine a name") });
+        expect(await editMachine("devbox", { name: "OTHER", command: "ssh" })).toEqual({ problem: expect.stringContaining("already a machine called OTHER") });
+        expect(await editMachine("devbox", { name: "devbox", command: "ssh", shell: "powershell", folder: "/srv/app" })).toEqual({ problem: expect.stringContaining("like D:\\deploy") });
+        expect(await editMachine("devbox", { name: "devbox", command: "ssh", args: "\"bash -s" })).toEqual({ problem: expect.stringContaining("not closed") });
 
         expect(fs.readFileSync(file(), "utf8")).toBe(before);
     });

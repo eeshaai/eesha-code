@@ -52,13 +52,13 @@ import { chatPath, isOwnPart, NO_WORKSPACE_PART, type PageRoute, resolveAddress,
 import type { ToPanel } from "../shared/sddMessages";
 import { cookieKey, hostAllowed, isKey, KEY_HEADER, keyCookie, originAllowed, sameSite } from "./security";
 import { checkFolders, isChatId, readSession, recentFolders, rememberFolders, removeSession, sessionBranchOf, sessionIds, writeSession } from "./sessions";
-import { archiveWorkspace, checkStartPick, checkWorkspace, defaultWorkspaceName, newWorkspaceId, readWorkspaces, removeWorkspace, saveWorkspace, sessionFolders, sessionWorkspace, workspaceAt, workspaceByKey } from "./workspaces";
+import { archiveWorkspace, checkStartPick, checkWorkspace, defaultWorkspaceName, newWorkspaceId, readWorkspaces, removeWorkspace, renameHiddenMachine, saveWorkspace, sessionFolders, sessionWorkspace, workspaceAt, workspaceByKey } from "./workspaces";
 import { machinesFor, testMachine } from "./machines";
 import { checkWorktree, commitWorktree, copySetupFiles, dropOldDiscarded, finishWorktree, isUnder, makeSessionBranch, makeWorktree, mergeWorktree, pushWorktree, remakeWorktree, removeWorktreeFolder, updateWorktree, WORKTREE_LIMIT, worktreeFolders, worktreeOffer, worktreeView } from "./worktrees";
 import { WorktreeSetups } from "./worktreeSetup";
 import { readServerSettings, sameFolder, serverSettingsFrom, FONT_SIZE, type Theme } from "./settings";
 import { shellEnv } from "./shellEnv";
-import { addHook, addMachine, addRuntime, backgroundOn, changeSettings, evalsOn, freePort, hooksInForce, machinesInForce, type NewHook, type NewMachine, type NewRuntime, phase2On, removeHook, removeMachine, removeRuntime, saveSettingsText, settingsView } from "./settingsPage";
+import { addHook, addMachine, addRuntime, backgroundOn, changeSettings, editMachine, evalsOn, freePort, hooksInForce, machinesInForce, type NewHook, type NewMachine, type NewRuntime, phase2On, removeHook, removeMachine, removeRuntime, saveSettingsText, settingsView } from "./settingsPage";
 import { Background, stampText } from "./background/Background";
 import type { Schedule } from "./background/backgroundStore";
 import { desktopNotice } from "./background/desktopNotice";
@@ -2133,6 +2133,7 @@ export class EeshaServer implements HostServer, SddServer {
             case API.hookAdd:
             case API.hookRemove:
             case API.machineAdd:
+            case API.machineEdit:
             case API.machineRemove: {
 
                 const result = route === API.settingsSave
@@ -2147,12 +2148,18 @@ export class EeshaServer implements HostServer, SddServer {
                                     ? await removeHook(body.index, body.run)
                                     : route === API.machineAdd
                                         ? await addMachine(body as NewMachine)
-                                        : route === API.machineRemove
-                                            ? await removeMachine(body.name)
-                                            : await changeSettings(body as SettingsChange);
+                                        : route === API.machineEdit
+                                            ? await editMachine(body.was, body as NewMachine)
+                                            : route === API.machineRemove
+                                                ? await removeMachine(body.name)
+                                                : await changeSettings(body as SettingsChange);
 
                 if ("problem" in result)
                     return sendJson(response, 400, result);
+
+                // A renamed machine stays hidden where it was hidden.
+                if (route === API.machineEdit && typeof body.was === "string" && typeof body.name === "string" && body.name.trim() !== body.was)
+                    await renameHiddenMachine(this.store, body.was, body.name.trim());
 
                 this.settingsWritten();
 

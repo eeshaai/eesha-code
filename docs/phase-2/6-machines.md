@@ -17,7 +17,9 @@ With the `phase2` flag off:
 
 ## 2. How to add one
 
-1. In Settings › Machines, fill in a name, the shell, the command, its arguments and, only if needed, the two folders. Press Add. Press Test to check it reaches the machine.
+1. In Settings › Machines, press Add a machine. Under Start from, pick SSH to Windows, SSH to Linux, Vagrant box or Docker container: it fills the shell, the command and the arguments. Put your host or container in place of HOST or CONTAINER, give it a name, and set the folders only if needed. Add writes it to settings.json and runs Test on it once. The window does not add a machine until a shell is picked.
+   1. Edit opens the same window for a machine that is there. Save puts it back in the same place in settings.json, so the Run list keeps its order. It may get a new name.
+   2. Test runs again on any machine. What it found shows under that machine: the machine's answer in green, or "Not reached" in red with what came back.
 2. Or write it by hand in `~/.eesha/settings.json`:
 
 ```json
@@ -52,7 +54,7 @@ With the `phase2` flag off:
 
 1. Machines live only in `~/.eesha/settings.json`. A workspace's `.eesha/settings.json` that sets `machines` is an error, the same as hooks. A machine runs a program on this computer, so a file that comes with a clone may not add one.
 2. A name is 1 to 40 characters on one line. Two names may not differ only in letter case.
-3. Each workspace can hide machines it does not use: Edit workspace › Machines. With none hidden, it shows all of them. A hidden name that is no longer in settings.json hides nothing.
+3. Each workspace can hide machines it does not use: Edit workspace › Machines. With none hidden, it shows all of them. A hidden name that is no longer in settings.json hides nothing. A machine renamed with Edit stays hidden: each workspace that hid it gets the new name.
 4. A machine is never picked for you. A machine you pick holds for that block only: the next block starts on a shell of this computer, as before.
 5. Run as admin is for this computer's shells only. It is hidden when a machine is picked.
 6. A run on a machine has no folder picker. The command runs in the machine's `folder`, or in the login's start folder when it has none. Put a `cd` in the block if one block needs another.
@@ -105,8 +107,8 @@ Checked on Windows PowerShell 5.1 on this computer, started straight and through
 | Reading and checking `machines` in settings.json | `src/core/machines/machines.ts` |
 | The wrapper scripts (sh and PowerShell), the run and Stop | `machineScript` and `CommandRuns.startOn` in `src/server/commands.ts` |
 | The machines a workspace offers, and Test | `src/server/machines.ts` |
-| Add and Remove on the settings page | `addMachine`, `removeMachine` in `src/server/settingsPage.ts` |
-| A workspace's hidden machines | `checkHiddenMachines` in `src/server/workspaces.ts` |
+| Add, Edit and Remove on the settings page | `addMachine`, `editMachine`, `removeMachine` in `src/server/settingsPage.ts` |
+| A workspace's hidden machines, and a rename | `checkHiddenMachines`, `renameHiddenMachine` in `src/server/workspaces.ts` |
 | The Run list | `src/web/CommandBlock.tsx` |
 | Settings › Machines | `src/web/MachinesSettings.tsx` |
 | Edit workspace › Machines | `src/web/WorkspaceDialog.tsx` |

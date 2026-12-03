@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ChatStore } from "../../chat/chatStore";
 import { branchNameFor, folderKey, mainFolderOf, newestAt, placeKey, workFoldersOf, type Workspace, workspaceKey, type WorkspaceWorktree, worktreeOpen } from "../protocol";
-import { archiveWorkspace, checkWorkspace, newWorkspaceId, readWorkspaces, removeWorkspace, saveWorkspace, sessionFolders, sessionWorkspace, workspaceAt, workspaceByKey, WORKSPACES_KEY } from "../workspaces";
+import { archiveWorkspace, checkWorkspace, newWorkspaceId, readWorkspaces, removeWorkspace, renameHiddenMachine, saveWorkspace, sessionFolders, sessionWorkspace, workspaceAt, workspaceByKey, WORKSPACES_KEY } from "../workspaces";
 import { pickedWorkspace, sddPlace } from "../../web/workspacePick";
 
 /*
@@ -138,6 +138,34 @@ describe("the machines a workspace hides", () => {
         const store = memoryStore({ [WORKSPACES_KEY]: { [folderKey(API)]: { name: "api", folders: [API], hiddenMachines: "devbox" } } });
 
         expect(workspaceAt(store, API)).toEqual({ name: "api", folders: [API] });
+    });
+
+    it("follow a renamed machine, in any letter case, and leave the rest alone", async () => {
+
+        const store = memoryStore();
+
+        await saveWorkspace(store, { name: "api", folders: [API], hiddenMachines: ["devbox", "Vagrant box"] });
+        await saveWorkspace(store, { name: "web", folders: [WEB], hiddenMachines: ["box", "DEVBOX"] });
+        await saveWorkspace(store, { name: "shared", folders: [SHARED] });
+
+        await renameHiddenMachine(store, "devbox", "box");
+
+        expect(workspaceAt(store, API)?.hiddenMachines).toEqual(["box", "Vagrant box"]);
+        expect(workspaceAt(store, WEB)?.hiddenMachines).toEqual(["box"]);
+        expect(workspaceAt(store, SHARED)).toEqual({ name: "shared", folders: [SHARED] });
+    });
+
+    it("are not written when no workspace hid the renamed machine", async () => {
+
+        const store = memoryStore();
+
+        await saveWorkspace(store, { name: "api", folders: [API], hiddenMachines: ["devbox"] });
+
+        const before = store.values[WORKSPACES_KEY];
+
+        await renameHiddenMachine(store, "qmdev", "winbox");
+
+        expect(store.values[WORKSPACES_KEY]).toBe(before);
     });
 });
 

@@ -815,7 +815,11 @@ export interface NewMachine {
 
     command?: unknown;
 
-    /** The arguments as typed on one line - see {@link splitArgs}. */
+    /**
+     * The arguments as typed on one line - see {@link splitArgs} - or,
+     * from Edit when the line was not changed, the list as it was, so an
+     * argument the line cannot spell (one with a double quote) stays.
+     */
     args?: unknown;
 
     /** `sh` or `powershell`. Left out: sh, and nothing is written. */
@@ -829,20 +833,20 @@ export interface NewMachine {
 }
 
 /**
- * Adds a machine to `machines` (docs/phase-2/6-machines.md). The new
- * section is checked the way the engine reads it (`machinesOf`), and a
- * wrong machine is refused with that check's words. Nothing is started:
- * Test on the page does that.
+ * The name and the settings.json entry the Add or Edit window sent:
+ * values trimmed, and only what differs from the default written. Not
+ * checked yet - `machinesOf` does that on the whole section.
  */
-export function addMachine(input: NewMachine): Promise<{ problem: string } | { ok: true }> {
+function machineEntry(input: NewMachine): { key: string; machine: Record<string, unknown> } | { problem: string } {
 
     const { name, command, args, shell, folder, hostFolder } = input ?? {};
-    const typedArgs = splitArgs(typeof args === "string" ? args : "");
+    const typedArgs = Array.isArray(args) && args.every(one => typeof one === "string")
+        ? [...args as string[]]
+        : splitArgs(typeof args === "string" ? args : "");
 
     if (!typedArgs)
-        return Promise.resolve({ problem: "A double quote in the arguments is not closed." });
+        return { problem: "A double quote in the arguments is not closed." };
 
-    const key = typeof name === "string" ? name.trim() : "";
     const trimmed = (value: unknown): unknown => typeof value === "string" ? value.trim() : value;
     const onMachine = trimmed(folder);
     const onHost = trimmed(hostFolder);
@@ -855,6 +859,32 @@ export function addMachine(input: NewMachine): Promise<{ problem: string } | { o
         ...(onMachine !== undefined && onMachine !== "" ? { folder: onMachine } : {}),
         ...(onHost !== undefined && onHost !== "" ? { hostFolder: onHost } : {})
     };
+
+    return { key: typeof name === "string" ? name.trim() : "", machine };
+}
+
+/** settings.json's `machines`, when it is there and an object. */
+function machinesIn(json: Record<string, unknown>): Record<string, unknown> | undefined {
+
+    const machines = json.machines;
+
+    return machines && typeof machines === "object" && !Array.isArray(machines) ? machines as Record<string, unknown> : undefined;
+}
+
+/**
+ * Adds a machine to `machines` (docs/phase-2/6-machines.md). The new
+ * section is checked the way the engine reads it (`machinesOf`), and a
+ * wrong machine is refused with that check's words. Nothing is started:
+ * the page runs Test after.
+ */
+export function addMachine(input: NewMachine): Promise<{ problem: string } | { ok: true }> {
+
+    const entry = machineEntry(input);
+
+    if ("problem" in entry)
+        return Promise.resolve(entry);
+
+    const { key, machine } = entry;
 
     return editSettingsJson(json => {
 
@@ -870,6 +900,52 @@ export function addMachine(input: NewMachine): Promise<{ problem: string } | { o
             return `There is already a machine called ${key}. Pick another name.`;
 
         const next = { ...machines as Record<string, unknown>, [key]: machine };
+
+        try {
+
+            machinesOf(next, settingsFile());
+
+        } catch (error) {
+
+            return (error as Error).message;
+        }
+
+        json.machines = next;
+
+        return undefined;
+    });
+}
+
+/**
+ * Replaces the machine called `was` with what the Edit window sent, in
+ * the same place in `machines`, so the Run list keeps its order. The
+ * name may change; another machine's name, in any letter case, is
+ * refused. Checked the way {@link addMachine} is. The workspaces that
+ * hide it are the caller's: see `renameHiddenMachine`.
+ */
+export function editMachine(was: unknown, input: NewMachine): Promise<{ problem: string } | { ok: true }> {
+
+    const entry = machineEntry(input);
+
+    if ("problem" in entry)
+        return Promise.resolve(entry);
+
+    const { key, machine } = entry;
+
+    return editSettingsJson(json => {
+
+        const machines = machinesIn(json);
+
+        if (typeof was !== "string" || !machines || !Object.prototype.hasOwnProperty.call(machines, was))
+            return "That machine is not in settings.json. Load the page again to see the machines as they are now.";
+
+        if (!key)
+            return "Give the machine a name - the Run list shows it.";
+
+        if (Object.keys(machines).some(one => one !== was && one.toLowerCase() === key.toLowerCase()))
+            return `There is already a machine called ${key}. Pick another name.`;
+
+        const next = Object.fromEntries(Object.entries(machines).map(([name, one]) => name === was ? [key, machine] : [name, one]));
 
         try {
 
