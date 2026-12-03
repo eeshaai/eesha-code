@@ -5,6 +5,10 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Tells your editor (VS Code, Kiro) which schema checks this file. Eesha Code reads nothing from it. In ~/.eesha/settings.json Eesha Code keeps it as ./settings.schema.json, a copy of this schema it writes beside the file at every start."
+    },
     "sdd": {
       "type": "object",
       "description": "Spec-driven development settings.",
@@ -293,6 +297,36 @@
             }
           }
         },
+        "workingFolders": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "description": "The folders where you keep your code, as full paths. The folder browser lists them beside the drives, and lists the git repos in them for a quick pick."
+        },
+        "memory": {
+          "type": "object",
+          "description": "What you chose for memory on the settings page. With no entry, memory is on with read and write, the AI's saves do not ask, and Claude's own memory has not been turned off.",
+          "properties": {
+            "access": {
+              "type": "string",
+              "enum": ["off", "read", "write"],
+              "default": "write",
+              "description": "What the AI may do with memory: off, read, or read and write. Default: write."
+            },
+            "askOnSave": {
+              "type": "boolean",
+              "default": false,
+              "description": "Ask you before each memory the AI saves. Default: false."
+            },
+            "claudeMemoryOff": {
+              "type": "boolean",
+              "default": false,
+              "description": "Claude's own memory was turned off, so only this memory is used. Default: false."
+            }
+          }
+        },
         "connectors": {
           "type": "object",
           "description": "What each connector may reach and do. A connector with no entry is not connected. Sign-in is never kept here.",
@@ -383,8 +417,220 @@
           "type": "boolean",
           "description": "Background work. The AI gets tools to wake its own chat later with a message it writes (a wakeup), and to run a command in the background that wakes the chat when the command ends (a job). A workspace page gets a Schedules card: on the days and at the time you set, a new session starts in the workspace with your message. Wakeups and schedules fire only while the Eesha Code server runs; one that was due while it was off fires once when it starts. Off, the AI gets none of these tools and nothing fires; what was saved stays in ~/.eesha/background.json. Default: false.",
           "default": false
+        },
+        "fakeRuntime": {
+          "type": "boolean",
+          "description": "Offer a fake runtime that calls no model and costs nothing. It writes sample drafts, asks one question and ticks tasks. For testing only. On, \"fake\" is added to the runtimes the pickers offer. Default: false.",
+          "default": false
+        },
+        "phase2": {
+          "type": "boolean",
+          "description": "Phase 2 work not yet checked by the maintainer. Not for general use. Now it holds git worktrees (one per work item, a branch per session) and machines a command block can run on. Default: false.",
+          "default": false
+        },
+        "Feature-SDD": {
+          "type": "boolean",
+          "deprecationMessage": "Retired: this feature is always on now. Eesha Code reads this line as nothing - you can delete it."
+        },
+        "widgets": {
+          "type": "boolean",
+          "deprecationMessage": "Retired: this feature is always on now. Eesha Code reads this line as nothing - you can delete it."
+        },
+        "handover": {
+          "type": "boolean",
+          "deprecationMessage": "Retired: this feature is always on now. Eesha Code reads this line as nothing - you can delete it."
+        },
+        "toolResults": {
+          "type": "boolean",
+          "deprecationMessage": "Retired: this feature is always on now. Eesha Code reads this line as nothing - you can delete it."
+        },
+        "liveToolOutput": {
+          "type": "boolean",
+          "deprecationMessage": "Retired: this feature is always on now. Eesha Code reads this line as nothing - you can delete it."
         }
       }
+    },
+    "hooks": {
+      "type": "array",
+      "description": "Your own shell commands that Eesha Code runs at a set moment: before the agent uses a tool, after a tool call ends, when a turn ends, when the agent asks something. Only in your own ~/.eesha/settings.json: a workspace's settings.json that sets hooks is an error. Before a tool call, exit code 2 blocks the call and the error output is the reason; any other code but 0, a crash or a timeout blocks it too.",
+      "items": {
+        "type": "object",
+        "required": [
+          "on",
+          "run"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "on": {
+            "type": "string",
+            "enum": [
+              "beforeTool",
+              "turnEnd",
+              "asked",
+              "afterTool"
+            ],
+            "description": "When it runs: beforeTool (can block the call), afterTool, turnEnd, or asked (the agent asks you something)."
+          },
+          "run": {
+            "type": "string",
+            "pattern": "\\S",
+            "description": "The command, run through the system shell in the session's working folder. It gets one line of JSON on its input."
+          },
+          "what": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "enum": [
+                "command",
+                "edit",
+                "read",
+                "mcp",
+                "web",
+                "tool",
+                "unknown"
+              ]
+            },
+            "description": "beforeTool and afterTool only: the kinds of tool call that start it. Absent: every kind."
+          },
+          "timeout": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 600,
+            "default": 30,
+            "description": "Seconds before it is stopped and counts as failed, at most 600. Default: 30."
+          }
+        },
+        "if": {
+          "properties": {
+            "on": {
+              "enum": [
+                "turnEnd",
+                "asked"
+              ]
+            }
+          },
+          "required": [
+            "on"
+          ]
+        },
+        "then": {
+          "not": {
+            "required": [
+              "what"
+            ]
+          }
+        }
+      }
+    },
+    "machines": {
+      "type": "object",
+      "description": "Other computers a command block can run on: a Vagrant box, a server over SSH, a Docker container, a Windows server. Each one shows in the Run list of every command block, after this computer's shells, under its name here. Only in your own ~/.eesha/settings.json: a workspace's settings.json that sets machines is an error. Needs the phase2 feature flag for now.",
+      "propertyNames": {
+        "minLength": 1,
+        "maxLength": 40,
+        "pattern": "^[^\\s\\u0000-\\u001f](?:[^\\u0000-\\u001f]*[^\\s\\u0000-\\u001f])?$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "command"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "type": "string",
+            "pattern": "\\S",
+            "description": "The program on this computer that opens a shell on the machine and reads what to run from its input: ssh, vagrant, docker. It must not ask for a password, and must not open a terminal on the machine."
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The program's arguments, one per item. Examples: [\"devbox\", \"bash\", \"-s\"] for ssh, [\"ssh\", \"--no-tty\", \"-c\", \"bash -s\"] for vagrant, [\"exec\", \"-i\", \"web\", \"sh\", \"-s\"] for docker, [\"winbox\", \"powershell\", \"-NoProfile\", \"-NonInteractive\", \"-Command\", \"-\"] for ssh to a Windows machine."
+          },
+          "shell": {
+            "type": "string",
+            "enum": [
+              "sh",
+              "powershell"
+            ],
+            "default": "sh",
+            "description": "What the shell the program opens on the machine speaks: sh for a Linux or macOS machine (sh, bash), powershell for a Windows machine (powershell or pwsh). Absent: sh."
+          },
+          "folder": {
+            "type": "string",
+            "description": "The full path of the folder on the machine the command block runs in: /srv/app for sh, D:\\deploy for powershell. When it is not there, the block does not run. Absent: the folder the login starts in there."
+          },
+          "hostFolder": {
+            "type": "string",
+            "description": "The full path of the folder on this computer the program starts in. Vagrant needs the folder with the Vagrantfile. Absent: your home folder."
+          }
+        },
+        "if": {
+          "properties": {
+            "shell": {
+              "const": "powershell"
+            }
+          },
+          "required": [
+            "shell"
+          ]
+        },
+        "then": {
+          "properties": {
+            "folder": {
+              "pattern": "^(?:[A-Za-z]:[\\\\/]|\\\\\\\\[^\\\\])"
+            }
+          }
+        },
+        "else": {
+          "properties": {
+            "folder": {
+              "pattern": "^/"
+            }
+          }
+        }
+      },
+      "examples": [
+        {
+          "Vagrant box": {
+            "command": "vagrant",
+            "args": [
+              "ssh",
+              "--no-tty",
+              "-c",
+              "bash -s"
+            ],
+            "folder": "/vagrant",
+            "hostFolder": "C:\\work\\box"
+          },
+          "devbox": {
+            "command": "ssh",
+            "args": [
+              "devbox",
+              "bash",
+              "-s"
+            ]
+          },
+          "winbox": {
+            "command": "ssh",
+            "args": [
+              "-o",
+              "BatchMode=yes",
+              "winbox",
+              "powershell",
+              "-NoProfile",
+              "-NonInteractive",
+              "-Command",
+              "-"
+            ],
+            "shell": "powershell",
+            "folder": "D:\\deploy"
+          }
+        }
+      ]
     }
   },
   "$defs": {

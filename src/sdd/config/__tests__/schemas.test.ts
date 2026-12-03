@@ -3,6 +3,9 @@ import * as path from "path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { Defaults, EngineArgs, Sources } from "../sddConfig";
+import { DEFAULT_HOOK_SECONDS, HOOK_KINDS, HOOK_MOMENTS, MOST_HOOK_SECONDS } from "../../../core/hooks/hooks";
+import { MACHINE_NAME_LIMIT, MACHINE_SHELLS } from "../../../core/machines/machines";
+import { FEATURE_FLAGS, RETIRED_FLAGS, SCHEMA_KEY, TOP_KEYS } from "../../../core/settings/engineSettings";
 
 /**
  * The JSON schemas only help while they say the same thing the parsers
@@ -333,5 +336,49 @@ describe("the task schemas' plugin arg blocks", () => {
                 if (arg.options)
                     expect(valuesOf(schema("tasks").definitions[`args_${id}_1`].properties[arg.name]))
                         .toEqual(arg.options);
+    });
+});
+
+/*
+ * The settings schema is what VS Code and Kiro check ~/.eesha/settings.json
+ * against as you type (server/settingsSchema.ts). Every key it lacks is
+ * marked as wrong in a file that works, so it must name what the engine reads.
+ */
+describe("the settings schema's sections and flags", () => {
+
+    const settings = (): any => schema("settings");
+
+    it("names every top-level section the engine reads, and the $schema line", () => {
+
+        expect(Object.keys(settings().properties).sort()).toEqual([SCHEMA_KEY, ...TOP_KEYS].sort());
+    });
+
+    it("names every feature flag, and each retired one as retired", () => {
+
+        const flags = settings().properties.features.properties;
+
+        expect(Object.keys(flags).sort()).toEqual([...Object.keys(FEATURE_FLAGS), ...RETIRED_FLAGS].sort());
+
+        for (const name of RETIRED_FLAGS)
+            expect(flags[name].deprecationMessage).toMatch(/^Retired/);
+    });
+
+    it("gives hooks the moments, kinds and longest wait the engine takes", () => {
+
+        const hook = settings().properties.hooks.items.properties;
+
+        expect(hook.on.enum).toEqual([...HOOK_MOMENTS]);
+        expect(hook.what.items.enum).toEqual([...HOOK_KINDS]);
+        expect(hook.timeout.maximum).toBe(MOST_HOOK_SECONDS);
+        expect(hook.timeout.default).toBe(DEFAULT_HOOK_SECONDS);
+    });
+
+    it("gives a machine's name the engine's longest length, and a machine the engine's shells", () => {
+
+        const machine = settings().properties.machines.additionalProperties;
+
+        expect(settings().properties.machines.propertyNames.maxLength).toBe(MACHINE_NAME_LIMIT);
+        expect(machine.properties.shell.enum).toEqual([...MACHINE_SHELLS]);
+        expect(machine.properties.shell.default).toBe(MACHINE_SHELLS[0]);
     });
 });

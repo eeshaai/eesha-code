@@ -52,12 +52,13 @@ import { chatPath, isOwnPart, NO_WORKSPACE_PART, type PageRoute, resolveAddress,
 import type { ToPanel } from "../shared/sddMessages";
 import { cookieKey, hostAllowed, isKey, KEY_HEADER, keyCookie, originAllowed, sameSite } from "./security";
 import { checkFolders, isChatId, readSession, recentFolders, rememberFolders, removeSession, sessionBranchOf, sessionIds, writeSession } from "./sessions";
-import { archiveWorkspace, checkStartPick, checkWorkspace, defaultWorkspaceName, newWorkspaceId, readWorkspaces, removeWorkspace, saveWorkspace, sessionFolders, workspaceAt, workspaceByKey } from "./workspaces";
+import { archiveWorkspace, checkStartPick, checkWorkspace, defaultWorkspaceName, newWorkspaceId, readWorkspaces, removeWorkspace, saveWorkspace, sessionFolders, sessionWorkspace, workspaceAt, workspaceByKey } from "./workspaces";
+import { machinesFor, testMachine } from "./machines";
 import { checkWorktree, commitWorktree, copySetupFiles, dropOldDiscarded, finishWorktree, isUnder, makeSessionBranch, makeWorktree, mergeWorktree, pushWorktree, remakeWorktree, removeWorktreeFolder, updateWorktree, WORKTREE_LIMIT, worktreeFolders, worktreeOffer, worktreeView } from "./worktrees";
 import { WorktreeSetups } from "./worktreeSetup";
 import { readServerSettings, sameFolder, serverSettingsFrom, FONT_SIZE, type Theme } from "./settings";
 import { shellEnv } from "./shellEnv";
-import { addHook, addRuntime, backgroundOn, changeSettings, evalsOn, freePort, hooksInForce, type NewHook, type NewRuntime, phase2On, removeHook, removeRuntime, saveSettingsText, settingsView } from "./settingsPage";
+import { addHook, addMachine, addRuntime, backgroundOn, changeSettings, evalsOn, freePort, hooksInForce, machinesInForce, type NewHook, type NewMachine, type NewRuntime, phase2On, removeHook, removeMachine, removeRuntime, saveSettingsText, settingsView } from "./settingsPage";
 import { Background, stampText } from "./background/Background";
 import type { Schedule } from "./background/backgroundStore";
 import { desktopNotice } from "./background/desktopNotice";
@@ -211,6 +212,7 @@ export const PAGE_PATHS: ReadonlySet<string> = new Set([
     "/settings/memory",
     "/settings/runtimes",
     "/settings/hooks",
+    "/settings/machines",
     "/settings/environment",
     "/settings/features",
     "/settings/storage",
@@ -2027,8 +2029,26 @@ export class EeshaServer implements HostServer, SddServer {
                 return sendJson(response, 200, readShown(file));
             }
 
-            case API.shells:
-                return sendJson(response, 200, { shells: this.shells().map(({ id, label, kind }) => ({ id, label, kind })), admin: adminRunsHere() });
+            case API.shells: {
+
+                // The machines this tab's workspace offers (docs/phase-2/6-machines.md) - none with the phase2 flag off.
+                const machines = machinesFor(await machinesInForce(), this.tabWorkspace(body.view)).map(machine => machine.name);
+
+                return sendJson(response, 200, { shells: this.shells().map(({ id, label, kind }) => ({ id, label, kind })), admin: adminRunsHere(), machines });
+            }
+
+            case API.machines:
+                return sendJson(response, 200, { machines: (await machinesInForce()).map(machine => machine.name) });
+
+            case API.machineTest: {
+
+                const machine = (await machinesInForce()).find(one => one.name === body.name);
+
+                if (!machine)
+                    return sendJson(response, 400, { problem: "That machine is not in settings.json, or the phase2 feature flag is off. Load the page again." });
+
+                return sendJson(response, 200, await testMachine(machine));
+            }
 
             case API.run:
             case API.runAdmin: {
@@ -2048,6 +2068,21 @@ export class EeshaServer implements HostServer, SddServer {
 
                 if (typeof code !== "string" || !code.trim() || code.length > COMMAND_LIMIT)
                     return sendJson(response, 400, { problem: `Send the command to run, up to ${COMMAND_LIMIT} characters.` });
+
+                // On a machine (docs/phase-2/6-machines.md): no folder of this
+                // computer is used, so the session's folders do not apply.
+                if (body.machine !== undefined) {
+
+                    if (admin)
+                        return sendJson(response, 400, { problem: "Run as admin is for this computer's shells, not a machine." });
+
+                    const machine = (await machinesInForce()).find(one => one.name === body.machine);
+
+                    if (!machine)
+                        return sendJson(response, 400, { problem: "That machine is not in settings.json, or the phase2 feature flag is off. Load the page again." });
+
+                    return sendJson(response, 200, { id: this.runs.startOn(tab.id, machine, code) });
+                }
 
                 const picked = this.shells().find(one => one.id === shell);
 
@@ -2096,7 +2131,9 @@ export class EeshaServer implements HostServer, SddServer {
             case API.runtimeAdd:
             case API.runtimeRemove:
             case API.hookAdd:
-            case API.hookRemove: {
+            case API.hookRemove:
+            case API.machineAdd:
+            case API.machineRemove: {
 
                 const result = route === API.settingsSave
                     ? await saveSettingsText(body.text as string)
@@ -2108,7 +2145,11 @@ export class EeshaServer implements HostServer, SddServer {
                                 ? await addHook(body as NewHook)
                                 : route === API.hookRemove
                                     ? await removeHook(body.index, body.run)
-                                    : await changeSettings(body as SettingsChange);
+                                    : route === API.machineAdd
+                                        ? await addMachine(body as NewMachine)
+                                        : route === API.machineRemove
+                                            ? await removeMachine(body.name)
+                                            : await changeSettings(body as SettingsChange);
 
                 if ("problem" in result)
                     return sendJson(response, 400, result);
@@ -2564,6 +2605,14 @@ export class EeshaServer implements HostServer, SddServer {
     private tabOf(view: unknown): Tab | undefined {
 
         return typeof view === "string" ? this.tabs.get(view) : undefined;
+    }
+
+    /** The workspace of the session this tab shows, if it is in one. */
+    private tabWorkspace(view: unknown): Workspace | undefined {
+
+        const host = this.tabOf(view)?.chat?.host;
+
+        return host ? sessionWorkspace(this.store, host.workspaceKey(), host.userFolders()[0]) : undefined;
     }
 
     /** The chat kept for this id, or a new one for a chat that has folders saved. */

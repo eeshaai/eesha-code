@@ -4,6 +4,7 @@ import * as net from "net";
 import { Providers } from "../core/agent/providerArgs";
 import { alwaysPasses, EnvService, vetoedNames } from "../core/env/envService";
 import { HOOK_KINDS, HOOK_MOMENTS, hooksOf, type HookSetting } from "../core/hooks/hooks";
+import { machinesOf, type MachineSetting } from "../core/machines/machines";
 import { logger } from "../core/logging/logger";
 import { BUILT_IN_ACP_AGENTS, FEATURE_FLAGS, loadEngineSettings, readJson as readSettingsJson, type EngineSettings } from "../core/settings/engineSettings";
 import { defaultRuntimeOf, startRuntime } from "../chat/chatRules";
@@ -139,7 +140,7 @@ export async function settingsView(runningPort: number, inUse: ReadonlySet<strin
 
     } catch (error) {
 
-        return { ...base, problem: (error as Error).message, runtimes: [], providersListed: false, flags: [], hooks: [], env: [] };
+        return { ...base, problem: (error as Error).message, runtimes: [], providersListed: false, flags: [], hooks: [], env: [], machines: [] };
     }
 
     const listed = settings.ai.providers;
@@ -158,7 +159,8 @@ export async function settingsView(runningPort: number, inUse: ReadonlySet<strin
         ...(start ? { defaultRuntime: start } : {}),
         flags: PAGE_FLAGS.map(name => ({ name, text: FEATURE_FLAGS[name], on: settings.features[name] === true })),
         hooks: settings.hooks.map(hook => ({ on: hook.on, run: hook.run, ...(hook.what ? { what: [...hook.what] } : {}), timeout: hook.timeout })),
-        env: envView(settings.env.denied)
+        env: envView(settings.env.denied),
+        machines: settings.machines.map(machine => ({ ...machine, args: [...machine.args] }))
     };
 }
 
@@ -224,6 +226,27 @@ export async function hooksInForce(): Promise<HookSetting[]> {
     } catch (error) {
 
         logger.warning(`Eesha Code: no hooks run - settings.json could not be read. ${(error as Error).message}`);
+
+        return [];
+    }
+}
+
+/**
+ * The person's machines on offer (docs/phase-2/6-machines.md): none while
+ * the phase2 flag is off. None, and a line in the log, when the settings
+ * cannot be read - a machine written wrong is said there.
+ */
+export async function machinesInForce(): Promise<MachineSetting[]> {
+
+    try {
+
+        const settings = await load();
+
+        return settings.features.phase2 === true ? settings.machines : [];
+
+    } catch (error) {
+
+        logger.warning(`Eesha Code: no machines offered - settings.json could not be read. ${(error as Error).message}`);
 
         return [];
     }
@@ -780,6 +803,107 @@ export function removeHook(index: unknown, run: unknown): Promise<{ problem: str
             json.hooks = rest;
         else
             delete json.hooks;
+
+        return undefined;
+    });
+}
+
+/** What the Add a machine form sends - `POST /api/settings/machine/add`. */
+export interface NewMachine {
+
+    name?: unknown;
+
+    command?: unknown;
+
+    /** The arguments as typed on one line - see {@link splitArgs}. */
+    args?: unknown;
+
+    /** `sh` or `powershell`. Left out: sh, and nothing is written. */
+    shell?: unknown;
+
+    /** The folder on the machine. Empty or left out: the folder the login starts in there. */
+    folder?: unknown;
+
+    /** The folder on this computer the program starts in. Empty or left out: the home folder. */
+    hostFolder?: unknown;
+}
+
+/**
+ * Adds a machine to `machines` (docs/phase-2/6-machines.md). The new
+ * section is checked the way the engine reads it (`machinesOf`), and a
+ * wrong machine is refused with that check's words. Nothing is started:
+ * Test on the page does that.
+ */
+export function addMachine(input: NewMachine): Promise<{ problem: string } | { ok: true }> {
+
+    const { name, command, args, shell, folder, hostFolder } = input ?? {};
+    const typedArgs = splitArgs(typeof args === "string" ? args : "");
+
+    if (!typedArgs)
+        return Promise.resolve({ problem: "A double quote in the arguments is not closed." });
+
+    const key = typeof name === "string" ? name.trim() : "";
+    const trimmed = (value: unknown): unknown => typeof value === "string" ? value.trim() : value;
+    const onMachine = trimmed(folder);
+    const onHost = trimmed(hostFolder);
+
+    // sh is the default: only another shell is written.
+    const machine: Record<string, unknown> = {
+        command: trimmed(command),
+        ...(typedArgs.length ? { args: typedArgs } : {}),
+        ...(shell !== undefined && shell !== "sh" ? { shell } : {}),
+        ...(onMachine !== undefined && onMachine !== "" ? { folder: onMachine } : {}),
+        ...(onHost !== undefined && onHost !== "" ? { hostFolder: onHost } : {})
+    };
+
+    return editSettingsJson(json => {
+
+        if (!key)
+            return "Give the machine a name - the Run list shows it.";
+
+        const machines = json.machines ?? {};
+
+        if (!machines || typeof machines !== "object" || Array.isArray(machines))
+            return "'machines' in settings.json is not an object. Fix it in the text box below first.";
+
+        if (Object.keys(machines).some(one => one.toLowerCase() === key.toLowerCase()))
+            return `There is already a machine called ${key}. Pick another name.`;
+
+        const next = { ...machines as Record<string, unknown>, [key]: machine };
+
+        try {
+
+            machinesOf(next, settingsFile());
+
+        } catch (error) {
+
+            return (error as Error).message;
+        }
+
+        json.machines = next;
+
+        return undefined;
+    });
+}
+
+/** Removes the machine with this name from `machines`. The key goes when none is left. */
+export function removeMachine(name: unknown): Promise<{ problem: string } | { ok: true }> {
+
+    return editSettingsJson(json => {
+
+        const machines = json.machines;
+
+        if (typeof name !== "string" || !machines || typeof machines !== "object" || Array.isArray(machines) || !Object.prototype.hasOwnProperty.call(machines, name))
+            return "That machine is not in settings.json. Load the page again to see the machines as they are now.";
+
+        const rest = { ...machines as Record<string, unknown> };
+
+        delete rest[name];
+
+        if (Object.keys(rest).length)
+            json.machines = rest;
+        else
+            delete json.machines;
 
         return undefined;
     });

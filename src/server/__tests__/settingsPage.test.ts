@@ -8,7 +8,7 @@ import * as path from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { eeshaPath } from "../paths";
-import { addHook, addRuntime, changeSettings, envView, freePort, PAGE_FLAGS, removeHook, removeRuntime, saveSettingsText, settingsView, splitArgs } from "../settingsPage";
+import { addHook, addMachine, addRuntime, changeSettings, envView, freePort, machinesInForce, PAGE_FLAGS, removeHook, removeMachine, removeRuntime, saveSettingsText, settingsView, splitArgs } from "../settingsPage";
 import { writeSession } from "../sessions";
 import { emptyTrash, orphanScratch, removeOrphanScratch, scratchStats, trashStats } from "../storage";
 
@@ -420,6 +420,78 @@ describe("hooks", () => {
         expect(await addHook({ on: "turnEnd", run: "x" })).toEqual({ problem: expect.stringContaining("not valid JSON") });
         expect(await removeHook(0, "x")).toEqual({ problem: expect.stringContaining("not valid JSON") });
         expect(fs.readFileSync(file(), "utf8")).toBe("{ not json");
+    });
+});
+
+describe("machines", () => {
+
+    const home = path.resolve(os.tmpdir());
+
+    it("adds a machine with its arguments split as typed, keeps the rest of the file, and shows it", async () => {
+
+        await saveSettingsText(JSON.stringify({ eesha: { theme: "light" } }));
+
+        expect(await addMachine({ name: " Vagrant box ", shell: "sh", command: "vagrant", args: "ssh --no-tty -c \"bash -s\"", folder: " /vagrant ", hostFolder: home })).toEqual({ ok: true });
+        expect(await addMachine({ name: "devbox", command: "ssh", args: "", folder: "", hostFolder: " " })).toEqual({ ok: true });
+        expect(await addMachine({ name: "qmdev", shell: "powershell", command: "ssh", args: "qmdev powershell -Command -", folder: "D:\\deploy" })).toEqual({ ok: true });
+
+        // sh is the default, so it is not written.
+        expect(written()).toEqual({
+            eesha: { theme: "light" },
+            machines: {
+                "Vagrant box": { command: "vagrant", args: ["ssh", "--no-tty", "-c", "bash -s"], folder: "/vagrant", hostFolder: home },
+                devbox: { command: "ssh" },
+                qmdev: { command: "ssh", args: ["qmdev", "powershell", "-Command", "-"], shell: "powershell", folder: "D:\\deploy" }
+            }
+        });
+
+        expect((await settingsView(7420, new Set())).machines).toEqual([
+            { name: "Vagrant box", command: "vagrant", args: ["ssh", "--no-tty", "-c", "bash -s"], shell: "sh", folder: "/vagrant", hostFolder: home },
+            { name: "devbox", command: "ssh", args: [], shell: "sh" },
+            { name: "qmdev", command: "ssh", args: ["qmdev", "powershell", "-Command", "-"], shell: "powershell", folder: "D:\\deploy" }
+        ]);
+    });
+
+    it("refuses a machine with no name, a name taken in any letter case, a wrong shell or folder, or an open quote, and leaves the file as it was", async () => {
+
+        await saveSettingsText(JSON.stringify({ machines: { devbox: { command: "ssh" } } }));
+
+        const before = fs.readFileSync(file(), "utf8");
+
+        expect(await addMachine({ name: " ", command: "ssh" })).toEqual({ problem: expect.stringContaining("Give the machine a name") });
+        expect(await addMachine({ name: "DevBox", command: "ssh" })).toEqual({ problem: expect.stringContaining("already a machine called DevBox") });
+        expect(await addMachine({ name: "box", command: " " })).toEqual({ problem: expect.stringContaining("'machines.box'.command must be the program") });
+        expect(await addMachine({ name: "box", command: "ssh", shell: "cmd" })).toEqual({ problem: expect.stringContaining("'machines.box'.shell must be sh or powershell") });
+        expect(await addMachine({ name: "box", command: "ssh", folder: "relative/path" })).toEqual({ problem: expect.stringContaining("'machines.box'.folder must be a full path on the machine") });
+        expect(await addMachine({ name: "box", command: "ssh", shell: "powershell", folder: "/srv/app" })).toEqual({ problem: expect.stringContaining("like D:\\deploy") });
+        expect(await addMachine({ name: "box", command: "ssh", hostFolder: "relative/path" })).toEqual({ problem: expect.stringContaining("'machines.box'.hostFolder must be a full path on this computer") });
+        expect(await addMachine({ name: "box", command: "ssh", args: "\"bash -s" })).toEqual({ problem: expect.stringContaining("not closed") });
+
+        expect(fs.readFileSync(file(), "utf8")).toBe(before);
+    });
+
+    it("removes a machine by its name, and the key with the last one", async () => {
+
+        await saveSettingsText(JSON.stringify({ features: { steering: true }, machines: { a: { command: "ssh" }, b: { command: "docker" } } }));
+
+        expect(await removeMachine("a")).toEqual({ ok: true });
+        expect(written()).toEqual({ features: { steering: true }, machines: { b: { command: "docker" } } });
+
+        expect(await removeMachine("b")).toEqual({ ok: true });
+        expect(written()).toEqual({ features: { steering: true } });
+
+        expect(await removeMachine("b")).toEqual({ problem: expect.stringContaining("not in settings.json") });
+    });
+
+    it("offers machines only with the phase2 flag on", async () => {
+
+        await saveSettingsText(JSON.stringify({ machines: { devbox: { command: "ssh", args: ["devbox", "bash -s"] } } }));
+
+        expect(await machinesInForce()).toEqual([]);
+
+        await saveSettingsText(JSON.stringify({ features: { phase2: true }, machines: { devbox: { command: "ssh", args: ["devbox", "bash -s"] } } }));
+
+        expect(await machinesInForce()).toEqual([{ name: "devbox", command: "ssh", args: ["devbox", "bash -s"], shell: "sh" }]);
     });
 });
 

@@ -5,6 +5,7 @@ import { API, SettingsChange, SettingsView, ThemeChoice } from "../server/protoc
 import { bridge } from "./bridge";
 import ConnectorsPage from "./ConnectorsPage";
 import EnvironmentSettings from "./EnvironmentSettings";
+import MachinesSettings from "./MachinesSettings";
 import FolderPicker from "./FolderPicker";
 import MemoryPage from "./MemoryPage";
 import { FIRST_SECTION, type SettingsSection, settingsAddress } from "./pageRoute";
@@ -32,6 +33,9 @@ import { WorktreeFolders } from "./WorktreeLine";
  *               below them, and Remove on each. Only with the phase2 flag
  *               on: off, its menu entry is gone and its address shows
  *               General.
+ *   Machines    MachinesSettings.tsx: the other computers a command block
+ *               can run on, with Test, Add a machine and Remove. Only with
+ *               the phase2 flag on, like Hooks.
  *   Environment EnvironmentSettings.tsx: one box per environment
  *               variable of the server, ticked when allowed. Unticked
  *               names go into `env.denied`, and no agent, MCP server or
@@ -43,7 +47,8 @@ import { WorktreeFolders } from "./WorktreeLine";
  *
  * The UI library draws it: SettingsFrame for the menu and heading, and
  * GeneralSettings, RuntimeSettings, HooksSettings, FeatureSettings and StorageSettings
- * for the sections; Environment uses the library's table and Checkbox.
+ * for the sections; Environment and Machines use the library's table,
+ * buttons and inputs.
  * This file asks the server and keeps what is typed.
  *
  * A simple control writes its change at once - a box (the port, a
@@ -75,6 +80,7 @@ const SECTIONS: { section: SettingsSection; label: string }[] = [
     { section: "memory", label: "Memory" },
     { section: "runtimes", label: "Runtimes" },
     { section: "hooks", label: "Hooks" },
+    { section: "machines", label: "Machines" },
     { section: "environment", label: "Environment" },
     { section: "features", label: "Features (Experimental)" },
     { section: "storage", label: "Storage" }
@@ -100,12 +106,12 @@ export default function SettingsPage({ section: asked, phase2 }: {
     /** The section the address names. Each section is its own page load. */
     section: SettingsSection;
 
-    /** The phase2 flag is on: Hooks is in the menu, and Storage lists the worktrees. */
+    /** The phase2 flag is on: Hooks and Machines are in the menu, and Storage lists the worktrees. */
     phase2: boolean;
 }) {
 
-    // Hooks is phase 2 work: with the flag off its address shows General.
-    const section: SettingsSection = asked === "hooks" && !phase2 ? FIRST_SECTION : asked;
+    // Hooks and Machines are phase 2 work: with the flag off their addresses show General.
+    const section: SettingsSection = (asked === "hooks" || asked === "machines") && !phase2 ? FIRST_SECTION : asked;
 
     const [view, setView] = useState<SettingsView | undefined>();
     const [problem, setProblem] = useState<string | undefined>();
@@ -405,10 +411,10 @@ export default function SettingsPage({ section: asked, phase2 }: {
     };
 
     // Features is never in the menu, not even on its own page: that page
-    // opens only with `?showFF` typed by hand (App.tsx). Hooks is in it
-    // only with the phase2 flag on.
+    // opens only with `?showFF` typed by hand (App.tsx). Hooks and
+    // Machines are in it only with the phase2 flag on.
     const sections = SECTIONS
-        .filter(one => one.section !== "features" && (one.section !== "hooks" || phase2))
+        .filter(one => one.section !== "features" && ((one.section !== "hooks" && one.section !== "machines") || phase2))
         .map(one => ({ id: one.section, label: one.label, href: settingsAddress(one.section) }));
     const title = SECTIONS.find(one => one.section === section)!.label;
 
@@ -614,6 +620,10 @@ export default function SettingsPage({ section: asked, phase2 }: {
                         onRemoveCancel={() => setHookRemoving(undefined)}
                         onRemoveConfirm={index => void removeHook(index)} />
                 )
+                : null}
+
+            {section === "machines"
+                ? <MachinesSettings machines={view.machines} locked={locked} onView={show} />
                 : null}
 
             {section === "environment"

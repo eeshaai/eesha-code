@@ -5,6 +5,7 @@ import { Button, Checkbox, Input, Modal, Select, Textarea, UiIcon } from "../vie
 import { AiOptions, ALIAS_LIMIT, API, branchNameFor, Workspace, WorkspaceLink, type WorktreeOffer, worktreeOpen } from "../server/protocol";
 import ConnectorPick from "./ConnectorPick";
 import { bridge } from "./bridge";
+import { forgetShells } from "./CommandBlock";
 import { FolderChoice, useRecentFolders } from "./WorkspaceFolders";
 
 /*
@@ -77,6 +78,16 @@ export default function WorkspaceDialog({ editing, editKey, next, phase2 = false
     const [effort, setEffort] = useState(base?.effort ?? NONE);
     const [tempFolder, setTempFolder] = useState(base?.tempFolder === true);
 
+    /**
+     * The machines its command blocks leave out of the Run list
+     * (docs/phase-2/6-machines.md). Sent back on every save, also with the
+     * phase2 flag off, so a save never loses them.
+     */
+    const [hiddenMachines, setHiddenMachines] = useState<string[]>(base?.hiddenMachines ?? []);
+
+    /** Every machine in settings.json, by name. None with the phase2 flag off. */
+    const [machines, setMachines] = useState<string[]>([]);
+
     /** The worktree setup: files copied from the clone (one per line), and a command run in it. */
     const [setupCopy, setSetupCopy] = useState((base?.worktreeSetup?.copy ?? []).join("\n"));
     const [setupRun, setSetupRun] = useState(base?.worktreeSetup?.run ?? "");
@@ -105,6 +116,12 @@ export default function WorkspaceDialog({ editing, editKey, next, phase2 = false
 
             if (live && Array.isArray(answer.runtimes))
                 setOptions(answer);
+        });
+
+        void bridge.request<{ machines?: string[] }>(API.machines, {}).then(answer => {
+
+            if (live && Array.isArray(answer.machines))
+                setMachines(answer.machines);
         });
 
         return () => { live = false; };
@@ -255,12 +272,17 @@ export default function WorkspaceDialog({ editing, editKey, next, phase2 = false
                 ...(runtime && model ? { model } : {}),
                 ...(runtime && model && effort && efforts?.includes(effort) ? { effort } : {}),
                 ...(tempFolder ? { tempFolder: true } : {}),
+                ...(hiddenMachines.length ? { hiddenMachines } : {}),
                 ...(link ? { link: link.path } : {}),
                 ...(adding && worktreeOn ? { worktree: { branch: branch.trim(), ...(linkedBranch ? { linked: true } : {}) } } : {})
             });
 
             // A new workspace: its page opens when the window closes.
             const added = adding && answer.key ? answer.key : undefined;
+
+            // Command blocks ask again which machines this workspace offers.
+            if (!answer.problem)
+                forgetShells();
 
             if (answer.problem)
                 setProblem(answer.problem);
@@ -443,6 +465,24 @@ export default function WorkspaceDialog({ editing, editKey, next, phase2 = false
                         checked={tempFolder}
                         onChange={event => setTempFolder(event.target.checked)} />
                 </div>
+
+                {machines.length
+                    ? (
+                        <>
+                            <h3 className="eesha-ws-heading">Machines</h3>
+                            <p className="eesha-ws-hint">The machines from Settings &gt; Machines that a command block in this workspace can run on.</p>
+                            {machines.map(name => (
+                                <div key={name} className="eesha-ws-temp">
+                                    <Checkbox
+                                        size="sm"
+                                        label={name}
+                                        checked={!hiddenMachines.includes(name)}
+                                        onChange={event => setHiddenMachines(current => event.target.checked ? current.filter(one => one !== name) : [...current, name])} />
+                                </div>
+                            ))}
+                        </>
+                    )
+                    : null}
 
                 <h3 className="eesha-ws-heading">Work item</h3>
 

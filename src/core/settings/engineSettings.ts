@@ -6,6 +6,7 @@ import { Providers } from "../agent/providerArgs";
 import { checkProviderBlocks, mergeAiArgs, PROVIDERS_KEY } from "../agent/providerBlocks";
 import { SETTINGS_FILE, WORKFLOWS_DIR } from "../loader/constants";
 import { hooksOf, type HookSetting } from "../hooks/hooks";
+import { machinesOf, type MachineSetting } from "../machines/machines";
 import { profileDirectory } from "../loader/profilePaths";
 import {
     ConfigTemplating, resolveAnchorsOnly, resolveConfigValue, resolveVariables
@@ -259,7 +260,8 @@ export const FEATURE_FLAGS = {
      * it is not on the settings page, and it is turned on only by hand in
      * settings.json. Once the work is checked, this flag and every check
      * of it are deleted. Now it holds: git worktrees, one per work item
-     * and a branch per session (docs/phase-2/5-worktrees.md).
+     * and a branch per session (docs/phase-2/5-worktrees.md), and
+     * machines a command block can run on (docs/phase-2/6-machines.md).
      *
      * Off by default. Off, every worktree part is hidden: no new worktree
      * or session branch is made, and the work item line, Finish, the
@@ -353,6 +355,14 @@ export interface EngineSettings {
      * `phase2` flag says; the server runs them only with it on.
      */
     hooks: HookSetting[];
+
+    /**
+     * The person's machines (docs/phase-2/6-machines.md). Profile scope
+     * only, like `hooks`: a machine runs a program on this computer.
+     * Read here whatever the `phase2` flag says; the server offers them
+     * only with it on.
+     */
+    machines: MachineSetting[];
 }
 
 /**
@@ -389,6 +399,9 @@ export interface DeclaredSettings {
 
     /** Profile scope only. @see EngineSettings.hooks */
     hooks?: HookSetting[];
+
+    /** Profile scope only. @see EngineSettings.machines */
+    machines?: MachineSetting[];
 }
 
 /**
@@ -641,7 +654,13 @@ function deniedIn(json: Record<string, unknown> | undefined): string[] {
  * everything else, so it must let the key through. It reads nothing in
  * it.
  */
-const TOP_KEYS = ["sdd", "ai", "env", "variables", "defaultFoldersToIgnoreScanning", "debug", "features", "hooks", "eesha"] as const;
+export const TOP_KEYS = ["sdd", "ai", "env", "variables", "defaultFoldersToIgnoreScanning", "debug", "features", "hooks", "machines", "eesha"] as const;
+
+/**
+ * The line that tells an editor (VS Code, Kiro) which schema checks the
+ * file. Read as nothing - only a key of text is let through.
+ */
+export const SCHEMA_KEY = "$schema";
 
 /** Which of the two files is being read - only `debug` cares. */
 export type SettingsScope = "profile" | "workspace";
@@ -700,11 +719,21 @@ export function parseDeclared(
     scope: SettingsScope = "profile"
 ): DeclaredSettings {
 
-    for (const key of Object.keys(config))
+    for (const key of Object.keys(config)) {
+
+        if (key === SCHEMA_KEY) {
+
+            if (typeof config[key] !== "string")
+                throw new Error(`'${source}': '${SCHEMA_KEY}' must be the schema's path or address, as text.`);
+
+            continue;
+        }
+
         if (!(TOP_KEYS as readonly string[]).includes(key))
             throw new Error(
                 `'${source}' has an unknown setting '${key}'. ` +
                 `Valid sections: ${TOP_KEYS.join(", ")}.`);
+    }
 
     const declared: DeclaredSettings = { source };
 
@@ -821,6 +850,17 @@ export function parseDeclared(
         declared.hooks = hooksOf(config.hooks, source);
     }
 
+    if (config.machines !== undefined) {
+
+        // A machine runs a program on this computer - personal, like hooks.
+        if (scope === "workspace")
+            throw new Error(
+                `'${source}' sets 'machines', which is a personal setting. ` +
+                "Put it in your profile file, '~/.eesha/settings.json'.");
+
+        declared.machines = machinesOf(config.machines, source);
+    }
+
     return declared;
 }
 
@@ -829,7 +869,7 @@ export function parseDeclared(
  * A file that still names one loads as before: the name is skipped,
  * not an error, so an upgrade never stops on a line that did its job.
  */
-const RETIRED_FLAGS: readonly string[] = ["Feature-SDD", "widgets", "handover", "toolResults", "liveToolOutput"];
+export const RETIRED_FLAGS: readonly string[] =["Feature-SDD", "widgets", "handover", "toolResults", "liveToolOutput"];
 
 /**
  * The `features:` section of one file, checked: a mapping, only flags
@@ -882,6 +922,7 @@ function featuresOf(value: unknown, source: string): Partial<FeatureFlags> {
  *   - ignore list: the union.
  *   - `debug`: the profile's, or false. The workspace never sets it.
  *   - `features`: per flag, over each flag's own default.
+ *   - `hooks` and `machines`: the profile's. The workspace never sets them.
  */
 export function mergeEngineSettings(
     profile?: DeclaredSettings,
@@ -961,7 +1002,8 @@ export function mergeEngineSettings(
             : [...DEFAULT_IGNORED_FOLDERS],
         debug: profile?.debug ?? false,
         features: { ...defaultFeatures(), ...workspace?.features, ...profile?.features },
-        hooks: profile?.hooks ?? []
+        hooks: profile?.hooks ?? [],
+        machines: profile?.machines ?? []
     };
 }
 

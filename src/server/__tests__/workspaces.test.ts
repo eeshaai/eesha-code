@@ -105,6 +105,42 @@ describe("a workspace's effort, temp folder and linked work item", () => {
     });
 });
 
+describe("the machines a workspace hides", () => {
+
+    it("are saved each once, and read back", async () => {
+
+        const store = memoryStore();
+        const asked = checkWorkspace({ folders: [process.cwd()], hiddenMachines: ["Vagrant box", "devbox", "Vagrant box"] }, []);
+
+        expect(asked).toMatchObject({ workspace: { hiddenMachines: ["Vagrant box", "devbox"] } });
+
+        await saveWorkspace(store, { name: "api", folders: [API], hiddenMachines: ["devbox"] });
+
+        expect(workspaceAt(store, API)).toEqual({ name: "api", folders: [API], hiddenMachines: ["devbox"] });
+    });
+
+    it("are left out when the list is empty", () => {
+
+        expect(checkWorkspace({ folders: [process.cwd()], hiddenMachines: [] }, [])).not.toHaveProperty("workspace.hiddenMachines");
+    });
+
+    it("are refused when not a list of names", () => {
+
+        const problem = { problem: "Send the machines this workspace hides as a list of their names, at most 100." };
+
+        expect(checkWorkspace({ folders: [process.cwd()], hiddenMachines: "devbox" }, [])).toEqual(problem);
+        expect(checkWorkspace({ folders: [process.cwd()], hiddenMachines: [" "] }, [])).toEqual(problem);
+        expect(checkWorkspace({ folders: [process.cwd()], hiddenMachines: ["x".repeat(41)] }, [])).toEqual(problem);
+    });
+
+    it("are dropped when stored wrong, and the workspace stays", () => {
+
+        const store = memoryStore({ [WORKSPACES_KEY]: { [folderKey(API)]: { name: "api", folders: [API], hiddenMachines: "devbox" } } });
+
+        expect(workspaceAt(store, API)).toEqual({ name: "api", folders: [API] });
+    });
+});
+
 describe("a workspace with its own worktree", () => {
 
     const WT = "C:\\Users\\me\\.eesha\\wt\\work-3f2a\\12345";

@@ -143,6 +143,35 @@ export interface ShellChoice {
     kind: "powershell" | "cmd" | "posix";
 }
 
+/** A machine as the settings page shows it - see docs/phase-2/6-machines.md. */
+export interface MachineView {
+
+    /** The name the shell list shows. */
+    name: string;
+
+    /** The program on this computer that reaches the machine. */
+    command: string;
+
+    args: string[];
+
+    /** What the shell on the machine speaks: `sh`, or `powershell` for a Windows machine. */
+    shell: "sh" | "powershell";
+
+    /** The folder on the machine the command runs in. Absent: the folder the login starts in there. */
+    folder?: string;
+
+    /** Where the program starts on this computer. Absent: the home folder. */
+    hostFolder?: string;
+}
+
+/** What Test on a machine got back: what it printed, and how it ended - see `RunDone`. */
+export interface MachineTest {
+
+    text: string;
+
+    done: RunDone;
+}
+
 // -------------------------------------------------------------------
 // The git panel
 // -------------------------------------------------------------------
@@ -419,6 +448,9 @@ export interface SettingsView {
      */
     env: { name: string; allowed: boolean }[];
 
+    /** The `machines` section, in the file's order, checked. Empty when the file cannot be read. */
+    machines: MachineView[];
+
     storage: {
 
         /** ~/.eesha/trash - files an Undo removed. */
@@ -671,6 +703,12 @@ export interface Workspace {
 
     /** What each new worktree of this workspace gets: files copied in, and a command run first. */
     worktreeSetup?: WorktreeSetup;
+
+    /**
+     * Machines (settings.json `machines`) the Run list of its sessions
+     * leaves out, by name. Absent: every machine is offered.
+     */
+    hiddenMachines?: string[];
 }
 
 /**
@@ -1747,15 +1785,18 @@ export const API = {
     gitMessage: "/api/git/message",
 
     /**
-     * `{}` → `{ shells: ShellChoice[], admin: boolean }`. The shells on
-     * this machine, the default first. `admin`: Run as admin works here
-     * (Windows only).
+     * `{ view }` → `{ shells: ShellChoice[], admin: boolean, machines: string[] }`.
+     * The shells on this machine, the default first. `admin`: Run as
+     * admin works here (Windows only). `machines`: the names of the
+     * machines this tab's workspace offers (phase2 flag only; see
+     * docs/phase-2/6-machines.md).
      */
     shells: "/api/shells",
 
     /**
-     * `{ view, code, shell, folder }` → `{ id }` or `{ problem }`. Runs a
-     * command block once, in one of this tab's session folders. What it
+     * `{ view, code, shell, folder }` or `{ view, code, machine }` →
+     * `{ id }` or `{ problem }`. Runs a command block once, in one of
+     * this tab's session folders - or on a machine, by its name. What it
      * prints comes as `eesha.run` events with that id.
      */
     run: "/api/run",
@@ -1803,6 +1844,25 @@ export const API = {
      * meanwhile never loses the wrong hook.
      */
     hookRemove: "/api/settings/hook/remove",
+
+    /**
+     * `{ name, command, args, shell?, folder?, hostFolder? }` → SettingsView or `{ problem }`.
+     * Adds a machine to `machines`. `args` is the arguments as typed on
+     * one line (see `splitArgs`).
+     */
+    machineAdd: "/api/settings/machine/add",
+
+    /** `{ name }` → SettingsView or `{ problem }`. Removes a machine from `machines`. */
+    machineRemove: "/api/settings/machine/remove",
+
+    /**
+     * `{ name }` → MachineTest or `{ problem }`. Runs a short command on the
+     * machine that says its name, user and folder. Gives up after a minute.
+     */
+    machineTest: "/api/settings/machine/test",
+
+    /** `{}` → `{ machines: string[] }`: every machine's name, for the workspace window. None with the phase2 flag off. */
+    machines: "/api/machines",
 
     /** `{}` → `{ port }`: a port nothing listens on now, for the Port box. Nothing is written. */
     freePort: "/api/settings/free-port",

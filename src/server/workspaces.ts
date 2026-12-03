@@ -1,6 +1,7 @@
 import type { ChatStore } from "../chat/chatStore";
 import { isAcpRuntime } from "../chat/permissionLevels";
 import { isPermissionLevel, levelFits, type PermissionLevel } from "../core/models/permissionCard";
+import { MACHINE_NAME_LIMIT } from "../core/machines/machines";
 import { ALIAS_LIMIT, folderKey, isWorktree, mainFolderOf, newestAt, type Workspace, type WorkspaceLink, workspaceKey, type WorktreeSetup } from "./protocol";
 import { checkFolders } from "./sessions";
 
@@ -107,8 +108,9 @@ export function checkSetup(value: unknown): WorktreeSetup | { problem: string } 
  */
 function current(workspace: Workspace): Workspace {
 
-    const { effort, tempFolder, link, worktree, worktreeSetup, created, archived, ...rest } = workspace;
+    const { effort, tempFolder, link, worktree, worktreeSetup, created, archived, hiddenMachines, ...rest } = workspace;
     const setup = checkSetup(worktreeSetup);
+    const hidden = checkHiddenMachines(hiddenMachines);
 
     return {
         ...rest,
@@ -120,8 +122,30 @@ function current(workspace: Workspace): Workspace {
             link: { connector: link.connector, kind: link.kind, id: link.id, title: link.title, path: [...link.path], ...(link.url ? { url: link.url } : {}) }
         } : {}),
         ...(isWorktree(worktree) ? { worktree: { ...worktree, base: { ...worktree.base } } } : {}),
-        ...(setup && !("problem" in setup) ? { worktreeSetup: setup } : {})
+        ...(setup && !("problem" in setup) ? { worktreeSetup: setup } : {}),
+        ...(Array.isArray(hidden) ? { hiddenMachines: hidden } : {})
     };
+}
+
+/** The most machine names a workspace hides. */
+const HIDDEN_MACHINES_LIMIT = 100;
+
+/**
+ * The machines a workspace hides, checked: names of a machine's length,
+ * each once. Nothing when none is hidden. A machine that is not in
+ * settings.json any more may stay on the list - it hides nothing.
+ */
+export function checkHiddenMachines(value: unknown): string[] | { problem: string } | undefined {
+
+    if (value === undefined || value === null)
+        return undefined;
+
+    if (!Array.isArray(value) || value.length > HIDDEN_MACHINES_LIMIT || !value.every(name => typeof name === "string" && name.trim() && name.length <= MACHINE_NAME_LIMIT))
+        return { problem: `Send the machines this workspace hides as a list of their names, at most ${HIDDEN_MACHINES_LIMIT}.` };
+
+    const names = [...new Set(value as string[])];
+
+    return names.length ? names : undefined;
 }
 
 function stored(store: ChatStore): Record<string, Workspace> {
@@ -275,6 +299,11 @@ export function checkWorkspace(body: unknown, runtimes: readonly string[]): { wo
     if (setup && "problem" in setup)
         return setup;
 
+    const hiddenMachines = checkHiddenMachines(one.hiddenMachines);
+
+    if (hiddenMachines && "problem" in hiddenMachines)
+        return hiddenMachines;
+
     return {
         workspace: {
             ...(name ? { name } : {}),
@@ -283,7 +312,8 @@ export function checkWorkspace(body: unknown, runtimes: readonly string[]): { wo
             ...(model !== undefined ? { model } : {}),
             ...(effort !== undefined ? { effort } : {}),
             ...(one.tempFolder === true ? { tempFolder: true as const } : {}),
-            ...(setup ? { worktreeSetup: setup } : {})
+            ...(setup ? { worktreeSetup: setup } : {}),
+            ...(hiddenMachines ? { hiddenMachines } : {})
         },
         ...(Array.isArray(one.link) ? { linkPath: one.link as string[] } : {}),
         ...(worktreeBranch ? { worktreeBranch, ...(worktree?.linked === true ? { worktreeLinked: true } : {}) } : {})

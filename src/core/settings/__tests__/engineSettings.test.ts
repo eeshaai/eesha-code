@@ -64,6 +64,14 @@ describe("parseEngineSettings", () => {
             .toEqual({ source: SOURCE });
     });
 
+    /* The line that tells VS Code and Kiro which schema checks the file. */
+    it("accepts a $schema line in either file and reads nothing from it, but only as text", () => {
+
+        expect(parseEngineSettings(`{ "$schema": "./settings.schema.json" }`, SOURCE)).toEqual({ source: SOURCE });
+        expect(parseEngineSettings(`{ "$schema": "https://example.com/s.json" }`, SOURCE, "workspace")).toEqual({ source: SOURCE });
+        expect(() => parseEngineSettings(`{ "$schema": 1 }`, SOURCE)).toThrow(/'\$schema' must be the schema's path or address, as text/);
+    });
+
     /* `env.allowed` is gone: every name passes unless denied. */
     it("throws on an unknown env key, env.allowed included", () => {
 
@@ -191,6 +199,20 @@ describe("parseEngineSettings", () => {
     it("has no hooks when only the workspace file is read", () => {
 
         expect(mergeEngineSettings(undefined, { source: SOURCE }).hooks).toEqual([]);
+    });
+
+    it("reads machines from a profile file and keeps them through the merge", () => {
+
+        const profile = parseEngineSettings(`{ "machines": { "devbox": { "command": "ssh", "args": ["devbox", "bash -s"] } } }`, SOURCE);
+
+        expect(mergeEngineSettings(profile, { source: SOURCE }).machines).toEqual([{ name: "devbox", command: "ssh", args: ["devbox", "bash -s"], shell: "sh" }]);
+        expect(mergeEngineSettings(undefined, { source: SOURCE }).machines).toEqual([]);
+    });
+
+    it("refuses machines in a workspace file, saying where they belong", () => {
+
+        expect(() => parseEngineSettings(`{ "machines": {} }`, SOURCE, "workspace"))
+            .toThrow(/sets 'machines', which is a personal setting.*profile file/s);
     });
 
     it("reads a feature flag from a profile file", () => {

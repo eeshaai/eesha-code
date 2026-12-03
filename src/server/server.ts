@@ -15,6 +15,7 @@ import { eeshaHome, eeshaPath } from "./paths";
 import { ensureKey } from "./security";
 import { removeServerFile, writeServerFile } from "./serverFile";
 import { readServerSettings } from "./settings";
+import { linkSettingsSchema } from "./settingsSchema";
 import { takeUpgradeResult } from "./update";
 
 /*
@@ -42,6 +43,12 @@ async function main(): Promise<void> {
     // end every chat the server holds. Written down, and the server goes on.
     process.on("unhandledRejection", reason => logger.error(`Eesha Code: unhandled failure. ${messageOf(reason)}`));
     process.on("uncaughtException", error => logger.critical(`Eesha Code: uncaught error. ${error.stack ?? error.message}`));
+
+    // SDD's built-in styles and the schemas: copied beside server.js by the build.
+    const resources = path.join(__dirname, "resources");
+
+    // Before anything else reads settings.json: the line it may add is read as nothing.
+    linkSettingsSchema(resources);
 
     const settings = readServerSettings();
 
@@ -96,8 +103,7 @@ async function main(): Promise<void> {
         webRoot: path.join(__dirname, "web"),
         workerPath: path.join(__dirname, "pluginWorker.js"),
 
-        // SDD's built-in styles: copied beside server.js by the build.
-        resources: path.join(__dirname, "resources"),
+        resources,
         logPlace: `The Eesha Code log (${logs})`,
         store: new FileStore(eeshaPath("state.json")),
         onStop: () => void stop("eesha stop"),

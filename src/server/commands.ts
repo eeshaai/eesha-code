@@ -1,9 +1,12 @@
-import { spawn, spawnSync } from "child_process";
+import { type ChildProcess, spawn, spawnSync } from "child_process";
+import * as crypto from "crypto";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { StringDecoder } from "string_decoder";
 
+import { runnableCommand } from "../core/agent/providers/mcpServers";
+import type { MachineSetting } from "../core/machines/machines";
 import { shellEnv } from "./shellEnv";
 
 /*
@@ -20,6 +23,9 @@ import { shellEnv } from "./shellEnv";
  * The command is written to a script file and the shell runs that file.
  * That way a command of many lines, or one full of quotes, reaches the
  * shell exactly as the agent wrote it.
+ *
+ * A command block can also run on another machine - a Vagrant box, a
+ * server over SSH, a Windows server - see `startOn` and `machineScript`.
  */
 
 /** A shell the page offers. */
@@ -139,16 +145,8 @@ export function scriptFor(shell: Shell, code: string): { text: string; ext: stri
     switch (shell.kind) {
 
         case "powershell":
-            // UTF-8 out, no progress bars, and the last program's exit
-            // code as the run's - what a terminal would show.
             return {
-                text: [
-                    "$ProgressPreference = 'SilentlyContinue'",
-                    "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8",
-                    code,
-                    "if ($LASTEXITCODE) { exit $LASTEXITCODE }",
-                    ""
-                ].join("\r\n"),
+                text: powershellScript(code),
                 ext: ".ps1",
                 // Windows PowerShell reads a file with no BOM as the old code page.
                 bom: true
@@ -160,6 +158,22 @@ export function scriptFor(shell: Shell, code: string): { text: string; ext: stri
         default:
             return { text: code.replace(/\r\n/g, "\n") + "\n", ext: ".sh", bom: false };
     }
+}
+
+/**
+ * A PowerShell script file's text: UTF-8 out, no progress bars, and the
+ * last program's exit code as the run's - what a terminal would show.
+ * The same on this computer and on a Windows machine.
+ */
+function powershellScript(code: string): string {
+
+    return [
+        "$ProgressPreference = 'SilentlyContinue'",
+        "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8",
+        code,
+        "if ($LASTEXITCODE) { exit $LASTEXITCODE }",
+        ""
+    ].join("\r\n");
 }
 
 /** How the shell is started on the script file. */
@@ -178,6 +192,151 @@ export function argsFor(shell: Shell, file: string): string[] {
             // Git Bash takes a Windows path with forward slashes.
             return [process.platform === "win32" ? file.replace(/\\/g, "/") : file];
     }
+}
+
+/** What a machine's script needs to know of it. */
+type MachineTarget = Pick<MachineSetting, "name" | "shell" | "folder">;
+
+/**
+ * What a machine is sent on its input (docs/phase-2/6-machines.md): the
+ * command inside a small script in the machine's own shell - see
+ * {@link posixMachineScript} and {@link powershellMachineScript}. `end`
+ * is for tests: the POSIX script's end line.
+ */
+export function machineScript(machine: MachineTarget, code: string, end?: string): string {
+
+    return machine.shell === "powershell" ? powershellMachineScript(machine, code) : posixMachineScript(machine, code, end);
+}
+
+/** The message a machine gives when its folder is not there. */
+function missingFolder(machine: MachineTarget): string {
+
+    return `The folder ${machine.folder} is not on ${machine.name}. Check the machine's folder in settings.json.`;
+}
+
+/** Text in single quotes for sh: nothing in it is read as code. */
+function shQuoted(text: string): string {
+
+    return `'${text.replace(/'/g, "'\\''")}'`;
+}
+
+/**
+ * The POSIX script. Plain sh, tried on bash, dash and busybox sh:
+ *
+ * 0. With a folder on the machine, the shell moves into it first. When it
+ *    is not there, the shell says so and ends with code 1: the command
+ *    does not run.
+ * 1. The command goes into a file of its own in the machine's /tmp,
+ *    readable only by its user, between two lines no command can hold
+ *    (`end`, with a random part). Run from a file, a command of many
+ *    lines or full of quotes reaches the shell as it was written, and a
+ *    program in it that reads its input gets end-of-input, not the rest
+ *    of the script.
+ * 2. The file runs in the machine's shell - bash when the machine's
+ *    shell is bash - in a session of its own when `setsid` is there, so
+ *    Stop can end it and everything it started.
+ * 3. A watcher reads the connection's input, which Eesha Code keeps open
+ *    while the run goes. When it closes - Stop, or the connection is
+ *    lost - the watcher ends the run. Without `setsid` only the shell
+ *    running the file is ended.
+ * 4. The rest sits in one `{ }` block: bash reads its input one byte at
+ *    a time, and the block makes it read all of it before the watcher
+ *    starts reading the same input.
+ *
+ * The machine's shell then ends with the command's exit code.
+ */
+function posixMachineScript(machine: MachineTarget, code: string, end = `EESHA_SCRIPT_END_${crypto.randomBytes(8).toString("hex")}`): string {
+
+    const body = code.replace(/\r\n/g, "\n").replace(/\n?$/, "\n");
+
+    return [
+        ...(machine.folder ? [`cd ${shQuoted(machine.folder)} 2>/dev/null || { printf '%s\\n' ${shQuoted(missingFolder(machine))} >&2; exit 1; }`] : []),
+        "umask 077",
+        "__eesha_file=/tmp/eesha-run-$$.sh",
+        `cat > "$__eesha_file" <<'${end}'`,
+        body + end,
+        "{",
+        "exec 3<&0",
+        "if command -v setsid >/dev/null 2>&1; then",
+        "  setsid \"${BASH:-sh}\" \"$__eesha_file\" </dev/null 3<&- &",
+        "else",
+        "  \"${BASH:-sh}\" \"$__eesha_file\" </dev/null 3<&- &",
+        "fi",
+        "__eesha_run=$!",
+        "{ cat <&3; kill -TERM -$__eesha_run || kill -TERM $__eesha_run; } >/dev/null 2>&1 &",
+        "__eesha_watch=$!",
+        "exec 3<&-",
+        "wait $__eesha_run",
+        "__eesha_code=$?",
+        "kill $__eesha_watch 2>/dev/null",
+        "rm -f \"$__eesha_file\"",
+        "exit $__eesha_code",
+        "}",
+        ""
+    ].join("\n");
+}
+
+/** Text as base64 of its UTF-8, for the PowerShell script. */
+function base64(text: string): string {
+
+    return Buffer.from(text, "utf8").toString("base64");
+}
+
+/**
+ * The PowerShell script, for a Windows machine whose program runs
+ * `powershell -Command -` (or `pwsh`). Tried on Windows PowerShell 5.1,
+ * started straight and through cmd as Windows' SSH server starts it.
+ *
+ * It is one line. PowerShell reads `-Command -` input one line at a
+ * time, the way a console does, so a command of many lines sent as it is
+ * could be cut where a line looks complete. Every text in it - the
+ * command, the folder, the message - goes as base64 of its UTF-8: the
+ * line is plain ASCII, so the machine's code page cannot change it, and
+ * no quote in the text can end a string.
+ *
+ * 1. With a folder on the machine that is not there, it says so and ends
+ *    with code 1: the command does not run.
+ * 2. The command goes into a file of its own in the user's temp folder,
+ *    the same script a PowerShell of this computer runs (see
+ *    `powershellScript`).
+ * 3. That file runs in a PowerShell of its own - the same program as
+ *    this one - in the folder, with its input closed, so a command that
+ *    asks gets end-of-input. Its output goes straight to the connection.
+ * 4. Meanwhile this one reads the connection's input, which Eesha Code
+ *    keeps open while the run goes. When it closes - Stop, or the
+ *    connection is lost - it ends that PowerShell and everything it
+ *    started (`taskkill /T`).
+ * 5. The file is deleted, and this PowerShell ends with the command's
+ *    exit code.
+ */
+function powershellMachineScript(machine: MachineTarget, code: string): string {
+
+    return [
+        "$ProgressPreference='SilentlyContinue'",
+        "$__eesha_utf8=New-Object Text.UTF8Encoding $false",
+        "[Console]::OutputEncoding=$__eesha_utf8",
+        "function __eesha_text($b){$__eesha_utf8.GetString([Convert]::FromBase64String($b))}",
+        `$__eesha_dir=__eesha_text '${base64(machine.folder ?? "")}'`,
+        `if($__eesha_dir -and -not (Test-Path -LiteralPath $__eesha_dir -PathType Container)){[Console]::Error.WriteLine((__eesha_text '${base64(machine.folder ? missingFolder(machine) : "")}'));exit 1}`,
+        "$__eesha_file=Join-Path ([IO.Path]::GetTempPath()) ('eesha-run-'+$PID+'.ps1')",
+        `[IO.File]::WriteAllText($__eesha_file,(__eesha_text '${base64(powershellScript(code))}'),(New-Object Text.UTF8Encoding $true))`,
+        "$__eesha_start=New-Object Diagnostics.ProcessStartInfo",
+        "$__eesha_start.FileName=(Get-Process -Id $PID).Path",
+        "$__eesha_start.Arguments='-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"'+$__eesha_file+'\"'",
+        "$__eesha_start.UseShellExecute=$false",
+        "$__eesha_start.RedirectStandardInput=$true",
+        "if($__eesha_dir){$__eesha_start.WorkingDirectory=$__eesha_dir}",
+        "$__eesha_run=[Diagnostics.Process]::Start($__eesha_start)",
+        "$__eesha_run.StandardInput.Close()",
+        "$__eesha_in=[Console]::OpenStandardInput()",
+        "$__eesha_byte=New-Object byte[] 1",
+        "$__eesha_read=$__eesha_in.ReadAsync($__eesha_byte,0,1)",
+        "while(-not $__eesha_run.WaitForExit(200)){if($__eesha_read.IsCompleted){if($__eesha_read.Result -eq 0){& taskkill.exe /PID $__eesha_run.Id /T /F 2>$null|Out-Null;break};$__eesha_read=$__eesha_in.ReadAsync($__eesha_byte,0,1)}}",
+        "$__eesha_run.WaitForExit()",
+        "$__eesha_code=$__eesha_run.ExitCode",
+        "Remove-Item -LiteralPath $__eesha_file -Force -ErrorAction SilentlyContinue",
+        "exit $__eesha_code"
+    ].join(";") + "\n";
 }
 
 interface Run {
@@ -212,7 +371,6 @@ export class CommandRuns {
     start(view: string, shell: Shell, code: string, folder: string): string {
 
         const id = `run-${this.next++}`;
-        const started = Date.now();
         const script = scriptFor(shell, code);
         const file = path.join(this.scriptFolder, `${process.pid}-${id}${script.ext}`);
 
@@ -226,8 +384,106 @@ export class CommandRuns {
         if (pidFile)
             script.text = `echo $$ > '${pidFile.replace(/\\/g, "/").replace(/'/g, "'\\''")}'\n${script.text}`;
 
+        return this.follow(view, id, {
+
+            open: () => {
+
+                const env = this.env();
+
+                fs.mkdirSync(this.scriptFolder, { recursive: true });
+                fs.writeFileSync(file, (script.bom ? "\uFEFF" : "") + script.text, "utf8");
+
+                return spawn(shell.program, argsFor(shell, file), {
+                    cwd: folder,
+                    env,
+                    stdio: ["ignore", "pipe", "pipe"],
+                    windowsHide: true,
+                    // Its own process group, so Stop takes what it started too.
+                    detached: process.platform !== "win32"
+                });
+            },
+
+            beforeStop: () => {
+
+                if (pidFile)
+                    stopGitBashGroup(shell, pidFile);
+            },
+
+            cleanUp: () => {
+
+                try {
+
+                    fs.rmSync(file, { force: true });
+
+                    if (pidFile)
+                        fs.rmSync(pidFile, { force: true });
+
+                } catch {
+
+                    // Still held open for a moment on Windows - the temp folder is cleaned by the system.
+                }
+            }
+        });
+    }
+
+    /**
+     * Starts `code` on a machine (docs/phase-2/6-machines.md): its program
+     * starts in the machine's host folder on this computer, and gets
+     * `machineScript` on its input. The input stays open while the run
+     * goes; Stop closes it and ends the program, and the machine then
+     * ends the command. Gives the run's id; what it prints comes through
+     * `send`.
+     */
+    startOn(view: string, machine: MachineSetting, code: string): string {
+
+        const id = `run-${this.next++}`;
+
+        return this.follow(view, id, {
+
+            open: () => {
+
+                const env = this.env();
+                const folder = machine.hostFolder ?? os.homedir();
+
+                if (!fs.existsSync(folder))
+                    throw new Error(`The host folder settings.json gives for ${machine.name} is not on this computer: ${folder}`);
+
+                // An npm-style `.cmd` program on Windows starts through cmd - the same rule as a runtime's command.
+                const { command, args } = runnableCommand(machine.command, machine.args) ?? { command: machine.command, args: machine.args };
+
+                const child = spawn(command, args, {
+                    cwd: folder,
+                    env,
+                    stdio: ["pipe", "pipe", "pipe"],
+                    windowsHide: true,
+                    detached: process.platform !== "win32"
+                });
+
+                // The program can end before it reads everything - it could not reach the machine.
+                child.stdin.on("error", () => undefined);
+                child.stdin.write(machineScript(machine, code));
+
+                return child;
+            },
+
+            // The machine hears Stop as its input closing.
+            beforeStop: child => child.stdin?.end()
+        });
+    }
+
+    /**
+     * The part every run shares: `open` starts the program (a throw means
+     * it did not start, and says why); what it prints goes to `send` as it
+     * comes, then how it ended. `beforeStop` runs first on Stop, `cleanUp`
+     * once it ended either way.
+     */
+    private follow(view: string, id: string, how: { open(): ChildProcess; beforeStop?(child: ChildProcess): void; cleanUp?(): void }): string {
+
+        const started = Date.now();
+
         let ended = false;
         let stopped = false;
+        let child: ChildProcess | undefined;
 
         const end = (result: Omit<RunEnd, "ms">): void => {
 
@@ -236,39 +492,15 @@ export class CommandRuns {
 
             ended = true;
             this.runs.delete(id);
-
-            try {
-
-                fs.rmSync(file, { force: true });
-
-                if (pidFile)
-                    fs.rmSync(pidFile, { force: true });
-
-            } catch {
-
-                // Still held open for a moment on Windows - the temp folder is cleaned by the system.
-            }
+            how.cleanUp?.();
+            child?.stdin?.destroy();
 
             this.send(view, id, { done: { ...result, ms: Date.now() - started, ...(stopped ? { stopped: true } : {}) } });
         };
 
-        let child: ReturnType<typeof spawn> | undefined;
-
         try {
 
-            const env = this.env();
-
-            fs.mkdirSync(this.scriptFolder, { recursive: true });
-            fs.writeFileSync(file, (script.bom ? "\uFEFF" : "") + script.text, "utf8");
-
-            child = spawn(shell.program, argsFor(shell, file), {
-                cwd: folder,
-                env,
-                stdio: ["ignore", "pipe", "pipe"],
-                windowsHide: true,
-                // Its own process group, so Stop takes what it started too.
-                detached: process.platform !== "win32"
-            });
+            child = how.open();
 
         } catch (error) {
 
@@ -290,9 +522,7 @@ export class CommandRuns {
 
                 stopped = true;
 
-                if (pidFile)
-                    stopGitBashGroup(shell, pidFile);
-
+                how.beforeStop?.(running);
                 stopTree(running);
 
                 // Ended now, not when the pipes close: a program Git Bash

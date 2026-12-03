@@ -17,6 +17,13 @@ import { endText, shellFor, shownOutput } from "./runOutput";
  * in its own admin window with the command shown, waiting for Enter (see
  * adminWindow.ts). Nothing comes back but whether the window opened.
  *
+ * With the phase2 flag on, the list also has the machines settings.json
+ * names - a Vagrant box, a server over SSH - less the ones the session's
+ * workspace hides (docs/phase-2/6-machines.md). A machine is never picked
+ * for a block by itself: the person picks it on that block's list, and
+ * the next block starts on a shell of this computer again. Run on a
+ * machine asks for no folder and has no Run as admin.
+ *
  * The library's CommandBlock draws it. This file starts and stops the run
  * on the server and keeps what it printed.
  */
@@ -26,6 +33,9 @@ const OUTPUT_LIMIT = 200_000;
 
 /** In the browser: the shell last picked, so the next block starts on it. */
 const SHELL_KEY = "eesha.shell";
+
+/** Before a machine's name in the list's ids, so no machine takes a shell's id. */
+const MACHINE_ID = "machine:";
 
 // -------------------------------------------------------------------
 // Output of every run, kept here as it arrives. A run's first lines can
@@ -77,26 +87,51 @@ function listen(): void {
     });
 }
 
-/** The server machine's shells, and whether it can open one as admin. */
+/** The server machine's shells, whether it can open one as admin, and the machines this session's workspace offers. */
 interface Shells {
 
     shells: ShellChoice[];
 
     admin: boolean;
+
+    machines: string[];
 }
 
 let shellsAsked: Promise<Shells> | undefined;
 
-/** The shells on the server's machine, asked once per page. */
+/**
+ * Asks for the list again at the next block: the tab shows another
+ * session (its workspace may offer other machines), the phase2 flag
+ * changed, or machines were added, removed or hidden on this page.
+ */
+export function forgetShells(): void {
+
+    shellsAsked = undefined;
+}
+
+let forgetting = false;
+
+/** The shells on the server's machine and the machines on offer, asked once until {@link forgetShells}. */
 function loadShells(): Promise<Shells> {
 
-    shellsAsked ??= bridge.request<{ shells?: ShellChoice[]; admin?: boolean }>(API.shells, {})
-        .then(answer => ({ shells: answer.shells ?? [], admin: answer.admin === true }))
+    if (!forgetting) {
+
+        forgetting = true;
+
+        bridge.onPage(message => {
+
+            if (message.type === "eesha.hello" || message.type === "eesha.chat" || message.type === "eesha.phase2")
+                forgetShells();
+        });
+    }
+
+    shellsAsked ??= bridge.request<{ shells?: ShellChoice[]; admin?: boolean; machines?: string[] }>(API.shells, { view: bridge.view })
+        .then(answer => ({ shells: answer.shells ?? [], admin: answer.admin === true, machines: answer.machines ?? [] }))
         .catch(() => {
 
             shellsAsked = undefined;
 
-            return { shells: [], admin: false };
+            return { shells: [], admin: false, machines: [] };
         });
 
     return shellsAsked;
@@ -141,6 +176,9 @@ interface Shown {
 
     /** Admin: waiting for the person to answer the Windows prompt. */
     waiting?: boolean;
+
+    /** Ran on a machine: `folder` holds its name, and no shell is named after it. */
+    machine?: true;
 }
 
 export function CommandBlock({ code, language }: { code: string; language: string }) {
@@ -148,7 +186,9 @@ export function CommandBlock({ code, language }: { code: string; language: strin
     const [shells, setShells] = useState<ShellChoice[]>();
     /** The server can open a shell as admin. */
     const [adminHere, setAdminHere] = useState(false);
-    /** Picked on this block's own list. Until then, the block's language picks (see `shellFor`). */
+    /** The machines on offer, by name. */
+    const [machines, setMachines] = useState<string[]>([]);
+    /** Picked on this block's own list - a shell's id, or a machine's. Until then, the block's language picks (see `shellFor`). */
     const [picked, setPicked] = useState<string>();
     const [shown, setShown] = useState<Shown>();
     /** The folders the person picks from, and whether the pick opens an admin window. */
@@ -170,6 +210,7 @@ export function CommandBlock({ code, language }: { code: string; language: strin
 
             setShells(found.shells);
             setAdminHere(found.admin);
+            setMachines(found.machines);
         });
 
         return () => { on = false; };
@@ -197,6 +238,8 @@ export function CommandBlock({ code, language }: { code: string; language: strin
     }, []);
 
     const shell = shells && (shells.find(one => one.id === picked) ?? shellFor(shells, language, savedShell()));
+    /** The machine picked on this block's list, while the list still offers it. */
+    const machine = machines.find(name => MACHINE_ID + name === picked);
     const output = shown?.id ? outputs.get(shown.id) : undefined;
     const running = starting || !!shown?.waiting || (!!shown?.id && !output?.done);
 
@@ -248,7 +291,33 @@ export function CommandBlock({ code, language }: { code: string; language: strin
         setShown({ folder: folder.name, admin: true, ...(answer.ok ? {} : { problem: answer.problem ?? "The server did not open it." }) });
     };
 
+    /** Runs the command on the machine picked - no folder of this computer is asked for. */
+    const startOn = async (name: string): Promise<void> => {
+
+        setStarting(true);
+
+        if (shown?.id)
+            outputs.delete(shown.id);
+
+        const answer = await bridge.request<{ id?: string }>(API.run, { view: bridge.view, code, machine: name })
+            .catch(error => ({ problem: (error as Error).message, id: undefined }));
+
+        setStarting(false);
+
+        if (!answer.id) {
+
+            setShown({ folder: name, machine: true, problem: answer.problem ?? "The server did not start it." });
+            return;
+        }
+
+        live.current = answer.id;
+        setShown({ folder: name, machine: true, id: answer.id });
+    };
+
     const run = async (admin: boolean): Promise<void> => {
+
+        if (machine && !admin)
+            return startOn(machine);
 
         setStarting(true);
 
@@ -288,20 +357,21 @@ export function CommandBlock({ code, language }: { code: string; language: strin
         <CommandBlockView
             code={code}
             language={language}
-            shells={shells}
-            shell={shell?.id}
-            onShell={id => { setPicked(id); saveShell(id); }}
+            shells={shells && [...shells, ...machines.map(name => ({ id: MACHINE_ID + name, label: name }))]}
+            shell={machine ? MACHINE_ID + machine : shell?.id}
+            // A machine picked holds for this block only - the next block starts on a shell here.
+            onShell={id => { setPicked(id); if (!id.startsWith(MACHINE_ID)) saveShell(id); }}
             busy={running}
-            runDisabled={!shell || running}
-            runTitle={shell ? `Run in ${shell.label}` : "Looking for shells…"}
+            runDisabled={(!shell && !machine) || running}
+            runTitle={machine ? `Run on ${machine}` : shell ? `Run in ${shell.label}` : "Looking for shells…"}
             onRun={() => void run(false)}
-            onRunAdmin={adminHere ? () => void run(true) : undefined}
+            onRunAdmin={adminHere && !machine ? () => void run(true) : undefined}
             runAdminTitle={shell ? `Run as admin in a new ${shell.label} window` : undefined}
             run={shown && (shown.admin
                 ? { folder: shown.folder, shell: shell?.label, running: !!shown.waiting, problem: shown.problem, admin: true }
                 : {
                     folder: shown.folder,
-                    shell: shell?.label,
+                    shell: shown.machine ? undefined : shell?.label,
                     running,
                     text: output?.text ? shownOutput(output.text) : undefined,
                     cut: output?.cut,
