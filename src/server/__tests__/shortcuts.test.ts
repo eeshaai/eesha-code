@@ -35,6 +35,8 @@ describe("the page's keyboard shortcuts", () => {
         expect(shortcutOf(press("G", "KeyG", { ...ctrl, shiftKey: true }), false)).toBe("git");
         expect(shortcutOf(press("U", "KeyU", { ...ctrl, shiftKey: true }), false)).toBe("logs");
         expect(shortcutOf(press("p", "KeyP", ctrl), false)).toBe("findFile");
+        expect(shortcutOf(press("j", "KeyJ", ctrl), false)).toBe("drawer");
+        expect(shortcutOf(press("ArrowDown", "ArrowDown", { altKey: true, shiftKey: true }), false)).toBe("nextWaiting");
         expect(shortcutOf(press("Escape", "Escape"), false)).toBe("stop");
 
         // A layout where the O key types another letter.
@@ -54,6 +56,11 @@ describe("the page's keyboard shortcuts", () => {
         expect(shortcutOf(press("B", "KeyB", { ctrlKey: true, shiftKey: true }), false)).toBeUndefined();
         expect(shortcutOf(press("P", "KeyP", { ctrlKey: true, shiftKey: true }), false)).toBeUndefined();
 
+        // Ctrl+1 to Ctrl+9 switch the browser's tabs, Ctrl+Shift+N opens a private window.
+        expect(shortcutOf(press("1", "Digit1", { ctrlKey: true }), false)).toBeUndefined();
+        expect(shortcutOf(press("N", "KeyN", { ctrlKey: true, shiftKey: true }), false)).toBeUndefined();
+        expect(shortcutOf(press("J", "KeyJ", { ctrlKey: true, shiftKey: true }), false)).toBeUndefined();
+
         // Esc with anything held is not "stop".
         expect(shortcutOf(press("Escape", "Escape", { shiftKey: true }), false)).toBeUndefined();
         expect(shortcutOf(press("Escape", "Escape", { ctrlKey: true }), false)).toBeUndefined();
@@ -66,10 +73,10 @@ describe("the page's keyboard shortcuts", () => {
 
         expect(list.map(group => group.title)).toEqual(["Sessions", "Panels and editor", "Chat", "Git", "Help"]);
         expect(new Set(keys).size).toBe(keys.length);
-        expect(keys).toEqual(expect.arrayContaining(["Ctrl+B", "Ctrl+Shift+G", "Ctrl+Shift+U", "Ctrl+P", "Esc", "Ctrl+/"]));
+        expect(keys).toEqual(expect.arrayContaining(["Ctrl+B", "Ctrl+Shift+G", "Ctrl+Shift+U", "Ctrl+J", "Alt+Shift+↓", "Ctrl+P", "Esc", "Ctrl+/"]));
 
         // Cmd and Option on a Mac.
-        expect(shortcutList(true)[0].rows.map(row => row.keys)).toEqual(["Cmd+Shift+O", "Option+↑ / Option+↓", "Cmd+K", "Cmd+B"]);
+        expect(shortcutList(true)[0].rows.map(row => row.keys)).toEqual(["Cmd+Shift+O", "Option+↑ / Option+↓", "Option+Shift+↓", "Cmd+K", "Cmd+B"]);
     });
 
     it("says which presses type a character", () => {

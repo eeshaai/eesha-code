@@ -72,9 +72,6 @@ export interface EditorHelp {
     /** A question waits for you in the chat beside this spec, and that chat is the spec's. */
     chatWaits(what: { spec: string; folder?: string }): boolean;
 
-    /** Where the chat draws its log lines - the Logs tab's body, while that tab shows. */
-    setLogsBody(element: HTMLElement | null): void;
-
     /** The phase a spec tab shows when it comes to the front. Nothing: the spec's own first phase. */
     specPhase(what: Extract<TabWhat, { kind: "spec" }>): string | undefined;
 }
@@ -482,10 +479,6 @@ function TabBody({ tab, help }: { tab: EditorTab; help: EditorHelp }) {
 
     if (what.kind === "git")
         return <GitTab root={what.root} ask={what.ask} help={help} />;
-
-    // The chat draws its log here, with the log's own filters on top.
-    if (what.kind === "logs")
-        return <div className="eesha-logs" ref={help.setLogsBody} />;
 
     // A spec: its phases, documents and Next. Drawn again each time it comes to the front.
     if (what.kind === "spec")

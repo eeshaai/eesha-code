@@ -9,6 +9,7 @@ import { createRoot } from "react-dom/client";
 import "../view/theme.scss";
 import "./page.scss";
 import "./frame.scss";
+import "./sideViews.scss";
 
 import App from "./App";
 import EvalColumn from "./EvalColumn";

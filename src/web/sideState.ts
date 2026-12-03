@@ -1,67 +1,92 @@
 /*
- * The page's layout. Left to right: the workspace panel, then the chat
- * filling the rest. When a file, a diff, a spec or the logs open, the
- * editor takes the middle and the chat moves to the right at its own
- * width.
+ * The page's layout. Left to right: the icon bar, the panel of the view
+ * it picked, the editor, and the agent pane on the right. The footer
+ * runs under all of them, and the drawer (changes, jobs and logs) opens
+ * under the editor.
  *
- * The workspace panel is one column of sections: Sessions, Files, AI
- * changes, Git and This session. Only one section is open at a time:
- * opening one closes the one that was open. The AI button in the header
- * shows or hides the whole panel.
+ * Each area has one job:
+ * 1. Left: where you are - things that outlive one session. The icon bar
+ *    picks ONE view at a time, at the panel's whole height: Sessions,
+ *    Specs, Files or Git. Clicking the open view's icon again hides the
+ *    panel; the icon bar stays.
+ * 2. Right: who is working - the agent of this session: one thread, with
+ *    the plan or the last turn's changed files above the message box. No
+ *    tabs.
+ * 3. Footer: what is happening now. Each item opens a popup above it.
+ *    Lists that grow - every turn's changes, jobs, logs - open the drawer.
  *
- * Whether the panel shows, and which sections are open, is kept per
- * session in this browser tab, so a reload of a session shows them
- * again. The editor and its tabs are not kept. The chat's dragged width,
- * whether the Git section shows its files as a tree, and whether the
- * Needs you, Specs and Chats groups of the Sessions section are closed,
- * are kept in this browser.
+ * The open view, whether the panel shows, and the open drawer tab are
+ * kept per session in this browser tab, so a reload of a session shows
+ * them again. The editor and its tabs are not kept.
+ * The chat's dragged width, the drawer's dragged height, whether the Git
+ * view shows its files as a tree, and whether the Needs you, Specs and
+ * Chats groups of the Sessions view are closed, are kept in this browser.
  */
 
-/** A section of the workspace panel. */
-export type Fold = "sessions" | "files" | "changes" | "git" | "session";
+/** A view of the panel on the left, picked on the icon bar. */
+export type View = "sessions" | "specs" | "files" | "git";
 
-/** The sections, top to bottom. */
-export const FOLDS: readonly Fold[] = ["sessions", "files", "changes", "git", "session"];
+/** The views, top to bottom on the icon bar. */
+export const VIEWS: readonly View[] = ["sessions", "specs", "files", "git"];
 
-/** Whether the workspace panel shows, and which of its sections are open. */
+/** A tab of the drawer under the editor: every turn's changed files, the jobs and wakeups, the log. */
+export type DrawerTab = "changes" | "jobs" | "logs";
+
+export const DRAWER_TABS: readonly DrawerTab[] = ["changes", "jobs", "logs"];
+
+/** What of the layout a session keeps for a reload of its browser tab. */
 export interface PanelState {
 
+    /** The panel on the left shows. The icon bar always does. */
     open: boolean;
 
-    /** The open section, or none. At most one. */
-    folds: Fold[];
+    /** The view the panel shows. */
+    view: View;
+
+    /** The drawer's open tab. None: the drawer is closed. */
+    drawer?: DrawerTab;
 }
 
 /**
- * The panel on a page load with nothing kept for it: shown, with only
- * Sessions open. A session's own reload uses what loadPanels kept.
+ * The layout on a page load with nothing kept for it: the panel shown on
+ * Sessions, no drawer.
  */
-export const PANEL_ON_LOAD: PanelState = { open: true, folds: ["sessions"] };
+export const PANEL_ON_LOAD: PanelState = { open: true, view: "sessions" };
 
 /**
- * A section's head clicked: it opens and the one that was open closes.
- * Already open: it closes, and no section is open.
- */
-export function toggleFold(now: PanelState, fold: Fold): PanelState {
-
-    return { ...now, folds: now.folds.includes(fold) ? [] : [fold] };
-}
-
-/**
- * A key or a button that asks for a section: the panel shows, with only
- * that section open. Already shown and open: it closes, so the same key
+ * A view's icon clicked, or its key pressed: the panel shows that view.
+ * The view already on screen: the panel hides, so the same click or key
  * hides it again.
  */
-export function showFold(now: PanelState, fold: Fold): PanelState {
+export function pickView(now: PanelState, view: View): PanelState {
 
-    if (now.open && now.folds.includes(fold))
-        return toggleFold(now, fold);
+    if (now.open && now.view === view)
+        return { ...now, open: false };
 
-    return { open: true, folds: [fold] };
+    return { ...now, open: true, view };
 }
 
-/** The workspace panel's narrowest width - its width on every page load - and its widest. */
-export const NAV_MIN = 300;
+/**
+ * A drawer tab asked for (its footer item, or its key): the drawer opens
+ * on it. Already open on it: the drawer closes.
+ */
+export function pickDrawer(now: PanelState, tab: DrawerTab): PanelState {
+
+    if (now.drawer === tab) {
+
+        const { drawer: _closed, ...rest } = now;
+
+        return rest;
+    }
+
+    return { ...now, drawer: tab };
+}
+
+/** The icon bar's width. It always shows. */
+export const RAIL_WIDTH = 48;
+
+/** The panel's narrowest width - its width on every page load - and its widest. */
+export const NAV_MIN = 272;
 export const NAV_MAX = NAV_MIN + 150;
 
 /** The chat's width while the editor is open, and how far it can be dragged. */
@@ -69,11 +94,15 @@ export const CHAT_MIN = 360;
 export const CHAT_MAX = 560;
 export const CHAT_WIDTH = 400;
 
+/** The drawer's height on a first load, and how far it can be dragged. */
+export const DRAWER_MIN = 120;
+export const DRAWER_MAX = 520;
+export const DRAWER_HEIGHT = 220;
+
 /**
- * The least room the editor gets. With less, the workspace panel closes
- * by itself. 560 so that a 1280px window keeps the panel (300), the chat
- * (400) and the editor (580) - the panel holds Git, Files and AI changes,
- * which open things in the editor.
+ * The least room the editor gets. With less, the panel on the left
+ * closes by itself. 560 so that a 1280px window keeps the icon bar (48),
+ * the panel (272), the editor (560) and the chat (400).
  */
 export const EDITOR_MIN = 560;
 
@@ -91,15 +120,18 @@ export function pageWidth(windowWidth: number): number {
     return Math.max(windowWidth, PAGE_WIDTH);
 }
 
-/** The widths the edges were dragged to. */
+/** The widths and heights the edges were dragged to. */
 export interface Widths {
 
     chat: number;
+
+    /** The drawer's height. */
+    drawer: number;
 }
 
 const WIDTHS_KEY = "eesha.widths";
 
-export const DEFAULT_WIDTHS: Widths = { chat: CHAT_WIDTH };
+export const DEFAULT_WIDTHS: Widths = { chat: CHAT_WIDTH, drawer: DRAWER_HEIGHT };
 
 export function clampWidth(width: number, min: number, max: number): number {
 
@@ -107,12 +139,12 @@ export function clampWidth(width: number, min: number, max: number): number {
 }
 
 /**
- * Whether the editor still gets its least room with the workspace panel
- * open: the window's width less the panel (when open) and the chat.
+ * Whether the editor still gets its least room with the panel open: the
+ * window's width less the icon bar, the panel (when open) and the chat.
  */
 export function editorFits(windowWidth: number, list: number | undefined, chat: number): boolean {
 
-    return windowWidth - (list ?? 0) - chat >= EDITOR_MIN;
+    return windowWidth - RAIL_WIDTH - (list ?? 0) - chat >= EDITOR_MIN;
 }
 
 /** The widths this browser kept, or the defaults. */
@@ -123,7 +155,10 @@ export function loadWidths(): Widths {
         const saved = JSON.parse(localStorage.getItem(WIDTHS_KEY) ?? "null") as Partial<Record<keyof Widths, unknown>> | null;
 
         if (saved && typeof saved === "object")
-            return { chat: typeof saved.chat === "number" ? clampWidth(saved.chat, CHAT_MIN, CHAT_MAX) : CHAT_WIDTH };
+            return {
+                chat: typeof saved.chat === "number" ? clampWidth(saved.chat, CHAT_MIN, CHAT_MAX) : CHAT_WIDTH,
+                drawer: typeof saved.drawer === "number" ? clampWidth(saved.drawer, DRAWER_MIN, DRAWER_MAX) : DRAWER_HEIGHT
+            };
 
     } catch {
 
@@ -148,11 +183,25 @@ export function saveWidths(widths: Widths): void {
 const PANELS_KEY = "eesha.panels";
 
 /**
- * The panel kept for this session in this browser tab (sessionStorage).
+ * The old layout's sections, as a reload kept them before the icon bar:
+ * where each one is now. AI changes moved to the drawer's Changes tab;
+ * This session to the agent's ⋯ menu, so the panel shows Sessions.
+ */
+const OLD_SECTIONS: Readonly<Record<string, { view?: View; drawer?: DrawerTab }>> = {
+    // In the old order, top to bottom.
+    sessions: { view: "sessions" },
+    files: { view: "files" },
+    git: { view: "git" },
+    changes: { drawer: "changes" },
+    session: {}
+};
+
+/**
+ * The layout kept for this session in this browser tab (sessionStorage).
  * Nothing when no session is named, nothing was kept, or what was kept
- * cannot be read. A section name that is not known any more is dropped.
- * When more than one section was kept open (from before only one could
- * open), only the top one stays open.
+ * cannot be read. A name that is not known any more falls back to the
+ * first load's choice. What the old layout kept (its open sections) is
+ * read into the new one - see OLD_SECTIONS.
  */
 export function loadPanels(chatId: string | undefined): PanelState | undefined {
 
@@ -161,14 +210,25 @@ export function loadPanels(chatId: string | undefined): PanelState | undefined {
 
     try {
 
-        const saved = JSON.parse(sessionStorage.getItem(`${PANELS_KEY}.${chatId}`) ?? "null") as { open?: unknown; folds?: unknown } | null;
+        const saved = JSON.parse(sessionStorage.getItem(`${PANELS_KEY}.${chatId}`) ?? "null") as { open?: unknown; view?: unknown; drawer?: unknown; folds?: unknown } | null;
 
-        if (!saved || typeof saved !== "object" || typeof saved.open !== "boolean" || !Array.isArray(saved.folds))
+        if (!saved || typeof saved !== "object" || typeof saved.open !== "boolean")
             return undefined;
 
-        const kept: unknown[] = saved.folds;
+        if (Array.isArray(saved.folds)) {
 
-        return { open: saved.open, folds: FOLDS.filter(fold => kept.includes(fold)).slice(0, 1) };
+            // Its sections top to bottom: the top one kept open wins.
+            const folds: unknown[] = saved.folds;
+            const top = Object.keys(OLD_SECTIONS).find(name => folds.includes(name));
+            const old = top ? OLD_SECTIONS[top] : undefined;
+
+            return { open: saved.open, view: old?.view ?? PANEL_ON_LOAD.view, ...(old?.drawer ? { drawer: old.drawer } : {}) };
+        }
+
+        const view = VIEWS.find(one => one === saved.view) ?? PANEL_ON_LOAD.view;
+        const drawer = DRAWER_TABS.find(one => one === saved.drawer);
+
+        return { open: saved.open, view, ...(drawer ? { drawer } : {}) };
 
     } catch {
 
@@ -176,7 +236,7 @@ export function loadPanels(chatId: string | undefined): PanelState | undefined {
     }
 }
 
-/** Keeps the session's panel for a reload of this browser tab. No session: nothing kept. */
+/** Keeps the session's layout for a reload of this browser tab. No session: nothing kept. */
 export function savePanels(chatId: string | undefined, state: PanelState): void {
 
     if (!chatId)
@@ -184,17 +244,17 @@ export function savePanels(chatId: string | undefined, state: PanelState): void 
 
     try {
 
-        sessionStorage.setItem(`${PANELS_KEY}.${chatId}`, JSON.stringify({ open: state.open, folds: state.folds }));
+        sessionStorage.setItem(`${PANELS_KEY}.${chatId}`, JSON.stringify({ open: state.open, view: state.view, ...(state.drawer ? { drawer: state.drawer } : {}) }));
 
     } catch {
 
-        // A browser that keeps nothing: the panel as on a first load after a reload.
+        // A browser that keeps nothing: the layout as on a first load after a reload.
     }
 }
 
 const PLACE_KEY = "eesha.panelPlace";
 
-/** The workspace the Sessions section showed last in this browser - for a page that has none of its own. */
+/** The workspace the Sessions view showed last in this browser - for a page that has none of its own. */
 export function loadPanelPlace(): string | undefined {
 
     try {
@@ -219,16 +279,16 @@ export function savePanelPlace(place: string): void {
     }
 }
 
-/** A group of the Sessions section that can be closed and stays closed across page loads. */
+/** A group of the Sessions view that can be closed and stays closed across page loads. */
 export type SessionGroupKey = "needs-you" | "waiting" | "specs" | "chats";
 
-/** In the order the Sessions section lists them. */
+/** In the order the Sessions view lists them. */
 const SESSION_GROUPS: readonly SessionGroupKey[] = ["needs-you", "waiting", "specs", "chats"];
 
 const CLOSED_GROUPS_KEY = "eesha.closedSessionGroups";
 
 /**
- * The groups of the Sessions section closed last time in this browser.
+ * The groups of the Sessions view closed last time in this browser.
  * Every row there is a link that loads a new page, so without this a
  * closed group would open again on the next click. Nothing saved, or
  * nothing that can be read: every group open.
@@ -261,7 +321,7 @@ export function saveClosedGroups(closed: readonly SessionGroupKey[]): void {
 
 const GIT_TREE_KEY = "eesha.gitTree";
 
-/** Whether the Git section showed its files as a tree last time. Nothing saved: the list. */
+/** Whether the Git view showed its files as a tree last time. Nothing saved: the list. */
 export function loadGitTree(): boolean {
 
     try {

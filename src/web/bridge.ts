@@ -1,4 +1,4 @@
-import { API, ToPage } from "../server/protocol";
+import { API, type ListAnswer, ToPage } from "../server/protocol";
 import { askNoticeLeave } from "./notices";
 import { chatAddress, chatInAddress, columnInAddress, goTo, pageInAddress } from "./pageRoute";
 
@@ -394,6 +394,27 @@ class Bridge {
 }
 
 export const bridge = new Bridge();
+
+/**
+ * Allow once or Deny on a permission card of another session, from the
+ * Other sessions popup - see `API.answerAsk`. The session is not opened.
+ * `{ ok: true }` when the session took the answer. `{ problem }` when
+ * not: `ALREADY_ANSWERED` when the card was answered already or is gone,
+ * else what went wrong, ready to show.
+ */
+export async function answerAsk(chatId: string, askId: string, answer: ListAnswer): Promise<{ ok: true } | { problem: string }> {
+
+    try {
+
+        const result = await bridge.request<{ ok?: boolean }>(API.answerAsk, { chatId, askId, answer });
+
+        return result.ok === true && !result.problem ? { ok: true } : { problem: result.problem ?? "The server did not take the answer." };
+
+    } catch {
+
+        return { problem: "Could not reach the server. Is it still running? (eesha status)" };
+    }
+}
 
 /** The stream of the page this column frame sits in - none outside a column, or when the page offers none. */
 function pageStream(): PageStream | undefined {

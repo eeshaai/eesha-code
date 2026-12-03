@@ -138,6 +138,24 @@ export function turnMessages(lines: readonly LogLine[]): Record<string, string> 
 }
 
 /**
+ * How many files the chat's turns changed, each counted once - deleted
+ * ones too, since the Changes tab lists them. A turn's files undone since
+ * do not count. The Changes tab's count and its head say this number.
+ */
+export function changedFileCount(lines: readonly LogLine[]): number {
+
+    const files = new Set<string>();
+
+    for (const turn of changedTurns(lines))
+        for (const repo of turn.repos)
+            for (const file of repo.changed.files)
+                if (!repo.undone.has(file.path))
+                    files.add(`${repo.changed.root}|${file.path}`);
+
+    return files.size;
+}
+
+/**
  * Every file a turn of the chat changed and that is still there, in path
  * order. The turns are read oldest first: a file a later turn deleted
  * drops out, and a turn's files undone since do not count. Kept files

@@ -570,6 +570,14 @@ export interface ChatRow {
     waiting?: string;
 
     /**
+     * The same question as `waiting`, for the Other sessions popup: its
+     * id, and for a permission card what it wants and which answers can
+     * be sent from the popup (see `API.answerAsk`). Set only when
+     * `waiting` is set.
+     */
+    ask?: ChatRowAsk;
+
+    /**
      * A turn ended while no tab showed the chat, and nobody opened it
      * since: how it ended. Kept by the running server only - gone after
      * a restart.
@@ -592,6 +600,40 @@ export interface ChatRow {
     /** A phase chat somebody typed a message into. Only these show under Recent. */
     typed?: true;
 }
+
+/** What a permission card wants to do: run a command, edit files, read files, use the web, or anything else. */
+export type AskTool = "command" | "edit" | "read" | "web" | "other";
+
+/** An answer the Other sessions popup can send to a permission card, without opening the session. */
+export type ListAnswer = "allow-once" | "deny";
+
+/** The question a waiting session is stopped on - see `ChatRow.ask`. */
+export type ChatRowAsk =
+
+    /** A permission card. */
+    | {
+        askId: string;
+        kind: "permission";
+        tool: AskTool;
+
+        /** The command, file, address or tool name, as one short line. */
+        text: string;
+
+        /**
+         * The card asks about a path outside the session's folders. `text`
+         * is then that path, not the command.
+         */
+        outside?: true;
+
+        /** The answers the popup may send for this card. Empty: only Open. */
+        answers: ListAnswer[];
+    }
+
+    /** A plain question from the agent. Only the session's own page can answer it. */
+    | { askId: string; kind: "question" };
+
+/** The `problem` `API.answerAsk` gives when the card was answered already, or is gone. */
+export const ALREADY_ANSWERED = "Already answered";
 
 /**
  * A session Kiro has that Eesha Code did not start - in the Kiro terminal
@@ -1713,6 +1755,17 @@ export const API = {
 
     /** `{ chatId, mark }` → `{ ok: true }` or `{ problem }`. Pins or archives a chat; `mark: null` puts it back in its folder. */
     markChat: "/api/chats/mark",
+
+    /**
+     * `{ chatId, askId, answer: ListAnswer }` → `{ ok: true }` or `{ problem }`.
+     * Answers a permission card of a waiting session from the Other
+     * sessions popup, without opening the session. It goes the same way as
+     * a click on the card in the session's own page: the thread gets the
+     * answer line, and a page showing the session sees the card answered.
+     * Deny sends no reason. `problem` is `ALREADY_ANSWERED` when the card
+     * was answered already or is gone.
+     */
+    answerAsk: "/api/chats/answer",
 
     /**
      * `{ view, chatIds, where }` → `{ ok: true }` or `{ problem }`. Deletes

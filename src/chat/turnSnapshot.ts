@@ -108,6 +108,53 @@ export function parseNameStatus(output: string): TurnChanges["files"] {
     return files;
 }
 
+/**
+ * Reads `git diff-tree --numstat -z` output: each file's lines added and
+ * removed, by path. Renames are off, so each row is "added<TAB>removed<TAB>path".
+ * A binary file has "-" for both and is left out: it has no lines.
+ */
+export function parseNumstat(output: string): Map<string, { added: number; removed: number }> {
+
+    const counts = new Map<string, { added: number; removed: number }>();
+
+    for (const row of output.split("\0")) {
+
+        const match = /^(\d+)\t(\d+)\t([\s\S]+)$/.exec(row);
+
+        if (match)
+            counts.set(match[3], { added: Number(match[1]), removed: Number(match[2]) });
+    }
+
+    return counts;
+}
+
+/**
+ * The same files with how many lines each gained and lost between the two
+ * snapshots. The counts are extra: when git cannot give them, the files
+ * come back as they were.
+ */
+export async function withLineCounts(root: string, before: string, after: string, files: TurnChanges["files"]): Promise<TurnChanges["files"]> {
+
+    if (!files.length)
+        return files;
+
+    try {
+
+        const counts = parseNumstat(await git(root, ["diff-tree", "-r", "-z", "--no-renames", "--numstat", before, after]));
+
+        return files.map(file => {
+
+            const count = counts.get(file.path);
+
+            return count ? { ...file, ...count } : file;
+        });
+
+    } catch {
+
+        return files;
+    }
+}
+
 /** Every file that differs between two snapshots. */
 export async function changedBetween(root: string, before: string, after: string): Promise<TurnChanges["files"]> {
 

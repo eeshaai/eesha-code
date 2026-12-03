@@ -526,7 +526,12 @@ export interface TurnChanges {
 
     after: string;
 
-    files: { path: string; status: "added" | "modified" | "deleted" }[];
+    /**
+     * `added` and `removed`: how many lines the turn added to the file and
+     * took out of it. Not set on a binary file, nor on lines saved before
+     * the counts were kept.
+     */
+    files: { path: string; status: "added" | "modified" | "deleted"; added?: number; removed?: number }[];
 }
 
 /** One choice the agent offered with a question. */

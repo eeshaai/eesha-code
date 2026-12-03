@@ -223,23 +223,23 @@ export async function addWorkspace(page: Page, folder: string): Promise<void> {
     await expect(dialog).toBeHidden();
 }
 
-/** The Sessions section of the workspace panel on the left. */
+/** The Sessions view of the panel on the left. */
 export function sessions(page: Page) {
 
     return page.getByRole("region", { name: "Sessions", exact: true });
 }
 
-/** Opens a section of the workspace panel - Git, File explorer - and waits until it is open. */
+/** Shows a view of the panel on the left - Git, Files - with its icon on the icon bar, and waits until it shows. */
 export async function openSection(page: Page, title: string): Promise<void> {
 
-    const toggle = page.getByRole("region", { name: title, exact: true }).locator(".eesha-fold__toggle");
+    const icon = page.getByRole("navigation", { name: "Views" }).getByRole("button", { name: title, exact: true });
 
-    await expect(toggle).toBeVisible();
+    await expect(icon).toBeVisible();
 
-    if (await toggle.getAttribute("aria-expanded") !== "true")
-        await toggle.click();
+    if (await icon.getAttribute("aria-pressed") !== "true")
+        await icon.click();
 
-    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(icon).toHaveAttribute("aria-pressed", "true");
 }
 
 /** The workspace picker in the header: the workspace's name, and its menu. */
@@ -255,7 +255,7 @@ export async function pickPlaceItem(page: Page, item: string): Promise<void> {
     await page.getByRole("menuitem", { name: item, exact: true }).click();
 }
 
-/** Makes a spec with New spec on the Sessions section's title row, on the page shown now. The spec opens as a tab. */
+/** Makes a spec with New spec on the Sessions view's title row, on the page shown now. The spec opens as a tab. */
 export async function newSpec(page: Page, name: string, ask = "Add a greeting"): Promise<void> {
 
     await sessions(page).getByRole("button", { name: "New spec" }).click();

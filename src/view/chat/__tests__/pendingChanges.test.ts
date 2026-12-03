@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { LogLine, TurnChanges } from "../../../core/models/run";
-import { agentChangedFiles, changedTurns, pendingChanges, turnMessages } from "../pendingChanges";
+import { agentChangedFiles, changedFileCount, changedTurns, pendingChanges, turnMessages } from "../pendingChanges";
 
 const turn = (before: string, after: string, files: TurnChanges["files"], root = "/repo"): TurnChanges => ({ root, before, after, files });
 
@@ -134,6 +134,25 @@ describe("changedTurns", () => {
         expect([...turns[0].repos[0].undone]).toEqual([]);
         expect([...turns[0].repos[1].undone]).toEqual(["z.ts"]);
         expect([...turns[1].repos[0].undone]).toEqual([]);
+    });
+});
+
+describe("changedFileCount", () => {
+
+    it("counts each file once, in every repository, deleted ones too", () => {
+
+        const again = turn("t2", "t3", [{ path: "a.ts", status: "modified" }]);
+
+        expect(changedFileCount([])).toBe(0);
+        expect(changedFileCount([line("files.changed", first), line("files.changed", second, [other]), line("files.changed", again)])).toBe(4);
+    });
+
+    it("leaves out files undone since", () => {
+
+        expect(changedFileCount([
+            line("files.changed", second),
+            line("files.undone", { ...second, files: [{ path: "b.ts", status: "added" }] })
+        ])).toBe(1);
     });
 });
 

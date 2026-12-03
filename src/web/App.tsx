@@ -1,15 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { ToChatView } from "../shared/chatMessages";
-import ChatPane from "../view/chat/ChatPane";
+import ChatPane, { type ChatProgress } from "../view/chat/ChatPane";
 import type { AgentFile } from "../view/chat/pendingChanges";
 import type { SessionConnector, SessionExtras } from "../view/chat/SessionPanel";
 import { CommandBlockContext } from "../view/commandBlock";
-import { AppFooter, AppHeader, AppShell, Button, type FileEntry, type FileSelection, HeaderButton, languageOf, LibraryMenu, Modal, PanelButton, PanelView, PopoverDefaults, SidePanel, UiIcon } from "../view/ui";
+import { elapsedText } from "../view/templates/runList";
+import { AppHeader, AppShell, Button, Drawer, ElapsedTimer, type FileEntry, type FileSelection, HeaderButton, IconBar, type IconBarItem, languageOf, LibraryMenu, type MenuEntry, Modal, PanelButton, PopoverDefaults, SidePanel, UiIcon } from "../view/ui";
 import { API, type UpgradedView, ChatInfo, ChatMark, ChatRow, type ConnectorCard, folderKey, GitDiffAsk, GitStatus, KiroRow, PromptRequest, ReviewFile, SearchHit, type SessionInfo, type SettingsView, type SpecSessionView, type StyleChat, type Workspace, workspaceKey, worktreeOpen } from "../server/protocol";
 import { focusSdd } from "../sdd/view/host";
 import { bridge } from "./bridge";
-import ChatList from "./ChatList";
+import ChatList, { useSpecs } from "./ChatList";
 import { CommandBlock } from "./CommandBlock";
 import { type Aliases, baseName, folderName, listOrder, namesOf, NO_ALIASES } from "./chatGroups";
 import { PromptDialog, ReviewDialog, ShortcutsDialog, Toast, Toasts } from "./Dialogs";
@@ -21,14 +22,16 @@ import FilesPane from "./FilesPane";
 import FindFileDialog from "./FindFileDialog";
 import FolderPicker from "./FolderPicker";
 import GitPane from "./GitPane";
-import Fold from "./Fold";
 import { chatAddress, evalAddress, FIRST_SECTION, goTo, pageInAddress, sddInAddress, setAddressBook, type SettingsSection, settingsAddress, showsFeatures, specInAddress, type SpecInAddress, workspaceAddress, workspaceInAddress } from "./pageRoute";
-import { CHAT_MAX, CHAT_MIN, editorFits, type Fold as FoldName, loadPanels, loadWidths, NAV_MAX, NAV_MIN, PAGE_MIN, PAGE_WIDTH, PANEL_ON_LOAD, pageWidth, type PanelState, savePanels, saveWidths, showFold, toggleFold, Widths } from "./sideState";
+import { CHAT_MAX, CHAT_MIN, DRAWER_MAX, DRAWER_MIN, type DrawerTab, editorFits, loadPanels, loadWidths, NAV_MAX, NAV_MIN, PAGE_MIN, PAGE_WIDTH, PANEL_ON_LOAD, pageWidth, type PanelState, pickDrawer, pickView, savePanels, saveWidths, type View, Widths } from "./sideState";
 import { noticeText, pageTitle, showNotice } from "./notices";
 import CopyStyleDialog from "./CopyStyleDialog";
 import WriteStyleDialog from "./WriteStyleDialog";
 import { StyleCheckCard, StyleLine, useStyleCheck } from "./StyleCheck";
 import NewSpecDialog from "./NewSpecDialog";
+import PageFooter, { type FooterSpec } from "./PageFooter";
+import { askText, phaseLabel } from "./sideViewFacts";
+import SpecsPane from "./SpecsPane";
 import { readWatched, specOfFiles, type WatchedSpec, writeWatched } from "./widgets/watchedSpec";
 import { readStyleChat, styleChanges, writeStyleChat } from "./widgets/styleChat";
 import { lastSpecChat } from "./workspaceView";
@@ -49,15 +52,16 @@ import { type SddPlace, sddPlace } from "./workspacePick";
 
 /*
  * The Eesha Code page. Top to
- * bottom: a header (the name, Search, More, Settings), then the page,
- * then a footer line.
+ * bottom: a header (the name, the workspace, Search, More), then the
+ * page, then the footer (PageFooter.tsx).
  *
- * With a session open, left to right: the workspace panel - its
- * sections Sessions, Files, AI changes, Git and This session, see
- * sideState.ts - then one header row over the chat. The AI button at the
- * left of the header shows or hides the workspace panel. When a file, a
- * diff, a spec or the logs open, the editor takes the middle and the chat
- * moves to the right at its own width.
+ * With a session open, left to right: the icon bar, the panel with the
+ * one view it picked (Sessions, Specs, Files or Git - see sideState.ts),
+ * then the agent pane: the chat and its tabs Changes, Plan and Session,
+ * with the message box at the bottom on every tab. When a file, a diff
+ * or a spec opens, the editor takes the middle and the agent pane moves
+ * to the right at its own width. The drawer (jobs and logs) opens under
+ * the editor, or under the agent pane when no editor shows.
  *
  * Nothing of this is kept across a reload: a reload shows the session's
  * chat full screen. Moving to another session, to the start page or to
@@ -213,14 +217,6 @@ function specTabOf(what: TabWhat | undefined): SpecInAddress | undefined {
     return what?.kind === "spec" ? { spec: what.spec, ...(what.folder ? { folder: what.folder } : {}) } : undefined;
 }
 
-/** How a phase chat's line names its phase: `implement@wave:2` is "implement" - one chat holds every wave. */
-function phaseName(phase: string): string {
-
-    const at = phase.indexOf("@");
-
-    return at < 0 ? phase : phase.slice(0, at);
-}
-
 /**
  * Whether this page load has told about the chats waiting for an answer
  * yet. Kept outside the page: a move with no page load draws the page
@@ -343,9 +339,9 @@ export default function App() {
     const [keptPanels] = useState(() => oldSpecLink || workspacePage || settings ? undefined : loadPanels(bridge.chatId));
 
     /**
-     * The workspace panel on the left: whether it shows, and which of its
-     * sections are open. A session's reload uses what it kept; otherwise
-     * PANEL_ON_LOAD.
+     * The layout a session keeps: whether the panel on the left shows and
+     * which view it shows, and the drawer's tab. A session's reload uses
+     * what it kept; otherwise PANEL_ON_LOAD.
      */
     const [panelState, setPanelState] = useState<PanelState>(() => keptPanels ?? PANEL_ON_LOAD);
 
@@ -373,10 +369,10 @@ export default function App() {
 
     }, [oldSpecLink]);
 
-    /** The workspace panel shows. */
+    /** The panel on the left shows. */
     const listOpen = panelState.open;
 
-    /** Shows or hides the workspace panel. */
+    /** Shows or hides the panel on the left. */
     const setListOpen = useCallback((open: boolean | ((now: boolean) => boolean)) =>
         setPanelState(now => ({ ...now, open: typeof open === "function" ? open(now.open) : open })), []);
 
@@ -388,17 +384,21 @@ export default function App() {
 
     }, [chatId, panelState, oldSpecLink, workspacePage, settings]);
 
-    /** The sections opened once: their panes stay drawn (hidden) while closed, so they keep their open folders. */
-    const [visited, setVisited] = useState<ReadonlySet<FoldName>>(() => new Set(panelState.folds));
+    /** The views shown once: their panes stay drawn (hidden) while another view shows, so they keep their open folders. */
+    const [visited, setVisited] = useState<ReadonlySet<View>>(() => new Set([panelState.view]));
 
     useEffect(() => {
 
-        const fresh = panelState.folds.filter(fold => !visited.has(fold));
+        if (!visited.has(panelState.view))
+            setVisited(current => new Set([...current, panelState.view]));
 
-        if (fresh.length)
-            setVisited(current => new Set([...current, ...fresh]));
+    }, [panelState.view, visited]);
 
-    }, [panelState.folds, visited]);
+    /** The footer's open popup, by key - one at a time on the whole footer. */
+    const [footerPop, setFooterPop] = useState<string | undefined>();
+
+    /** The jobs and wakeups, the running turn and the changed files, as the chat says them - for the head and the drawer's counts. */
+    const [progress, setProgress] = useState<ChatProgress>({ background: 0 });
 
     /** The editor was hidden with Hide editor. Its tabs stay open. */
     const [editorHidden, setEditorHidden] = useState(false);
@@ -436,14 +436,17 @@ export default function App() {
     /** The word in front of the tab's title after a notice - "Done", "Question" - until the page is used again. */
     const [mark, setMark] = useState<string | undefined>();
 
-    /** Where the chat view draws the AI changes list (its section on the left) and the log (Logs tab). */
+    /** The Session details window, opened from the ⋯ menu at the top of the agent pane, and where the chat view draws into it. */
+    const [detailsOpen, setDetailsOpen] = useState(false);
+    const [detailsBody, setDetailsBody] = useState<HTMLElement | null>(null);
+
+    /** Where the chat view draws the drawer's tabs Changes, Jobs and Logs, and its own footer items. */
     const [changesBody, setChangesBody] = useState<HTMLElement | null>(null);
+    const [jobsBody, setJobsBody] = useState<HTMLElement | null>(null);
     const [logsBody, setLogsBody] = useState<HTMLElement | null>(null);
+    const [footerBody, setFooterBody] = useState<HTMLElement | null>(null);
 
-    /** Where the chat view draws the This session section, on the left. */
-    const [sessionBody, setSessionBody] = useState<HTMLElement | null>(null);
-
-    /** What the Session panel shows that the chat view does not know - read while the panel is open. */
+    /** What the Session details show that the chat view does not know - read while the window is open. */
     const [sessionInfo, setSessionInfo] = useState<SessionInfo | undefined>();
     const [connectorCards, setConnectorCards] = useState<ConnectorCard[] | undefined>();
     const [toolsOff, setToolsOff] = useState<Record<string, string[]> | undefined>();
@@ -483,9 +486,9 @@ export default function App() {
     layout.current = { listOpen, navWidth, widths };
 
     /**
-     * Opens a file, a diff or the logs as a tab, and shows the editor. When
-     * the editor would get less than its least room, the workspace panel
-     * closes by itself.
+     * Opens a file, a diff or a spec as a tab, and shows the editor. When
+     * the editor would get less than its least room, the panel on the
+     * left closes by itself.
      */
     const open = useCallback((what: TabWhat, title: string, tip: string, keep: boolean) => {
 
@@ -531,17 +534,14 @@ export default function App() {
 
     const marks = useMemo(() => gitMarks(repos), [repos]);
 
-    /** The chat's log as a tab. Open: it shows, or closes when it already shows. */
-    const toggleLogs = useCallback(() => {
+    /** The chat's log in the drawer: it opens there, or the drawer closes when it already shows it. */
+    const toggleLogs = useCallback(() => setPanelState(now => pickDrawer(now, "logs")), []);
 
-        const id = tabId({ kind: "logs" });
+    /** The drawer's Jobs tab: it opens, or the drawer closes when it already shows it. */
+    const toggleJobs = useCallback(() => setPanelState(now => pickDrawer(now, "jobs")), []);
 
-        if (tabs.active === id && !editorHidden)
-            setTabs(current => closeTab(current, id));
-        else
-            open({ kind: "logs" }, "Logs", "This session's log lines", true);
-
-    }, [tabs.active, editorHidden, open]);
+    /** "See all changes": the drawer opens on every turn's changed files. Already there: it stays. */
+    const showChanges = useCallback(() => setPanelState(now => ({ ...now, drawer: "changes" })), []);
 
     /**
      * The page's workspace, for SDD: a workspace page's own; on a
@@ -592,7 +592,6 @@ export default function App() {
             ask?.scrollIntoView({ block: "nearest" });
             target?.focus();
         },
-        setLogsBody,
         // A question waits in the chat beside the spec, and that chat is
         // the spec's: its phase chat, or a chat tied to it.
         chatWaits: what => {
@@ -729,13 +728,13 @@ export default function App() {
 
     /**
      * The workspaces whose specs this tab shows: those of its spec tabs,
-     * and the page's own while the Sessions section lists its specs. A spec's notice
+     * and the page's own while the Sessions or Specs view lists its specs. A spec's notice
      * (`eesha.sddNote`) is shown only here. Kept in a ref so the page's
      * message handler, set up once, reads the current one.
      */
     const sddShowing = useRef<(string | undefined)[]>([]);
 
-    sddShowing.current = [listOpen && panelState.folds.includes("sessions") ? sddShown?.key : undefined, ...tabs.tabs.flatMap(tab => tab.what.kind === "spec" ? [tab.what.workspace] : [])];
+    sddShowing.current = [listOpen && (panelState.view === "sessions" || panelState.view === "specs") ? sddShown?.key : undefined, ...tabs.tabs.flatMap(tab => tab.what.kind === "spec" ? [tab.what.workspace] : [])];
 
     useEffect(() => {
 
@@ -1176,11 +1175,25 @@ export default function App() {
     /** The editor takes the whole row now. */
     const maximized = besideHidden && editorBeside;
 
-    /** A section of the workspace panel is on screen: the panel shows, the section is open, and nothing is maximized. */
-    const foldShown = (fold: FoldName): boolean => listOpen && !maximized && panelState.folds.includes(fold);
+    /**
+     * The views the icon bar offers now: Specs on a page with a workspace,
+     * Files with a session, Git with a session that has a folder.
+     */
+    const views: View[] = [
+        "sessions",
+        ...(!settings && sddShown ? ["specs" as const] : []),
+        ...(chatOn ? ["files" as const] : []),
+        ...(chatOn && hasFolder ? ["git" as const] : [])
+    ];
 
-    /** A section only a session has - Files, AI changes, Git, This session - is on screen. */
-    const chatFold = (fold: FoldName): boolean => chatOn && foldShown(fold);
+    /** The view the panel shows: the one picked, or Sessions while the picked one is not offered here. */
+    const view: View = views.includes(panelState.view) ? panelState.view : "sessions";
+
+    /** A view is on screen: the panel shows it, and nothing is maximized. */
+    const viewShown = (one: View): boolean => listOpen && !maximized && view === one;
+
+    /** The agent pane shows: a session, not hidden behind a maximized editor. */
+    const agentShown = chatOn && !(editorShown && besideHidden);
 
     // The address's spec tab opens once the page knows its workspace - the
     // session's, or the workspace page's - at the phase of the chat beside
@@ -1230,11 +1243,11 @@ export default function App() {
 
     }, [tabs, specRestored, chatsLoaded, chats, settings, oldSpecLink, unknown, chatId, workspacePage, workspaceAt, sddWorkspace]);
 
-    // The server watches the chat's repositories while the Git section,
-    // the Files section (its git colors) or a git tab is open, and says when
-    // one changed. Turned on again when the stream comes back: the server
+    // The server watches the chat's repositories while the Git view, the
+    // Files view (its git colors) or a git tab is open, and says when one
+    // changed. Turned on again when the stream comes back: the server
     // may have restarted.
-    const watchGit = chatOn && (chatFold("git") || chatFold("files") || tabs.tabs.some(tab => tab.what.kind === "git"));
+    const watchGit = chatOn && (viewShown("git") || viewShown("files") || tabs.tabs.some(tab => tab.what.kind === "git"));
     const watchKey = chat ? [chat.chatId, ...chat.folders].join("|") : "";
 
     useEffect(() => {
@@ -1256,7 +1269,7 @@ export default function App() {
     }, [watchGit, watchKey]);
 
     // The footer's branch: the page reads the repositories itself, so the
-    // branch shows without the Git or Files section ever opened.
+    // branch shows without the Git or Files view ever opened.
     // Read again when the session or its folders change, when a turn ends
     // (the agent may have switched branch) and when the stream comes back.
     // The panels' own reads update it too.
@@ -1294,8 +1307,8 @@ export default function App() {
         wasRunning.current = running;
     }, [running, hasFolderNow]);
 
-    /** Another session waits for an answer, or works - the AI button's dot while the Sessions section is not on screen. Waiting wins. */
-    const othersWaiting = chats.some(row => row.chatId !== chatId && row.waiting !== undefined);
+    /** How many other sessions wait for an answer - the Sessions icon's count - and whether one works - its dot. */
+    const othersWaiting = chats.filter(row => row.chatId !== chatId && row.waiting !== undefined).length;
     const othersWorking = chats.some(row => row.chatId !== chatId && row.working);
 
     /** The file the open tab shows - its row is marked in Files. */
@@ -1319,14 +1332,14 @@ export default function App() {
     }, [specPaneChat, specBesidePage]);
     const currentFile = activeTab?.what.kind === "file" ? activeTab.what.path : undefined;
 
-    /** The Logs tab shows. */
-    const logsShown = editorShown && activeTab?.what.kind === "logs";
+    /** The drawer is open on Logs. */
+    const logsShown = chatOn && panelState.drawer === "logs";
 
-    // The This session section's own reads: the steering files and the MCP
+    // The Session details' own reads: the steering files and the MCP
     // servers Eesha Code sends, the connectors, and the tools the settings
-    // turn off. Read when the section opens, when the session or its
+    // turn off. Read when the window opens, when the session or its
     // folders change, and when a turn ends.
-    const sessionOpen = chatFold("session");
+    const sessionOpen = chatOn && detailsOpen;
 
     useEffect(() => {
 
@@ -1354,39 +1367,43 @@ export default function App() {
     }, [sessionOpen, watchKey, running]);
 
     const sessionExtras = useMemo((): SessionExtras => ({
-        folders: chat?.folders ?? [],
         ...(toolsOff ? { toolsOff } : {}),
         ...(sessionInfo ? { sentServers: sessionInfo.sentServers, instructionFiles: sessionInfo.instructionFiles } : {}),
         ...(connectorCards ? { connectors: connectorCards.map(sessionConnector) } : {}),
-        onEditFolders: () => setEditing(true),
         connectorsHref: settingsAddress("connectors"),
         runtimesHref: settingsAddress("runtimes")
-    }), [chat, toolsOff, sessionInfo, connectorCards]);
+    }), [toolsOff, sessionInfo, connectorCards]);
 
     /**
-     * A key or a button that asks for a section of the workspace panel:
-     * the panel shows with it open, or it closes when it is on screen.
-     * Maximized, the panel is hidden: the maximize ends and the section
-     * shows, rather than toggling one you cannot see.
+     * A view's icon or key: the panel shows that view, or hides when it
+     * shows it already. Maximized, the panel is hidden: the maximize ends
+     * and the view shows, rather than hiding one you cannot see.
      */
-    const pickFold = useCallback((fold: FoldName) => {
+    const pickPanelView = useCallback((one: View) => {
 
         if (maximized) {
 
             setBesideHidden(false);
-            setPanelState(now => ({ open: true, folds: now.folds.includes(fold) ? now.folds : showFold(now, fold).folds }));
+            setPanelState(now => ({ ...now, open: true, view: one }));
 
             return;
         }
 
-        setPanelState(now => showFold(now, fold));
+        // The view on screen is `view`, which may stand in for one not offered here.
+        setPanelState(now => pickView({ ...now, view }, one));
 
-    }, [maximized]);
+    }, [maximized, view]);
+
+    /** The next other session that waits for an answer, after this one in the list's order. */
+    const nextWaiting = (): ChatRow | undefined => {
+
+        const order = listOrder(chats, workspaces);
+        const at = order.findIndex(row => row.chatId === chatId);
+
+        return [...order.slice(at + 1), ...order.slice(0, Math.max(at, 0))].find(row => row.chatId !== chatId && row.waiting !== undefined);
+    };
 
     const mod = modName(isMac());
-
-    /** A section's head clicked: it opens, or closes. */
-    const toggle = (fold: FoldName): void => setPanelState(now => toggleFold(now, fold));
 
     // The keys, read in the capture phase so a control with the focus
     // cannot swallow them first. They act on what is on screen now - the
@@ -1420,7 +1437,11 @@ export default function App() {
         const typing = target?.closest("input, textarea, [contenteditable=true]") !== null && target !== null;
 
         // Option+arrows move the cursor by paragraph in a Mac text box.
-        if (mac && typing && (shortcut === "previousChat" || shortcut === "nextChat"))
+        if (mac && typing && (shortcut === "previousChat" || shortcut === "nextChat" || shortcut === "nextWaiting"))
+            return;
+
+        // In the editor, Alt+Shift+Down copies the line down.
+        if (shortcut === "nextWaiting" && target?.closest(".eesha-editor-column"))
             return;
 
         // Esc stops the turn only from the chat's message box, with no
@@ -1468,7 +1489,7 @@ export default function App() {
                 if (settings)
                     return;
 
-                // Maximized: the layout comes back with the panel shown - see `pickFold`.
+                // Maximized: the layout comes back with the panel shown - see `pickPanelView`.
                 if (maximized) {
 
                     setBesideHidden(false);
@@ -1484,14 +1505,14 @@ export default function App() {
             case "files":
 
                 if (chatOn)
-                    pickFold("files");
+                    pickPanelView("files");
 
                 return;
 
             case "git":
 
                 if (chatOn && hasFolder)
-                    pickFold("git");
+                    pickPanelView("git");
 
                 return;
 
@@ -1501,6 +1522,25 @@ export default function App() {
                     toggleLogs();
 
                 return;
+
+            case "drawer":
+
+                if (chatOn)
+                    setPanelState(now => now.drawer ? pickDrawer(now, now.drawer) : pickDrawer(now, "jobs"));
+
+                return;
+
+            case "nextWaiting": {
+
+                const next = nextWaiting();
+
+                if (next)
+                    openChat(next.chatId);
+                else
+                    addToast("No other session is waiting for you.");
+
+                return;
+            }
 
             case "findFile":
 
@@ -1700,10 +1740,20 @@ export default function App() {
                         <ChatPane
                             emptyText="What should the agent work on?"
                             side={{
-                                ...(chatFold("changes") && changesBody ? { changes: changesBody } : {}),
+                                ...(chatOn && panelState.drawer === "changes" && changesBody ? { changes: changesBody } : {}),
                                 ...(logsShown && logsBody ? { logs: logsBody } : {}),
-                                ...(sessionOpen && sessionBody ? { session: sessionBody } : {})
+                                ...(sessionOpen && detailsBody ? { details: detailsBody } : {}),
+                                ...(jobsBody ? { jobs: jobsBody } : {}),
+                                ...(footerBody ? { footer: footerBody } : {})
                             }}
+                            footer={{
+                                ...(footerPop ? { open: footerPop } : {}),
+                                onOpen: setFooterPop,
+                                jobsShown: panelState.drawer === "jobs",
+                                onJobs: toggleJobs
+                            }}
+                            onProgress={setProgress}
+                            onAllChanges={showChanges}
                             sessionExtras={sessionExtras}
                             onAgentFiles={setAgentFiles}
                             onTurnMessages={setTurnMessages}
@@ -1745,12 +1795,13 @@ export default function App() {
     const headerPlace = useShownPlace(chats, workspaces, herePlace);
 
     /**
-     * The repository the footer names the branch of: the one the session's
+     * The repository the footer and the header name the branch of: the one the session's
      * first folder is in (the folder itself or a folder above it), else the
      * first one read. `repos` only ever holds this session's repositories.
      */
     const firstFolder = chat?.folders[0] ? pathKey(chat.folders[0]) : undefined;
-    const branch = (firstFolder ? repos.find(repo => firstFolder === pathKey(repo.root) || firstFolder.startsWith(`${pathKey(repo.root)}/`)) : undefined)?.branch ?? repos[0]?.branch;
+    const branchRepo = (firstFolder ? repos.find(repo => firstFolder === pathKey(repo.root) || firstFolder.startsWith(`${pathKey(repo.root)}/`)) : undefined) ?? repos[0];
+    const branch = branchRepo?.branch;
 
     /**
      * Over a session, only while something is hidden: the button that
@@ -1813,33 +1864,102 @@ export default function App() {
 
     }, [specRestored, link, specsAt, chat, tabs.tabs, openSpecTab]);
 
+    // A phase chat's phase by the name its spec's style gives it - read
+    // from the spec list, the same one the Sessions view reads.
+    const { specs: linkSpecs } = useSpecs(link ? sddWorkspace : undefined);
+    const linkPhase = link ? phaseLabel(linkSpecs, link.spec, link.folder, link.phase) : undefined;
+
+    /** This session's row in the list: its pin or archive mark, and the question it waits on. None until it is saved. */
+    const chatRow = chat ? chats.find(row => row.chatId === chat.chatId) : undefined;
+
+    /** The ⋯ menu of the agent pane's head: Session details, then what the list's row menu offers, and Export. */
+    const sessionMenu: MenuEntry[] = chat
+        ? [
+            { label: "Session details", icon: "wrench", onSelect: () => setDetailsOpen(true) },
+            "divider",
+            { label: "Rename", icon: "edit", onSelect: () => bridge.toChat({ type: "renameChat", chatId: chat.chatId }) },
+            {
+                label: "Export", icon: "download",
+                ...(listed ? { onSelect: () => void exportChat() } : { disabled: true, reason: "Nothing to export yet" })
+            },
+            ...(chatRow
+                ? [
+                    ...(chatRow.mark === "archived"
+                        ? []
+                        : [chatRow.mark === "pinned"
+                            ? { label: "Unpin", icon: "pin" as const, onSelect: () => void markChat(chat.chatId, null) }
+                            : { label: "Pin", icon: "pin" as const, onSelect: () => void markChat(chat.chatId, "pinned") }]),
+                    chatRow.mark === "archived"
+                        ? { label: "Unarchive", icon: "unarchive" as const, onSelect: () => void markChat(chat.chatId, null) }
+                        : { label: "Archive", icon: "archive" as const, onSelect: () => void markChat(chat.chatId, "archived") },
+                    "divider" as const,
+                    { label: "Delete", icon: "delete" as const, danger: true, onSelect: () => void deleteRow(chat.chatId) }
+                ]
+                : [])
+        ]
+        : [];
+
     /**
-     * The line over the chat's thread while its spec is not beside it: a
-     * phase chat says whose phase it is; a normal chat says which spec it
-     * is tied to. Open spec brings the spec back. There is no untie.
+     * The head of the agent pane. The session's name; under it, the spec
+     * it belongs to - a phase chat's, or the one a normal chat is tied to
+     * - with Open spec while that spec is not beside it (there is no
+     * untie). Then where its turn stands: "Needs you" while the agent
+     * waits on an answer, "Working" with the time while a turn runs, and
+     * nothing when it is idle. Then the session's menu.
      */
-    const phaseLine = lineSpec && lineTab && !lineSpecShown
+    // The list's name first: the chat's own is not sent again when the
+    // first message names the session.
+    const headTitle = chatRow?.title || chat?.title || "New session";
+
+    const agentHead = chatOn && chat
         ? (
-            <div className="eesha-phase-line">
-                <UiIcon name="checklist" size="sm" />
-                {link
+            <div className="eesha-agent__head">
+                <div className="eesha-agent__head-text">
+                    <strong className="eesha-agent__name" title={headTitle}>{headTitle}</strong>
+                    {lineSpec && lineTab
+                        ? (
+                            <span className="eesha-agent__sub">
+                                {link
+                                    ? (
+                                        <span className="eesha-agent__sub-text" title={`SDD made this session for the ${linkPhase} phase of spec ${link.spec}`}>
+                                            Phase chat · <strong>{link.spec}</strong> · {linkPhase}
+                                        </span>
+                                    )
+                                    : (
+                                        <span className="eesha-agent__sub-text" title={`This chat worked with spec ${lineSpec.spec}. Its phases are on the spec's page.`}>
+                                            Tied to spec <strong>{lineSpec.spec}</strong>
+                                        </span>
+                                    )}
+                                {specsAt && !lineSpecShown
+                                    ? (
+                                        <button type="button" className="eesha-agent__open-spec" onClick={() => openSpecTab(specsAt, lineTab, link?.phase)}>
+                                            Open spec
+                                        </button>
+                                    )
+                                    : null}
+                            </span>
+                        )
+                        : null}
+                </div>
+                {chatRow?.waiting !== undefined
                     ? (
-                        <span className="eesha-phase-line__text" title={`SDD made this session for the ${phaseName(link.phase)} phase of spec ${link.spec}`}>
-                            Phase chat of spec <strong>{link.spec}</strong> · {phaseName(link.phase)}
+                        // The question itself is in the thread below.
+                        <span className="eesha-agent__state eesha-agent__state--waiting" title={askText(chatRow.ask, chatRow.waiting)}>
+                            Needs you
                         </span>
                     )
-                    : (
-                        <span className="eesha-phase-line__text" title={`This chat worked with spec ${lineSpec.spec}. Its phases are on the spec's page.`}>
-                            Tied to spec <strong>{lineSpec.spec}</strong>
-                        </span>
-                    )}
-                {specsAt
-                    ? (
-                        <Button type="button" size="sm" variant="secondary" fill="outline" onClick={() => openSpecTab(specsAt, lineTab, link?.phase)}>
-                            Open spec
-                        </Button>
-                    )
-                    : null}
+                    : progress.working !== undefined
+                        ? (
+                            <span className="eesha-agent__state eesha-agent__state--working" title="A turn is running">
+                                Working · <ElapsedTimer active since={progress.working} format={elapsedText} />
+                            </span>
+                        )
+                        : null}
+                <LibraryMenu
+                    ariaLabel="Session actions"
+                    placement="bottom"
+                    items={sessionMenu}
+                    trigger={<PanelButton icon="more" label="Session actions" onClick={() => undefined} />} />
             </div>
         )
         : null;
@@ -1861,10 +1981,39 @@ export default function App() {
         )
         : null;
 
-    /** The AI button's dot: another session waits or works, and the Sessions section is not on screen. */
-    const aiDot = !foldShown("sessions") && (othersWaiting || othersWorking) ? (othersWaiting ? "waiting" : "working") : undefined;
+    /**
+     * The drawer: every turn's changed files, the chat's background jobs
+     * and wakeups, and its log. Under the editor when one shows, else
+     * under the agent pane. Drawn (hidden) while closed, so the chat keeps
+     * drawing into it.
+     */
+    const drawer = chatOn
+        ? (
+            <Drawer
+                tabs={[
+                    { key: "changes", label: "Changes", ...(progress.changed ? { count: progress.changed } : {}) },
+                    { key: "jobs", label: "Jobs", ...(progress.background ? { count: progress.background } : {}) },
+                    { key: "logs", label: "Logs" }
+                ]}
+                active={panelState.drawer ?? "jobs"}
+                onPick={key => setPanelState(now => ({ ...now, drawer: key as DrawerTab }))}
+                onClose={() => setPanelState(({ drawer: _closed, ...rest }) => rest)}
+                closeTitle={`Close (${mod}+J)`}
+                height={widths.drawer}
+                min={DRAWER_MIN}
+                max={DRAWER_MAX}
+                onHeight={height => setWidths(current => ({ ...current, drawer: height }))}
+                label="Height of the drawer"
+                hidden={!panelState.drawer}
+                className="eesha-drawer">
+                <div className="eesha-drawer__body" hidden={panelState.drawer !== "changes"} ref={setChangesBody} />
+                <div className="eesha-drawer__body" hidden={panelState.drawer !== "jobs"} ref={setJobsBody} />
+                <div className="eesha-drawer__body eesha-logs" hidden={panelState.drawer !== "logs"} ref={setLogsBody} />
+            </Drawer>
+        )
+        : null;
 
-    /** The editor's column, between the workspace panel and the chat (or the workspace page). */
+    /** The editor's column, between the panel on the left and the agent pane (or the workspace page). A session's drawer opens at its foot. */
     const editorColumn = (beside: string) => (
         <div className="eesha-editor-column">
             <EditorArea
@@ -1878,33 +2027,18 @@ export default function App() {
                 beside={beside}
                 maximized={besideHidden}
                 onMaximize={() => setBesideHidden(now => !now)} />
+            {editorShown ? drawer : null}
         </div>
     );
 
-    /** Where New spec makes its spec: the workspace picked in the Sessions section, else the page's own. */
+    /** Where New spec makes its spec: the workspace picked in the Sessions view, else the page's own. */
     const specPlace = newSpecIn?.place ?? sddShown;
 
     const header = (
         <AppHeader
             start={!settings
                 ? (
-                    <>
-                    <HeaderButton
-                        label="Workspace panel"
-                        title={`${listOpen && !maximized ? "Hide" : "Show"} the workspace panel: sessions, specs, files, git (${mod}+B)`}
-                        icon="chat"
-                        pressed={listOpen && !maximized}
-                        dot={aiDot}
-                        dotLabel={aiDot === "waiting" ? "another session is waiting for you" : "another session is working"}
-                        onClick={() => {
-                            if (maximized) {
-                                setBesideHidden(false);
-                                setListOpen(true);
-                            }
-                            else
-                                setListOpen(now => !now);
-                        }} />
-                    {/* After the name, by its style (frame.scss): the header's order is the panel button, the name, then the workspace. */}
+                    // After the name, by its style (frame.scss): the header's order is the name, then the workspace.
                     <WorkspacePicker
                         chats={chats}
                         aliases={aliases}
@@ -1919,7 +2053,6 @@ export default function App() {
                         onArchiveWorkspace={(key, archived) => void archiveWorkspace(key, archived)}
                         onAlias={(folder, key) => setAliasFor({ folder, ...(key ? { key } : {}) })}
                         onDeleteMany={(ids, where) => void deleteMany(ids, where)} />
-                    </>
                 )
                 : undefined}
             name="Eesha Code"
@@ -1943,48 +2076,97 @@ export default function App() {
                                 trigger={<HeaderButton label="More" icon="more" />} />
                         )
                         : <HeaderButton label="Keyboard shortcuts" title={`Keyboard shortcuts (${mod}+/)`} aria-haspopup="dialog" icon="keyboard" onClick={() => setShortcuts(true)} />}
-                    <HeaderButton label="Settings" href={settingsAddress()} current={settings} icon="settings" />
                 </>
             } />
     );
 
+    /** The spec this session works on, for the footer: its phase chat's, or the one it is tied to. */
+    const footerSpec: FooterSpec | undefined = lineSpec && sddWorkspace
+        ? { workspace: sddWorkspace, spec: lineSpec.spec, ...(lineSpec.folder ? { folder: lineSpec.folder } : {}), ...(link ? { phase: link.phase, ...(linkPhase ? { phaseLabel: linkPhase } : {}) } : {}) }
+        : undefined;
+
+    /** The Git view, shown - not hidden when it shows already, as its icon does. */
+    const showGit = () => {
+
+        setBesideHidden(false);
+        setPanelState(now => ({ ...now, open: true, view: "git" }));
+    };
+
     const footer = (
-        <AppFooter
-            start={chat && !settings ? <span title={chat.folders.join("\n")}>{folderLabel}{branch ? ` · ${branch}` : ""}</span> : undefined}
-            end={
-                <>
-                    {window.location.port ? <span title="The port this page is served on">port {window.location.port}</span> : null}
-                    {version
-                        ? (
-                            <button
-                                type="button"
-                                className="eesha-footer-version"
-                                disabled={building}
-                                title={install === "source" ? `Eesha Code ${version}, run from source - build and restart` : `Eesha Code ${version} - check for updates`}
-                                onClick={() => install === "source" ? void buildAndRestart() : setUpdateOpen(true)}>
-                                {building ? "building…" : `v${version}`}
-                            </button>
-                        )
-                        : null}
-                    <a
-                        className="eesha-footer-github"
-                        href={REPO_URL}
-                        target="_blank"
-                        rel="noreferrer"
-                        aria-label="Eesha Code on GitHub"
-                        title="Eesha Code on GitHub">
-                        <UiIcon name="github" size="custom" />
-                    </a>
-                </>
-            } />
+        <PageFooter
+            {...(chat && !settings ? { chat } : {})}
+            aliases={aliases}
+            folderLabel={folderLabel}
+            {...(chatOn && branchRepo ? { repo: branchRepo } : {})}
+            agentFiles={agentFiles}
+            chats={chats}
+            {...(chatId ? { chatId } : {})}
+            onOpenChat={openChat}
+            {...(footerSpec ? { spec: footerSpec } : {})}
+            {...(specsAt && lineTab ? { onOpenSpec: () => openSpecTab(specsAt, lineTab, link?.phase) } : {})}
+            {...(chatOn ? { onEditFolders: () => setEditing(true), chatSlot: setFooterBody, logs: { shown: logsShown, onClick: toggleLogs } } : {})}
+            {...(chatOn && hasFolder ? { onOpenGit: showGit } : {})}
+            {...(chatOn ? { onAllChanges: showChanges } : {})}
+            onNote={addToast}
+            version={version}
+            install={install}
+            building={building}
+            onUpdate={() => setUpdateOpen(true)}
+            onBuild={() => void buildAndRestart()}
+            repoUrl={REPO_URL}
+            {...(footerPop ? { open: footerPop } : {})}
+            onOpen={setFooterPop} />
     );
+
+    /** How many files the session's repositories have changed - the Git icon's count. */
+    const changedCount = repos.reduce((count, repo) => count + repo.files.length, 0);
+
+    /** The icon bar's views: those offered here, with what each has to say. */
+    const iconItems: IconBarItem[] = settings ? [] : views.map((one): IconBarItem => {
+
+        switch (one) {
+
+            case "sessions":
+                return {
+                    key: one,
+                    label: "Sessions",
+                    title: `Sessions${othersWaiting ? ` - ${othersWaiting} waiting for you` : ""} (${mod}+B shows or hides the panel)`,
+                    icon: "chat",
+                    ...(othersWaiting ? { count: othersWaiting, countTone: "waiting" as const } : othersWorking ? { dot: "working" as const } : {})
+                };
+
+            case "specs":
+                return { key: one, label: "Specs", title: "Specs of this workspace", icon: "checklist" };
+
+            case "files":
+                return { key: one, label: "Files", title: `Files (${mod}+Shift+E)`, icon: "files" };
+
+            case "git":
+                return { key: one, label: "Git", title: `Git (${mod}+Shift+G)`, icon: "git", ...(changedCount ? { count: changedCount, countTone: "git" as const } : {}) };
+        }
+    });
+
+    /** The pages at the foot of the icon bar. */
+    const iconPages: IconBarItem[] = [
+        { key: "connectors", label: "Connectors", icon: "link", href: settingsAddress("connectors"), current: page === "connectors" },
+        { key: "memory", label: "Memory", icon: "brain", href: settingsAddress("memory"), current: page === "memory" },
+        { key: "settings", label: "Settings", icon: "settings", href: settingsAddress(), current: settings && page !== "connectors" && page !== "memory" }
+    ];
 
     return (
         <>
         {/* Below 1024px a cover asks for a wider window; below 1280px the page stays 1280 wide and scrolls sideways. */}
         <AppShell header={header} footer={footer} minWidth={PAGE_MIN} scrollBelow={PAGE_WIDTH} narrowText={`Eesha Code needs a window at least ${PAGE_MIN} pixels wide. Make the window wider.`}>
 
-                {/* The workspace panel: its sections, one under the other. On every page but Settings. */}
+                {/* The icon bar: it picks the one view the panel shows, and links to Connectors, Memory and Settings. */}
+                <IconBar
+                    label="Views"
+                    items={iconItems}
+                    bottom={iconPages}
+                    {...(listOpen && !maximized && !settings ? { active: view } : {})}
+                    onPick={key => pickPanelView(key as View)} />
+
+                {/* The panel: the one view the icon bar picked, at its whole height. On every page but Settings. */}
                 {!settings
                     ? (
                         <SidePanel
@@ -1996,100 +2178,73 @@ export default function App() {
                             className="eesha-nav-panel"
                             hidden={!listOpen || maximized}
                             onWidth={setNavWidth}>
-                            <div className="eesha-folds">
-                                <ChatList
-                                    chats={chats}
-                                    loaded={chatsLoaded}
-                                    current={chatId}
-                                    place={herePlace}
-                                    open={panelState.folds.includes("sessions")}
-                                    onToggle={() => toggle("sessions")}
-                                    kiro={kiroRows}
-                                    onOpenKiro={row => void openKiro(row)}
-                                    onRenameKiro={row => void changeKiro(API.renameKiro, row)}
-                                    onDeleteKiro={row => void changeKiro(API.deleteKiro, row)}
-                                    onNew={(folder, key) => void newChat(folder, "", undefined, key)}
-                                    onNewSpec={workspace => setNewSpecIn({ place: sddPlace(workspace) })}
-                                    workspaces={workspaces}
-                                    onRename={id => bridge.toChat({ type: "renameChat", chatId: id })}
-                                    onDelete={id => void deleteRow(id)}
-                                    onMark={(id, mark) => void markChat(id, mark)}
-                                    aliases={aliases}
-                                    onNote={addToast} />
+                            <div className="eesha-views">
+                                <div className="eesha-views__one" hidden={view !== "sessions"}>
+                                    <ChatList
+                                        chats={chats}
+                                        loaded={chatsLoaded}
+                                        current={chatId}
+                                        place={herePlace}
+                                        kiro={kiroRows}
+                                        onOpenKiro={row => void openKiro(row)}
+                                        onRenameKiro={row => void changeKiro(API.renameKiro, row)}
+                                        onDeleteKiro={row => void changeKiro(API.deleteKiro, row)}
+                                        onNew={(folder, key) => void newChat(folder, "", undefined, key)}
+                                        onNewSpec={workspace => setNewSpecIn({ place: sddPlace(workspace) })}
+                                        workspaces={workspaces}
+                                        onRename={id => bridge.toChat({ type: "renameChat", chatId: id })}
+                                        onDelete={id => void deleteRow(id)}
+                                        onMark={(id, mark) => void markChat(id, mark)}
+                                        aliases={aliases}
+                                        onNote={addToast} />
+                                </div>
 
-                                {chatOn
+                                {views.includes("specs") && visited.has("specs")
                                     ? (
-                                        <>
-                                            <Fold name="files" title="Files" open={panelState.folds.includes("files")} onToggle={() => toggle("files")}>
-                                                {visited.has("files")
-                                                    ? (
-                                                        <FilesPane
-                                                            chat={chat!}
-                                                            hidden={!panelState.folds.includes("files")}
-                                                            current={currentFile}
-                                                            running={running}
-                                                            agentFiles={agentFiles}
-                                                            tabs={tabs}
-                                                            onRepos={setRepos}
-                                                            onAttach={attach}
-                                                            onOpen={(entry, keep) => open({ kind: "file", path: entry.relativePath }, entry.name, entry.relativePath, keep)}
-                                                            onShowTab={id => { setTabs(current => showTab(current, id)); setEditorHidden(false); }}
-                                                            onKeepTab={id => setTabs(current => keepTab(current, id))}
-                                                            onCloseTab={id => setTabs(current => closeTab(current, id))}
-                                                            onShowInGit={mark => {
-                                                                const ask: GitDiffAsk = { side: mark.side, path: mark.path };
-                                                                open({ kind: "git", root: mark.root, ask }, fileName(mark.path), `${mark.path} - ${gitWhere(ask)}`, false);
-                                                            }}
-                                                            onShowAgentChange={file => bridge.toChat({ type: "diffFile", changed: { root: file.root, before: file.before, after: file.after }, path: file.file })}
-                                                            onAddFolder={() => setEditing(true)}
-                                                            onFindFile={() => setFindingFile(true)} />
-                                                    )
-                                                    : null}
-                                            </Fold>
+                                        <div className="eesha-views__one" hidden={view !== "specs"}>
+                                            <SpecsPane
+                                                chats={chats}
+                                                place={herePlace}
+                                                workspaces={workspaces}
+                                                onNewSpec={workspace => setNewSpecIn({ place: sddPlace(workspace) })} />
+                                        </div>
+                                    )
+                                    : null}
 
-                                            {hasFolder
-                                                ? (
-                                                    <>
-                                                        <Fold
-                                                            name="changes"
-                                                            title="AI changes"
-                                                            fact={agentFiles.length ? `${agentFiles.length} file${agentFiles.length === 1 ? "" : "s"}` : undefined}
-                                                            open={panelState.folds.includes("changes")}
-                                                            onToggle={() => toggle("changes")}>
-                                                            <PanelView title="AI changes" label="AI changes" hidden={!panelState.folds.includes("changes")} bodyRef={setChangesBody} />
-                                                        </Fold>
+                                {chatOn && visited.has("files")
+                                    ? (
+                                        <FilesPane
+                                            chat={chat!}
+                                            hidden={view !== "files"}
+                                            current={currentFile}
+                                            running={running}
+                                            agentFiles={agentFiles}
+                                            tabs={tabs}
+                                            onRepos={setRepos}
+                                            onAttach={attach}
+                                            onOpen={(entry, keep) => open({ kind: "file", path: entry.relativePath }, entry.name, entry.relativePath, keep)}
+                                            onShowTab={id => { setTabs(current => showTab(current, id)); setEditorHidden(false); }}
+                                            onKeepTab={id => setTabs(current => keepTab(current, id))}
+                                            onCloseTab={id => setTabs(current => closeTab(current, id))}
+                                            onShowInGit={mark => {
+                                                const ask: GitDiffAsk = { side: mark.side, path: mark.path };
+                                                open({ kind: "git", root: mark.root, ask }, fileName(mark.path), `${mark.path} - ${gitWhere(ask)}`, false);
+                                            }}
+                                            onShowAgentChange={file => bridge.toChat({ type: "diffFile", changed: { root: file.root, before: file.before, after: file.after }, path: file.file })}
+                                            onAddFolder={() => setEditing(true)}
+                                            onFindFile={() => setFindingFile(true)} />
+                                    )
+                                    : null}
 
-                                                        <Fold name="git" title="Git" fact={branch} open={panelState.folds.includes("git")} onToggle={() => toggle("git")}>
-                                                            {visited.has("git")
-                                                                ? (
-                                                                    <GitPane
-                                                                        chat={chat!}
-                                                                        hidden={!panelState.folds.includes("git")}
-                                                                        running={running}
-                                                                        agentFiles={agentFiles}
-                                                                        onRepos={setRepos}
-                                                                        onOpenDiff={(diff, keep) => open({ kind: "git", root: diff.root, ask: diff.ask }, diff.title, diff.tip, keep)} />
-                                                                )
-                                                                : null}
-                                                        </Fold>
-                                                    </>
-                                                )
-                                                : null}
-
-                                            <Fold name="session" title="This session" open={panelState.folds.includes("session")} onToggle={() => toggle("session")}>
-                                                <PanelView
-                                                    title="This session"
-                                                    label="This session"
-                                                    hidden={!panelState.folds.includes("session")}
-                                                    bodyRef={setSessionBody}
-                                                    actions={
-                                                        <>
-                                                            <PanelButton icon="download" label="Export this session" title={listed ? "Export this session as a Markdown file" : "Export: nothing to export yet"} onClick={() => { if (listed) void exportChat(); }} />
-                                                            <PanelButton icon="logs" label="Logs for this session" title={`Logs for this session (${mod}+Shift+U)`} pressed={logsShown} onClick={toggleLogs} />
-                                                        </>
-                                                    } />
-                                            </Fold>
-                                        </>
+                                {chatOn && hasFolder && visited.has("git")
+                                    ? (
+                                        <GitPane
+                                            chat={chat!}
+                                            hidden={view !== "git"}
+                                            running={running}
+                                            agentFiles={agentFiles}
+                                            onRepos={setRepos}
+                                            onOpenDiff={(diff, keep) => open({ kind: "git", root: diff.root, ask: diff.ask }, diff.title, diff.tip, keep)} />
                                     )
                                     : null}
                             </div>
@@ -2161,7 +2316,7 @@ export default function App() {
                                 <>
                                     {crumb}
 
-                                    {/* The editor in the middle, the chat on the right at its own width. */}
+                                    {/* The editor in the middle, the agent pane on the right at its own width. */}
                                     <div className="eesha-stage">
 
                                         {editorShown ? editorColumn("chat") : null}
@@ -2173,10 +2328,10 @@ export default function App() {
                                             max={CHAT_MAX}
                                             edge="left"
                                             label="Width of the chat"
-                                            className={`eesha-chat${editorShown ? "" : " eesha-chat--fill"}`}
+                                            className={`eesha-chat eesha-agent${editorShown ? "" : " eesha-chat--fill"}`}
                                             hidden={editorShown && besideHidden}
                                             onWidth={chat => setWidths(current => ({ ...current, chat }))}>
-                                            {phaseLine}
+                                            {agentHead}
                                             {styleShown
                                                 ? (
                                                     <StyleLine
@@ -2189,6 +2344,8 @@ export default function App() {
                                             <main className="eesha-main">{main}</main>
                                         </SidePanel>
                                     </div>
+
+                                    {editorShown ? null : drawer}
                                 </>
                             )}
                 </div>
@@ -2230,6 +2387,20 @@ export default function App() {
                                 intro={folderIntro(chat, running)}
                                 onCancel={() => setEditing(false)}
                                 onSubmit={saveFolders} />
+                        </Modal.Body>
+                    </Modal>
+                )
+                : null}
+
+            {/* Session details, from the ⋯ menu: the chat view draws them into the body. */}
+            {detailsOpen && chatOn
+                ? (
+                    <Modal show onHide={() => setDetailsOpen(false)} ariaLabel="Session details">
+                        <Modal.Header closeButton onClose={() => setDetailsOpen(false)}>
+                            <Modal.Title>Session details</Modal.Title>
+                        </Modal.Header>
+                        <Modal.Body>
+                            <div className="eesha-session-details" ref={setDetailsBody} />
                         </Modal.Body>
                     </Modal>
                 )

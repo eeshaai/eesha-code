@@ -5,7 +5,7 @@ import * as path from "path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { changedBetween, contentAt, parseNameStatus, repoRoot, snapshot } from "../turnSnapshot";
+import { changedBetween, contentAt, parseNameStatus, parseNumstat, repoRoot, snapshot, withLineCounts } from "../turnSnapshot";
 
 describe("parseNameStatus", () => {
 
@@ -21,6 +21,24 @@ describe("parseNameStatus", () => {
     it("reads nothing as nothing", () => {
 
         expect(parseNameStatus("")).toEqual([]);
+    });
+});
+
+describe("parseNumstat", () => {
+
+    it("reads each file's lines added and removed, paths as written, binary files left out", () => {
+
+        const counts = parseNumstat("3\t0\tnew file.ts\x002\t5\tsrc/a\tb.ts\x00-\t-\tlogo.png\x00");
+
+        expect([...counts]).toEqual([
+            ["new file.ts", { added: 3, removed: 0 }],
+            ["src/a\tb.ts", { added: 2, removed: 5 }]
+        ]);
+    });
+
+    it("reads nothing as nothing", () => {
+
+        expect(parseNumstat("").size).toBe(0);
     });
 });
 
@@ -80,6 +98,18 @@ describe("snapshots of a real repository", () => {
             { path: "edited.txt", status: "modified" },
             { path: "removed.txt", status: "deleted" }
         ]);
+
+        // With the lines each file gained and lost.
+        expect(await withLineCounts(root, before, after, await changedBetween(root, before, after))).toEqual([
+            { path: "added.txt", status: "added", added: 1, removed: 0 },
+            { path: "edited.txt", status: "modified", added: 1, removed: 1 },
+            { path: "removed.txt", status: "deleted", added: 0, removed: 1 }
+        ]);
+
+        // A bad snapshot id gives the files back as they were.
+        const files = await changedBetween(root, before, after);
+
+        expect(await withLineCounts(root, before, "0".repeat(40), files)).toBe(files);
 
         // Before the turn is the person's uncommitted work, not the commit.
         expect((await contentAt(root, before, "edited.txt"))?.toString()).toBe("one, edited by hand\n");

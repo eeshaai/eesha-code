@@ -41,9 +41,10 @@ import { commitFiles, commitList, fileDiff, findRepos, GitError, isGitAction, re
 import { pullRequestPrompt, writeCommitMessage } from "./gitMessage";
 import { deleteInKiro, KiroList, kiroSessionOf, renameInKiro } from "./kiroList";
 import { eeshaPath, readJson } from "./paths";
+import { isListAnswer, listAnswerText, rowAsk } from "./chatRowAsk";
 import { chatEventsPath, eventsRoot } from "../core/events/eventFile";
 import { levelsOf, writeLevel } from "../chat/permissionLevels";
-import { AiOptions, ALIAS_LIMIT, API, ChatInfo, ChatMark, ChatRow, type CopyStyleAsk, EVAL_TEXT_MAX, EVAL_VARIANTS_MAX, type EvalFileChange, type EvalReport, type EvalRow, type EvalVariantReport, type EvalView, folderKey, isChatMark, type KiroRow, type NewSpecAsk, PromptRequest, SessionInfo, SettingsChange, ToPage, type UpgradedView, sessionBranchName, type Workspace, type WorkspaceLink, type WorkspaceWorktree, workspaceKey, worktreeOpen, type WriteStyleAsk } from "./protocol";
+import { AiOptions, ALIAS_LIMIT, ALREADY_ANSWERED, API, ChatInfo, ChatMark, ChatRow, type CopyStyleAsk, EVAL_TEXT_MAX, EVAL_VARIANTS_MAX, type EvalFileChange, type EvalReport, type EvalRow, type EvalVariantReport, type EvalView, folderKey, isChatMark, type KiroRow, type NewSpecAsk, PromptRequest, SessionInfo, SettingsChange, ToPage, type UpgradedView, sessionBranchName, type Workspace, type WorkspaceLink, type WorkspaceWorktree, workspaceKey, worktreeOpen, type WriteStyleAsk } from "./protocol";
 import { placeProblem, placeRoots, type SddServer, SddSpecs, specProblem } from "./sddSpecs";
 import { NO_WORKSPACE_SPECS, specCommand, specPathReference, specPathRows } from "./sddPaths";
 import type { PathMatch } from "../shared/composeFiles";
@@ -152,7 +153,7 @@ interface ChatEntry {
     /** Lets the chat go once nobody has looked at it for a while. */
     idle?: ReturnType<typeof setTimeout>;
 
-    /** The open question the chat list was last told about - see `questionChanged`. */
+    /** The id of the open question the chat list was last told about - see `questionChanged`. */
     listedQuestion?: string;
 }
 
@@ -1938,6 +1939,42 @@ export class EeshaServer implements HostServer, SddServer {
                 await this.setMark(chatId, mark);
 
                 this.toAll({ type: "eesha.listChanged" });
+
+                return sendJson(response, 200, { ok: true });
+            }
+
+            // The Other sessions popup's Allow once or Deny, for a session
+            // stopped on a permission card. The session is not opened.
+            case API.answerAsk: {
+
+                const { chatId, askId, answer } = body;
+
+                if (!isChatId(chatId) || typeof askId !== "string" || !askId || !isListAnswer(answer))
+                    return sendJson(response, 400, { problem: "Send a session id, a question id and an answer: \"allow-once\" or \"deny\"." });
+
+                const entry = [...this.chats].find(one => one.controller.chatId === chatId && one.controller.openAsk(askId));
+                const open = entry?.controller.openAsk(askId);
+
+                if (!entry || !open)
+                    return sendJson(response, 409, { problem: ALREADY_ANSWERED });
+
+                // The same words the card on the session's own page sends.
+                const text = listAnswerText(open.permission, answer);
+
+                if (text === undefined)
+                    return sendJson(response, 400, { problem: "This one cannot be answered from here. Open the session to answer it." });
+
+                const outcome = await entry.controller.answerOutside(askId, text);
+
+                if (outcome === "gone")
+                    return sendJson(response, 409, { problem: ALREADY_ANSWERED });
+
+                if (outcome !== "done")
+                    return sendJson(response, 502, { problem: outcome.problem });
+
+                // A tab showing the chat has already done this. With no tab,
+                // the answer line reaches no page, so the list is told here.
+                this.questionChanged(entry);
 
                 return sendJson(response, 200, { ok: true });
             }
@@ -3961,10 +3998,12 @@ export class EeshaServer implements HostServer, SddServer {
      * The chat list is read again when the chat's open question changed.
      * Lines drawn again on a reload never change it, so a long thread
      * drawn again does not make every tab read the list once per answer.
+     * Told apart by id: the same words asked again are a new question,
+     * and the row's `ask` must carry its new id.
      */
     private questionChanged(entry: ChatEntry): void {
 
-        const now = entry.controller.waiting;
+        const now = entry.controller.waitingAsk?.askId;
 
         if (now === entry.listedQuestion)
             return;
@@ -4399,7 +4438,7 @@ export class EeshaServer implements HostServer, SddServer {
             const mark = marks[chat.id];
 
             const running = [...this.chats].find(entry => entry.controller.chatId === chat.id && entry.controller.working);
-            const question = running?.controller.waiting;
+            const question = running?.controller.waitingAsk;
             const unseen = this.unseen.get(chat.id);
             const later = this.background.later(chat.id);
 
@@ -4410,7 +4449,7 @@ export class EeshaServer implements HostServer, SddServer {
                 folders: saved.folders,
                 ...(saved.workspace && keys.has(saved.workspace) ? { workspace: saved.workspace } : {}),
                 working: running !== undefined,
-                ...(question !== undefined ? { waiting: question } : {}),
+                ...(question !== undefined ? { waiting: question.text, ask: rowAsk(question) } : {}),
                 ...(unseen ? { unseen } : {}),
                 ...(later ? { later } : {}),
                 ...(isChatMark(mark) ? { mark } : {}),
@@ -5082,7 +5121,7 @@ export class EeshaServer implements HostServer, SddServer {
             this.unseen.set(chat.chatId, notice.outcome);
 
         if (entry)
-            entry.listedQuestion = entry.controller.waiting;
+            entry.listedQuestion = entry.controller.waitingAsk?.askId;
 
         // The list marks a chat that waits for an answer, or ended unseen.
         // With no tab on the chat, its "busy" never reaches the server, so

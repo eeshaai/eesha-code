@@ -11,7 +11,7 @@ import { chatEventsPath, stamp } from "../core/events/eventFile";
 import { currentEvents, lastSession, lineFrom, RunEvent } from "../core/events/runEvents";
 import { logger } from "../core/logging/logger";
 import { isPermissionLevel, levelFits, type SavedAnswer } from "../core/models/permissionCard";
-import type { ContextUsage, TurnChanges } from "../core/models/run";
+import type { AskPermission, ContextUsage, TurnChanges } from "../core/models/run";
 import { contextFiles } from "../shared/contextFiles";
 import { loadEngineSettings } from "../core/settings/engineSettings";
 import { aiFor, AiPick, aiSourcesFor, configFromSettings, DEFAULT_PROVIDER } from "../sdd/config/sddConfig";
@@ -33,7 +33,7 @@ import { chatPick, defaultRuntimeOf, newChatId, startRuntime } from "./chatRules
 import { toolsetChoice, toolsetFrom, toolsetKey, withToolset } from "./chatToolset";
 import { resolveSentFiles } from "./sentFiles";
 import { typedMessageIn, withSentFiles } from "./typedMessage";
-import { changedBetween, contentAt, repoRoot, snapshot } from "./turnSnapshot";
+import { changedBetween, contentAt, repoRoot, snapshot, withLineCounts } from "./turnSnapshot";
 
 /**
  * One chat with an agent, not tied to a spec phase or a workflow step.
@@ -74,6 +74,27 @@ export const CARRY_PREFIX = "chat.carry:";
 /** What the copy of a chat that went back is called. */
 export const BEFORE_GOING_BACK = " (before going back)";
 
+/** One question the agent asked in the running turn that nobody answered yet. */
+export interface OpenAsk {
+
+    askId: string;
+
+    /** The question, or a permission card written as text. */
+    text: string;
+
+    /** For a permission card: what it asks to run, and our card when our own check asked. */
+    permission?: AskPermission;
+}
+
+/**
+ * How an answer went:
+ * - "done": the session took it, and the thread has the answer line.
+ * - "gone": nothing waits for it - it was answered already, or the turn
+ *   or the session ended.
+ * - `{ problem }`: the session refused it, and why.
+ */
+export type AnswerOutcome = "done" | "gone" | { problem: string };
+
 /**
  * One chat on screen: its thread, its running turn and the session it
  * holds. It is drawn in one browser tab.
@@ -109,7 +130,14 @@ export class ChatController {
      * answer line closes one - the person's, or the one a stopped turn
      * writes - and the turn's end closes them all.
      */
-    private readonly asking = new Map<string, string>();
+    private readonly asking = new Map<string, OpenAsk>();
+
+    /**
+     * The questions whose answer is on its way to the session now. An
+     * answer from the session list is refused for these, so one card is
+     * never answered twice.
+     */
+    private readonly answering = new Set<string>();
 
     constructor(
         private readonly host: ChatHost,
@@ -145,7 +173,39 @@ export class ChatController {
      */
     get waiting(): string | undefined {
 
+        return this.waitingAsk?.text;
+    }
+
+    /** The same question as {@link waiting}, with its id and, for a permission card, its card. */
+    get waitingAsk(): OpenAsk | undefined {
+
         return [...this.asking.values()].pop();
+    }
+
+    /** The question with this id, while it is open and no answer to it is on its way. */
+    openAsk(askId: string): OpenAsk | undefined {
+
+        return this.answering.has(askId) ? undefined : this.asking.get(askId);
+    }
+
+    /**
+     * An answer to one open question from outside the chat's page - the
+     * Other sessions popup. It goes the same way as the page's own answer
+     * (see `respond`): the session gets the same words, the thread gets
+     * the same answer line, and a page showing the chat closes its card.
+     */
+    async answerOutside(askId: string, answer: string): Promise<AnswerOutcome> {
+
+        if (!this.openAsk(askId))
+            return "gone";
+
+        const outcome = await this.respond(askId, answer);
+
+        // The session said no because the question closed meanwhile.
+        if (typeof outcome === "object" && !this.asking.has(askId))
+            return "gone";
+
+        return outcome;
     }
 
     /**
@@ -2299,8 +2359,9 @@ export class ChatController {
                 const after = await snapshot(root);
                 const files = await changedBetween(root, tree, after);
 
+                // With each file's lines added and removed, for the Changes tab.
                 if (files.length)
-                    found.push({ root, before: tree, after, files });
+                    found.push({ root, before: tree, after, files: await withLineCounts(root, tree, after, files) });
 
             } catch (error) {
 
@@ -2476,14 +2537,39 @@ export class ChatController {
             });
     }
 
-    /** The person's answer to a question the agent asked, handed to the session that asked it. */
+    /** The person's answer from the chat's own page. What went wrong is said in a notice. */
     private async answer(askId: string, answer: string): Promise<void> {
+
+        const outcome = await this.respond(askId, answer);
+
+        if (outcome === "gone")
+            return this.note("The agent is not waiting for an answer any more.");
+
+        if (outcome !== "done")
+            return this.note(outcome.problem);
+    }
+
+    /**
+     * An answer to a question the agent asked, handed to the session that
+     * asked it, then written in the thread as an answer line. The one path
+     * every answer takes - from the chat's page or from the session list.
+     * For a permission card the session reads the words as the card's
+     * answer (see `PermissionGate.answer`), so saved answers work the same
+     * either way.
+     */
+    private async respond(askId: string, answer: string): Promise<AnswerOutcome> {
 
         const last = lastSession(this.events.read(), OWNER);
         const session = last ? this.host.sessions().get(last.sessionId) : undefined;
 
         if (!session?.respond)
-            return this.note("The agent is not waiting for an answer any more.");
+            return "gone";
+
+        // Only the first answer on its way marks it, and only that one clears the mark.
+        const first = !this.answering.has(askId);
+
+        if (first)
+            this.answering.add(askId);
 
         try {
 
@@ -2491,10 +2577,17 @@ export class ChatController {
 
         } catch (error) {
 
-            return this.note(`Could not answer the agent: ${(error as Error).message}`);
+            return { problem: `Could not answer the agent: ${(error as Error).message}` };
+
+        } finally {
+
+            if (first)
+                this.answering.delete(askId);
         }
 
         this.post({ type: "log", text: `${answer}\n`, stream: "stdout", meta: { kind: "answer", askId } });
+
+        return "done";
     }
 
     /** Stop: the cooperative flag first, then every registered stop. Public so the server can end the chat. */
@@ -2713,7 +2806,11 @@ export class ChatController {
         if (message.type === "log" && message.meta?.askId && !this.replaying) {
 
             if (message.meta.kind === "ask")
-                this.asking.set(message.meta.askId, (message.meta.prompt ?? message.text).trim());
+                this.asking.set(message.meta.askId, {
+                    askId: message.meta.askId,
+                    text: (message.meta.prompt ?? message.text).trim(),
+                    ...(message.meta.permission ? { permission: message.meta.permission } : {})
+                });
             else if (message.meta.kind === "answer")
                 this.asking.delete(message.meta.askId);
         }

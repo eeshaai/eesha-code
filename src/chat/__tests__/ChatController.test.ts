@@ -5,8 +5,10 @@ import * as path from "path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { AgentSessions, type AgentSession } from "../../core/agent";
+import { AgentSessions, AskDesk, type AgentSession } from "../../core/agent";
 import { keepCommandList } from "../../core/agent/commandListFile";
+import { AnswerBook, askCard, createPermissionGate, type GateCall } from "../../core/agent/permissions";
+import { createJail } from "../../core/agent/providers/pathJail";
 import { chatEventsPath } from "../../core/events/eventFile";
 import type { PluginHost } from "../../core/plugins/PluginHost";
 import type { SavedAnswer } from "../../core/models/permissionCard";
@@ -664,6 +666,142 @@ describe("the chat's send path", () => {
         await until(() => posted.some(one => one.type === "busy" && !one.running));
     });
 
+    /*
+     * The Other sessions popup answers a card without opening the chat.
+     * It must end the same as a click on the card in the chat's own page:
+     * the gate reads the same words, and the thread gets the same line.
+     */
+    describe("an answer from the session list", () => {
+
+        /** A running turn stopped on a real card from our own permission check, for `npm test`. */
+        async function stoppedOnCard() {
+
+            const { host, sessions } = fakeHost();
+            const shown = chatOn(host);
+            const turn = nextTurn("s1");
+
+            shown.send("one");
+            await until(() => turn.call() !== undefined);
+
+            const gate = createPermissionGate({
+                provider: "claude",
+                acp: false,
+                chatId: "chat-1",
+                workingFolder: workspace,
+                level: () => "manual",
+                book: new AnswerBook(path.join(workspace, "permissions.json")),
+                addFolder: () => undefined
+            });
+
+            const call: GateCall = { tool: "Bash", what: "command", command: "npm test" };
+            const decision = gate.decide(call, createJail(workspace));
+
+            if (decision.verdict !== "ask")
+                throw new Error("Manual should ask about a command.");
+
+            // The question reaches the chat the way a runtime's line does.
+            const desk = new AskDesk(event => {
+
+                if (event.kind === "ask")
+                    turn.hooks()!.onOutput!(`${event.prompt}\n`, "stdout", { kind: "ask", askId: event.askId, prompt: event.prompt, permission: event.permission });
+
+            }, () => "p1");
+
+            const gateAnswer = askCard(request => desk.ask(request, "test"), gate, call, decision.card, "npm test");
+
+            const live = liveSession("s1");
+            const respond = vi.fn(async (askId: string, answer: string) => desk.respond(askId, answer));
+
+            live.session.respond = respond;
+            sessions.hold("chat", live.session);
+
+            return { ...shown, turn, gateAnswer, respond, desk };
+        }
+
+        it("keeps the open card, so the session list can show what it wants", async () => {
+
+            const { chat, turn, posted } = await stoppedOnCard();
+
+            expect(chat.waitingAsk).toMatchObject({
+                askId: "p1",
+                permission: { tool: "Bash", input: "npm test", card: { type: "command", shown: "npm test" } }
+            });
+
+            turn.finish();
+            await until(() => posted.some(one => one.type === "busy" && !one.running));
+        });
+
+        it("resolves the card through the normal path, and the chat's page sees it answered", async () => {
+
+            const { chat, turn, posted, gateAnswer, respond } = await stoppedOnCard();
+
+            expect(await chat.answerOutside("p1", "Allow once")).toBe("done");
+
+            // The gate read it as the card's own Allow once.
+            expect(await gateAnswer).toEqual({ allow: true, note: "allowed once by you" });
+            expect(respond).toHaveBeenCalledWith("p1", "Allow once");
+
+            // The same answer line a click on the page writes: drawn on the
+            // page showing the chat, which closes the card, and kept in the file.
+            const line = { type: "log", text: "Allow once\n", stream: "stdout", meta: { kind: "answer", askId: "p1" } };
+
+            expect(posted).toContainEqual(line);
+            expect(chat.waitingAsk).toBeUndefined();
+            expect(parseEvents(fs.readFileSync(chatEventsPath(workspace, "chat-1"), "utf8")))
+                .toContainEqual(expect.objectContaining({ kind: "answer", askId: "p1", text: "Allow once\n" }));
+
+            turn.finish();
+            await until(() => posted.some(one => one.type === "busy" && !one.running));
+        });
+
+        it("says gone for a card answered already, and for one it never had", async () => {
+
+            const { chat, turn, posted, gateAnswer, respond } = await stoppedOnCard();
+
+            expect(await chat.answerOutside("p1", "Deny")).toBe("done");
+            expect(await gateAnswer).toEqual({ allow: false, note: "denied by you" });
+
+            expect(await chat.answerOutside("p1", "Allow once")).toBe("gone");
+            expect(await chat.answerOutside("p-unknown", "Deny")).toBe("gone");
+
+            // Neither reached the session.
+            expect(respond).toHaveBeenCalledTimes(1);
+
+            turn.finish();
+            await until(() => posted.some(one => one.type === "busy" && !one.running));
+        });
+
+        it("says gone while the page's own answer to the same card is on its way", async () => {
+
+            const { chat, turn, posted, gateAnswer, respond, desk } = await stoppedOnCard();
+
+            // The page's answer is sent, and the session has not taken it yet.
+            let release: () => void = () => undefined;
+
+            respond.mockImplementationOnce(async (askId, answer) => {
+
+                await new Promise<void>(resolve => { release = resolve; });
+
+                desk.respond(askId, answer);
+            });
+
+            chat.receive({ type: "answer", askId: "p1", answer: "Deny" });
+            await until(() => respond.mock.calls.length === 1);
+
+            expect(chat.waitingAsk?.askId).toBe("p1");
+            expect(await chat.answerOutside("p1", "Allow once")).toBe("gone");
+            expect(respond).toHaveBeenCalledTimes(1);
+
+            // The page's answer is the one the card gets.
+            release();
+
+            expect(await gateAnswer).toEqual({ allow: false, note: "denied by you" });
+
+            turn.finish();
+            await until(() => posted.some(one => one.type === "busy" && !one.running));
+        });
+    });
+
     it("puts the log place in a failure the runtime gave no reason for", async () => {
 
         const { host } = fakeHost();
@@ -954,7 +1092,8 @@ describe("the changed-files bar across several repositories", () => {
 
         expect(line.text).toBe("Changed 2 files: api/a.ts, web/w.ts\n");
         expect(path.basename(line.meta!.changed!.root)).toBe("api");
-        expect(line.meta!.changed!.files).toEqual([{ path: "a.ts", status: "added" }]);
+        // With the lines the file gained and lost, for the Changes tab.
+        expect(line.meta!.changed!.files).toEqual([{ path: "a.ts", status: "added", added: 1, removed: 0 }]);
         expect(line.meta!.changedMore).toHaveLength(1);
         expect(path.basename(line.meta!.changedMore![0].root)).toBe("web");
 

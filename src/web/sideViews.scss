@@ -1,0 +1,264 @@
+// The Sessions and Specs views of the panel on the left: the work item
+// card on top of Sessions (ChatList.tsx), and the spec cards of Specs
+// (SpecsPane.tsx). Only the UI library's colour, size and spacing
+// settings, so both themes and the app's text size apply. Imported by
+// index.tsx after frame.scss.
+
+// The work item this workspace is for: its number and where it lives on
+// one line, its title (two lines at most), then how many sessions and
+// specs the workspace has. The same side spaces as the filter box under it.
+.eesha-item-card {
+    flex: 0 0 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: var(--spacing-xs) var(--spacing-sm) var(--spacing-sm) var(--spacing-md);
+    padding: var(--spacing-sm) var(--spacing-md);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-bg);
+
+    &__top {
+        display: flex;
+        align-items: baseline;
+        gap: var(--spacing-sm);
+        min-width: 0;
+    }
+
+    &__number {
+        flex: 0 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: var(--font-size-sm);
+        font-weight: 600;
+        color: var(--color-fg-strong);
+    }
+
+    &__where {
+        flex: 0 0 auto;
+        margin-left: auto;
+        font-size: var(--font-size-xs);
+        color: var(--color-fg-muted);
+    }
+
+    &__title {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        overflow: hidden;
+        overflow-wrap: anywhere;
+        color: var(--color-fg);
+    }
+
+    &__counts {
+        font-size: var(--font-size-xs);
+        color: var(--color-fg-muted);
+    }
+}
+
+// The Specs view: one card per spec, one under the other.
+.eesha-spec-cards {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-sm);
+    padding: var(--spacing-xs) var(--spacing-sm) var(--spacing-md) var(--spacing-md);
+
+    &__empty {
+        margin: 0;
+        padding: var(--spacing-sm) var(--spacing-lg);
+        font-size: var(--font-size-sm);
+        color: var(--color-fg-muted);
+    }
+}
+
+// One spec: its name and Open on the first line, then its phases, which
+// wrap onto more lines when the panel is narrow. A spec that waits for
+// you has a red edge on the left.
+.eesha-spec-card {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: var(--spacing-sm) var(--spacing-md);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-bg);
+
+    &--waiting {
+        box-shadow: inset 3px 0 0 var(--color-status-waiting);
+    }
+
+    &__head {
+        display: flex;
+        align-items: center;
+        gap: var(--spacing-sm);
+        min-width: 0;
+    }
+
+    &__name {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-weight: 600;
+        color: var(--color-fg-strong);
+    }
+
+    // A spec in another folder of the workspace: that folder's name.
+    &__folder {
+        flex: 0 1 auto;
+        min-width: 0;
+        max-width: 12ch;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: var(--font-size-xs);
+        color: var(--color-fg-muted);
+    }
+
+    &__open {
+        flex: 0 0 auto;
+        font-size: var(--font-size-sm);
+        color: var(--color-primary-text);
+        text-decoration: none;
+
+        &:hover {
+            text-decoration: underline;
+        }
+
+        &:focus-visible {
+            outline: 2px solid var(--color-border-focus);
+            outline-offset: 2px;
+            border-radius: var(--radius-sm);
+        }
+    }
+
+    &__phases {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 2px 10px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        font-size: var(--font-size-sm);
+    }
+
+    // One phase: its icon, its name, and a short word for where it is.
+    &__phase {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        min-width: 0;
+        color: var(--color-fg);
+
+        &--done .ui-icon {
+            color: var(--color-text-success);
+        }
+
+        &--current .ui-icon,
+        &--current .eesha-spec-card__word {
+            color: var(--color-primary-text);
+        }
+
+        &--working .ui-icon {
+            color: var(--color-status-working);
+        }
+
+        &--working .eesha-spec-card__word {
+            color: var(--color-text-info);
+        }
+
+        &--waiting .ui-icon,
+        &--waiting .eesha-spec-card__word {
+            color: var(--color-text-error);
+        }
+
+        &--later {
+            color: var(--color-fg-muted);
+        }
+    }
+
+    &__label {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    &__word {
+        flex: 0 0 auto;
+        margin-left: 2px;
+        font-size: var(--font-size-xs);
+    }
+
+    &__note {
+        margin: 0;
+        font-size: var(--font-size-sm);
+        color: var(--color-fg-muted);
+    }
+
+    // Answer, on a spec that waits for you: a small red button before Open.
+    &__answer {
+        flex: 0 0 auto;
+        padding: 1px 8px;
+        border-radius: var(--radius-sm);
+        background: var(--color-bg-error-soft);
+        color: var(--color-text-error);
+        font-size: var(--font-size-sm);
+        font-weight: 600;
+        text-decoration: none;
+
+        &:hover {
+            background: var(--color-bg-error-soft-hover);
+        }
+
+        &:focus-visible {
+            outline: 2px solid var(--color-border-focus);
+            outline-offset: 2px;
+        }
+    }
+
+    // The phase chat that waits or works: its name as a link, then where it is.
+    &__chat {
+        display: flex;
+        align-items: baseline;
+        gap: 4px;
+        min-width: 0;
+        margin: 0;
+        font-size: var(--font-size-xs);
+        color: var(--color-fg-muted);
+
+        a {
+            color: var(--color-fg);
+            text-decoration: none;
+
+            &:hover {
+                text-decoration: underline;
+            }
+        }
+    }
+
+    &__chat-text {
+        flex: 0 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    &__chat-state {
+        flex: 0 0 auto;
+    }
+
+    &__chat--working &__chat-state {
+        color: var(--color-text-info);
+    }
+
+    &__chat--waiting &__chat-state {
+        color: var(--color-text-error);
+    }
+}

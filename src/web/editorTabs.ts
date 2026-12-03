@@ -25,9 +25,6 @@ export type TabWhat =
     /** What a turn did to a file. It holds the text; the address holds where it came from, to ask the chat again after a reload. */
     | { kind: "turn"; diff: TurnDiff }
 
-    /** The chat's log lines, with their filters. One per page. */
-    | { kind: "logs" }
-
     /**
      * A spec of the page's workspace: its phases, documents and Next. One
      * tab per spec. `folder`: the workspace folder it is in, when that is
@@ -75,9 +72,6 @@ export function tabId(what: TabWhat): string {
 
         case "turn":
             return `turn:${what.diff.turn ? "turn" : "now"}:${what.diff.path}`;
-
-        case "logs":
-            return "logs";
 
         case "spec":
             return `spec:${what.workspace}|${what.folder ?? ""}|${what.spec}`;

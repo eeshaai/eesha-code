@@ -33,6 +33,11 @@ import { loadGitTree, saveGitTree } from "./sideState";
  *
  * A click on a file opens its diff as a tab: one click in
  * the preview tab, a double-click keeps the tab.
+ *
+ * When the agent changed any file of a repository in this chat, each
+ * list (conflicts, staged, changes) is split in two: "Changed by the AI"
+ * first, then "Changed by you". When it changed none, the lists have no
+ * such headings.
  */
 
 /** One commit's files, shown in place of the lists. */
@@ -70,7 +75,11 @@ export default function GitPane({ chat, hidden, running, agentFiles, onRepos, on
     /** The agent is working: nothing that changes a repository runs. */
     running: boolean;
 
-    /** The files this chat's turns changed - their rows get the purple mark. */
+    /**
+     * The files this chat's turns changed. Their rows get the purple mark,
+     * and each list puts them first, under "Changed by the AI", with every
+     * other file under "Changed by you" (see `partsByWho`).
+     */
     agentFiles: readonly AgentFile[];
 
     /** Told the repositories each time they are read - the file tabs use them. */

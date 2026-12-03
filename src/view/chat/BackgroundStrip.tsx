@@ -4,8 +4,9 @@ import type { BackgroundAction, BackgroundItem } from "../../shared/chatMessages
 import { Button, ElapsedTimer, UiIcon } from "../ui";
 
 /*
- * The strip above the message box: this chat's wakeups waiting and its
- * background jobs running, one row each (see `server/background`). A
+ * This chat's wakeups waiting and its background jobs running, one row
+ * each (see `server/background`). On the page it is the drawer's Jobs
+ * tab; where no drawer is given it shows above the message box. A
  * wakeup has Run now and Cancel, a job Output and Stop. The hover text
  * is the wakeup's message, or the job's command and folder. No strip
  * when there is nothing - and none with the `backgroundTasks` flag off,

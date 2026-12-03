@@ -7,7 +7,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { addWorkspace, type Eesha, headerPlace, openSection, startEesha } from "./eesha";
 
 /*
- * The Git and File explorer sections of the workspace panel, on a
+ * The Git and Files views of the panel on the left, on a
  * session in a workspace whose folder is a git repository.
  */
 
@@ -42,7 +42,7 @@ async function openSession(page: Page): Promise<void> {
     await expect(headerPlace(page)).toContainText("work");
 }
 
-test("the Git section lists a new file, shows its diff, and commits it", async ({ page }) => {
+test("the Git view lists a new file, shows its diff, and commits it", async ({ page }) => {
 
     fs.writeFileSync(path.join(eesha.work, "hello.txt"), "Hello from the test.\n");
 

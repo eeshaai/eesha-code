@@ -83,9 +83,9 @@ test("a spec runs every phase on the fake runtime", async ({ page }) => {
     // Requirements: started by Next, in a chat of its own.
     await next(page, "greeting", "Requirements");
 
-    // The spec is beside its phase chat, so the chat has no line of its
-    // own; the box over the document says a question waits.
-    await expect(page.getByText("Phase chat of spec")).toHaveCount(0);
+    // The spec is beside its phase chat, so the chat's head has no Open
+    // spec; the box over the document says a question waits.
+    await expect(page.getByRole("button", { name: "Open spec", exact: true })).toHaveCount(0);
     await expect(specTab(page).getByRole("button", { name: "Go to the question" })).toBeVisible();
 
     await answerQuestion(page);
@@ -137,7 +137,7 @@ test("a spec runs every phase on the fake runtime", async ({ page }) => {
 
     await expect(page.getByText("No tasks were handed over")).toBeVisible();
 
-    // The Sessions section has one row for the spec, linked to a phase
+    // The Sessions view has one row for the spec, linked to a phase
     // chat with the spec as a tab; the phase chats have no rows of their own.
     // A phase chat's address is `/<workspace>/<spec>/<session>`.
     await expect(sessions(page).getByRole("link", { name: /^greeting/ }))
@@ -150,7 +150,7 @@ test("a spec runs every phase on the fake runtime", async ({ page }) => {
     await expect(page.getByRole("menuitem", { name: /^requirements · / })).toBeVisible();
     await page.keyboard.press("Escape");
 
-    // Maximize: the spec takes the row - the chat and the workspace panel
+    // Maximize: the spec takes the row - the chat and the panel on the left
     // hide - until Show the chat (in the row that shows only then), or the same button,
     // gives them back as they were.
     const panel = page.locator(".eesha-nav-panel");

@@ -350,7 +350,7 @@ body {
     color: var(--eesha-text-muted);
 }
 
-// The Logs view: the chat's log lines under its title, the whole page.
+// The Logs tab of the drawer: the chat's log lines, with their filters on top.
 .eesha-logs {
     flex: 1 1 auto;
     min-height: 0;
@@ -485,38 +485,6 @@ body {
 .eesha-body .ee-modal-footer {
     padding: 12px 20px;
     border-top-color: var(--eesha-input-border);
-}
-
-// The version in the footer: looks like the text beside it, and opens the
-// window that checks for a newer Eesha Code.
-.eesha-footer-version {
-    padding: 0;
-    border: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
-    cursor: pointer;
-
-    &:hover,
-    &:focus-visible {
-        color: var(--eesha-text);
-        text-decoration: underline;
-    }
-}
-
-// The GitHub mark at the right end of the footer: grey like the text beside
-// it, and opens Eesha Code's repository in a new tab. The icon is 1em, so
-// this font size sets its size.
-.eesha-footer-github {
-    display: inline-flex;
-    align-items: center;
-    color: inherit;
-    font-size: 1.3em;
-
-    &:hover,
-    &:focus-visible {
-        color: var(--eesha-text);
-    }
 }
 
 // What npm or the build said when it failed.

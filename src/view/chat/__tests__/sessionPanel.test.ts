@@ -181,13 +181,8 @@ describe("SessionPanel's MCP rows", () => {
 
     const draw = (onSignInMcp?: (server: string) => void) => renderToStaticMarkup(React.createElement(SessionPanel, {
         entries: [entry("notice", { mcp: servers })],
-        session: [],
-        sessionModels: [],
-        accounts: [],
-        showCost: false,
-        running: false,
         onSignInMcp,
-        extras: { folders: [] }
+        extras: {}
     }));
 
     it("shows Sign in only on the server that needs one", () => {

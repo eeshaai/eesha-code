@@ -2862,7 +2862,7 @@ function ContextSection({ context, onOpenFile }: { context: ContextUsage; onOpen
  * a Compact button under the meter. With `onOpenFile`, the files in the
  * window are links - see `ChatViewProps.onOpenContextFile`.
  */
-function contextPanel(context: ContextUsage, compact?: ContextCompact, onOpenFile?: (path: string) => void): React.ReactNode {
+export function contextPanel(context: ContextUsage, compact?: ContextCompact, onOpenFile?: (path: string) => void): React.ReactNode {
 
     const full = compactReady(context);
 
@@ -2904,7 +2904,7 @@ export function compactReady(context: ContextUsage): boolean {
 }
 
 /** The Compact button's wiring - see `ChatViewProps.onCompact`. */
-interface ContextCompact {
+export interface ContextCompact {
 
     onCompact(): void;
 

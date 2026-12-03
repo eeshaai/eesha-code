@@ -3,8 +3,8 @@
 // "too narrow" cover - is the UI library's (AppShell, SessionHeader,
 // SidePanel). Imported by index.tsx after page.scss.
 
-// The session: its header row over the chat, the editor and the right
-// panel. Or the start page, or Settings.
+// The work area right of the panel: the editor and the agent pane, with
+// the drawer under them. Or the start page, a workspace page, or Settings.
 .eesha-work {
     position: relative;
     flex: 1 1 auto;
@@ -33,143 +33,546 @@
     min-width: 0;
 }
 
-// The workspace panel on the left (sideState.ts): its sections one under
-// the other, in the bars' grey. An open section shares the height with the
-// other open ones - Sessions gets twice the share - and scrolls inside;
-// a closed one is its 32px head.
-.eesha-folds {
+// The panel on the left (sideState.ts): the one view the icon bar picked,
+// at the panel's whole height, in the bars' grey. A view shown once stays
+// drawn while another shows, hidden, so it keeps its open folders.
+.eesha-views {
     flex: 1 1 auto;
     min-height: 0;
     display: flex;
     flex-direction: column;
     background: var(--color-bg-bar);
+
+    > .eesha-views__one,
+    > .ee-panel-view {
+        flex: 1 1 auto;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+    }
+
+    > [hidden] {
+        display: none;
+    }
 }
 
-.eesha-fold {
-    position: relative;
-    flex: 0 0 auto;
+// A view drawn by SideView.tsx: a 32px head with the title in small grey
+// capitals, a short fact after it and buttons on the right, then the body.
+.eesha-view {
+    flex: 1 1 auto;
     min-height: 0;
     display: flex;
     flex-direction: column;
-    border-top: 1px solid var(--color-border-bar);
-
-    &:first-child {
-        border-top: none;
-    }
-
-    &.is-open {
-        flex: 1 1 0;
-        min-height: 120px;
-    }
-
-    &--sessions.is-open {
-        flex-grow: 2;
-    }
-
-    // The library's panes and lists fill what the section has.
-    > .ee-panel-view,
-    > .eesha-fold__body {
-        flex: 1 1 auto;
-        min-height: 0;
-    }
 }
 
-// The toggle: an arrow that points down while open, the title in small grey
-// capitals, and a short fact while closed.
-.eesha-fold__toggle {
-    flex: 1 1 auto;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    height: 32px;
-    padding: 0 4px 0 0;
-    border: none;
-    background: none;
-    color: var(--color-fg-muted);
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-
-    &:hover {
-        color: var(--color-fg-hover);
-    }
-
-    &:focus-visible {
-        outline: 2px solid var(--color-focus);
-        outline-offset: -2px;
-    }
+.ee-panel-head.eesha-view__head {
+    gap: 6px;
 }
 
-.eesha-fold__arrow {
-    display: flex;
+.eesha-view__title {
     flex: 0 0 auto;
-    transition: transform 0.1s;
-
-    [aria-expanded="true"] > & {
-        transform: rotate(90deg);
-    }
+    white-space: nowrap;
+    font-size: var(--font-size-xs);
+    font-weight: normal;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-fg-muted);
 }
 
-.eesha-fold__title {
-    flex: 0 1 auto;
+.eesha-view__fact {
     min-width: 0;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
     font-size: var(--font-size-xs);
     font-weight: normal;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    color: var(--color-text-error);
 }
 
-.eesha-fold__fact {
-    margin-left: auto;
-    min-width: 0;
+.eesha-view__space {
+    flex: 1 1 auto;
+}
+
+// The body scrolls - but in Sessions only the list does, under the work
+// item card and the filter box, so there is one scroll bar.
+.eesha-view__body {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+}
+
+.eesha-view--sessions > .eesha-view__body {
     overflow: hidden;
-    white-space: nowrap;
+
+    > .ee-session-list {
+        flex: 1 1 auto;
+        min-height: 0;
+    }
+}
+
+// The head of the agent pane (App.tsx): the session's name in bold, under
+// it the spec it belongs to in grey, then a pill for where its turn
+// stands and the ⋯ menu.
+.eesha-agent__head {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 6px 8px 6px 12px;
+    background: var(--color-bg);
+}
+
+.eesha-agent__head-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.eesha-agent__name {
+    overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--font-size-md);
+    font-weight: 600;
+    color: var(--color-fg-strong);
+}
+
+.eesha-agent__sub {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
     font-size: var(--font-size-xs);
     color: var(--color-fg-muted);
 }
 
-// An open section whose pane draws its own head: the toggle lies over the
-// pane's title, and the pane's buttons stay on top of it. 16px on the left,
-// the same as the library's head that a closed section draws, so the arrow
-// does not move when the section opens.
-.eesha-fold__over {
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    z-index: 1;
-    display: flex;
-    height: 32px;
-    padding-left: 16px;
-}
+.eesha-agent__sub-text {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 
-.eesha-fold:not(.eesha-fold--own).is-open > .ee-panel-view > .ee-panel-head,
-.eesha-fold:not(.eesha-fold--own).is-open > * > .ee-panel-view > .ee-panel-head {
-
-    > .ee-panel-head__title {
-        visibility: hidden;
-    }
-
-    > :not(.ee-panel-head__title) {
-        position: relative;
-        z-index: 2;
+    strong {
+        color: var(--color-fg);
+        font-weight: 600;
     }
 }
 
-// Sessions: the workspace's name with its menu, the filter box, then the
-// list - whose own title row is not drawn, the section's head is its title.
-.eesha-fold__body {
+.eesha-agent__open-spec {
+    flex: 0 0 auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--color-primary-text);
+    font: inherit;
+    cursor: pointer;
+
+    &:hover {
+        text-decoration: underline;
+    }
+
+    &:focus-visible {
+        outline: 2px solid var(--color-border-focus);
+        outline-offset: 2px;
+        border-radius: var(--radius-sm);
+    }
+}
+
+// Where the turn stands: blue while it works, red while it waits on you.
+.eesha-agent__state {
+    flex: 0 0 auto;
+    padding: 1px 8px;
+    border: 0;
+    border-radius: 999px;
+    font: inherit;
+    font-size: var(--font-size-xs);
+    font-weight: 600;
+    line-height: 18px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+
+    &--working {
+        background: color-mix(in srgb, var(--color-status-working) 16%, transparent);
+        color: var(--color-text-info);
+    }
+
+    &--waiting {
+        background: var(--color-bg-error-soft);
+        color: var(--color-text-error);
+        cursor: pointer;
+
+        &:hover {
+            background: var(--color-bg-error-soft-hover);
+        }
+
+        &:focus-visible {
+            outline: 2px solid var(--color-border-focus);
+            outline-offset: 2px;
+        }
+    }
+}
+
+// The line at the top of the drawer's Changes tab: how many files, in
+// bold, then a short grey note.
+.eesha-tab-head {
+    margin: 0;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--color-border);
+    color: var(--color-fg-muted);
+    font-size: var(--font-size-sm);
+
+    strong {
+        color: var(--color-fg);
+        font-weight: 600;
+    }
+}
+
+// An empty drawer tab: one quiet line.
+.eesha-drawer-empty {
+    margin: 16px;
+    color: var(--color-fg-muted);
+    font-size: var(--font-size-sm);
+}
+
+// The drawer's tabs: every turn's changes, the chat's jobs and wakeups,
+// and its log. Only the open one shows.
+.eesha-drawer__body {
+    min-height: 100%;
     display: flex;
     flex-direction: column;
 
     &[hidden] {
         display: none;
     }
+}
+
+// ---------- the footer (PageFooter.tsx, ChatFooter.tsx) ----------
+
+// A footer item's text: cut short with "…" when long.
+.eesha-foot-text {
+    min-width: 0;
+    max-width: 220px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.eesha-foot-muted {
+    color: var(--color-fg-muted);
+}
+
+// Where the chat draws its own items: nothing at all while it has none,
+// else a line after them, before Logs.
+.eesha-foot-chat {
+    display: inline-flex;
+    align-items: stretch;
+    align-self: stretch;
+
+    &:empty {
+        display: none;
+    }
+
+    &::after {
+        content: "";
+        align-self: center;
+        width: 1px;
+        height: 12px;
+        margin: 0 4px;
+        background: var(--color-border-bar);
+    }
+}
+
+// A small round mark: red for needs you or failed, blue for working,
+// green for fine, grey for off.
+.eesha-foot-dot {
+    flex: 0 0 auto;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+
+    &--bad {
+        background: var(--color-status-waiting);
+    }
+
+    &--working {
+        background: var(--color-status-working);
+    }
+}
+
+// The red "Hand over" chip on a full context.
+.eesha-foot-chip {
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--color-status-waiting);
+    color: var(--color-on-error);
+    font-size: var(--font-size-xs);
+    line-height: 16px;
+}
+
+// A popup's note: one or two lines of grey text.
+.eesha-foot-note {
+    margin: 8px 0 0;
+    color: var(--color-fg-muted);
+    font-size: var(--font-size-xs);
+    line-height: 1.45;
+
+    &:first-child {
+        margin-top: 0;
+    }
+}
+
+// A list in a popup: a mark, a name, a grey note, and a button.
+.eesha-foot-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    > li {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 8px;
+        padding: 4px 0;
+    }
+}
+
+.eesha-foot-list__dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+
+    &--good {
+        background: var(--color-success);
+    }
+
+    &--bad {
+        background: var(--color-status-waiting);
+    }
+
+    &--off {
+        background: var(--color-fg-muted);
+    }
+}
+
+.eesha-foot-list__name {
+    color: var(--color-fg-strong);
+}
+
+.eesha-foot-list__note {
+    color: var(--color-fg-muted);
+    font-size: var(--font-size-xs);
+
+    &.is-bad {
+        color: var(--color-text-error);
+    }
+}
+
+.eesha-foot-list__path {
+    flex: 1 0 100%;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    padding-left: 22px;
+    color: var(--color-fg-muted);
+    font-family: var(--font-family-mono);
+    font-size: var(--font-size-xs);
+}
+
+// The branch popup: who changed the files, then the files.
+.eesha-foot-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 0 4px;
+    font-size: var(--font-size-xs);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-fg-muted);
+
+    &:first-child {
+        padding-top: 0;
+    }
+
+    &--ai {
+        color: var(--color-ai);
+    }
+}
+
+.eesha-foot-files {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    > li {
+        display: flex;
+        gap: 8px;
+        padding: 2px 0;
+        font-size: var(--font-size-xs);
+    }
+}
+
+.eesha-foot-files__letter {
+    flex: 0 0 12px;
+    text-align: center;
+    font-family: var(--font-family-mono);
+    font-weight: 600;
+
+    &--changed {
+        color: var(--color-git-modified);
+    }
+
+    &--added {
+        color: var(--color-success);
+    }
+
+    &--deleted,
+    &--conflict {
+        color: var(--color-text-error);
+    }
+}
+
+.eesha-foot-files__path {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-family: var(--font-family-mono);
+}
+
+.eesha-foot-files__more {
+    color: var(--color-fg-muted);
+}
+
+// The other sessions popup: one row per session, what it wants, and the
+// buttons that answer it here.
+.eesha-foot-sessions {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.eesha-foot-session {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 8px 0;
+
+    & + & {
+        border-top: 1px solid var(--color-border-bar);
+    }
+
+    > .eesha-foot-dot {
+        margin-top: 5px;
+    }
+}
+
+.eesha-foot-session__main {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.eesha-foot-session__title {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--color-fg-strong);
+}
+
+.eesha-foot-session__why {
+    overflow-wrap: anywhere;
+    color: var(--color-fg-muted);
+    font-size: var(--font-size-xs);
+
+    &.is-bad {
+        color: var(--color-text-error);
+    }
+}
+
+.eesha-foot-session__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 4px;
+}
+
+// The spec popup: its phases, one per line.
+.eesha-foot-phases {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.eesha-foot-phases__phase {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 3px 0;
+    color: var(--color-fg-muted);
+
+    &--current,
+    &--working {
+        color: var(--color-fg-strong);
+    }
+
+    &--waiting {
+        color: var(--color-text-error);
+    }
+
+    &--done {
+        color: var(--color-fg);
+    }
+}
+
+.eesha-foot-phases__word {
+    margin-left: auto;
+    font-size: var(--font-size-xs);
+}
+
+// The version popup's facts: a grey name, its value on the right.
+.eesha-foot-facts {
+    margin: 0;
+
+    > div {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 3px 0;
+    }
+
+    dt {
+        color: var(--color-fg-muted);
+    }
+
+    dd {
+        margin: 0;
+        color: var(--color-fg-strong);
+    }
+}
+
+// A link among a popup's buttons: GitHub.
+.eesha-foot-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-right: auto;
+    color: var(--color-link, var(--color-fg));
+    font-size: var(--font-size-xs);
+}
+
+// The usage popup: the table, then each account's rows.
+.eesha-foot-usage__account {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--color-border-bar);
 }
 
 .eesha-place {

@@ -1,27 +1,27 @@
 import React from "react";
-import { AccountUsage, ContextUsage, McpServerState, ModelSpend, Spend, addModelSpend, addSpend } from "../../core/models/run";
-import { LEVEL_NAMES, type PermissionLevel } from "../../core/models/permissionCard";
-import { compactReady, contextSegments, COMPACT_FROM_PERCENT, modelFlow, runtimeLabel, shownSpend, spendsText, tokenText } from "../ChatView";
+import { ContextUsage, McpServerState, ModelSpend, Spend, addModelSpend, addSpend } from "../../core/models/run";
+import { modelFlow, runtimeLabel, shownSpend, spendsText, tokenText } from "../ChatView";
 import type { LogEntry } from "../templates/logEntry";
-import { Button, ContextWindowMeter, UsageRow, UsageTable } from "../ui";
+import { Button } from "../ui";
 
 /*
- * The Session panel: what one session is made of and what it
- * used, one section each - Runtime, Context, Usage, Account, Folders,
- * Tools, MCP servers, Connectors and Steering. Drawn by the chat view
- * into the This session section of the workspace panel (see
- * `side.session` in ChatPane).
+ * Session details: what one session is made of that the footer and the
+ * message box do not show - how many turns since when, then one section
+ * each for Tools, MCP servers, Connectors and Steering. Drawn by the chat
+ * view into the Session details window, opened from the ⋯ menu at the
+ * top of the agent pane (see `side.details` in ChatPane). Context, usage
+ * and folders are footer popups; the runtime, model and permissions are
+ * in the message box.
  *
  * Every figure is one the runtime or Eesha Code itself reported. A
- * section with nothing to show says so in one line; Account, which only
- * some runtimes send, is left out altogether when there is none.
+ * section with nothing to show says so in one line.
+ *
+ * The helpers above the component also feed the footer's context and
+ * usage popups (ChatFooter.tsx).
  */
 
 /** What only the page knows - the chat view has none of it. */
 export interface SessionExtras {
-
-    /** The session's folders, the working one first. Empty: it works in its own scratch folder. */
-    folders: string[];
 
     /** The runtime's own tools the settings turn off, by runtime id. */
     toolsOff?: Record<string, string[]>;
@@ -37,9 +37,6 @@ export interface SessionExtras {
      * and `kiro.md`, which only a Kiro runtime gets). Absent until read.
      */
     instructionFiles?: { path: string; kiroOnly?: boolean }[];
-
-    /** Opens the window that changes the session's folders. */
-    onEditFolders?(): void;
 
     /** The settings page for connectors, and for runtimes (where tools are turned off). */
     connectorsHref?: string;
@@ -262,36 +259,14 @@ export interface SessionPanelProps {
 
     entries: readonly LogEntry[];
 
-    /** The runtime and model the compose box shows. */
+    /** The runtime the compose box shows: the tools its settings turn off, and whether it gets kiro.md. */
     runtime?: string;
-    model?: string;
-
-    /** The runtime's Permissions level, when it has one. */
-    level?: PermissionLevel;
-
-    context?: ContextUsage;
-
-    /** The whole session's charge - see `usageFrom`. */
-    session: readonly Spend[];
-    sessionModels: readonly ModelSpend[];
-
-    accounts: readonly AccountUsage[];
-
-    /** The `sessionCost` flag: money shows only when it is on. */
-    showCost: boolean;
-
-    /** Compact, for a session that can - see the context popup in ChatView. */
-    onCompact?(): void;
-    running: boolean;
 
     /** Sign in, on an MCP server whose runtime says it needs a sign-in. Absent, no button. */
     onSignInMcp?(server: string): void;
 
     /** Opens a Steering row's file. Absent, the rows are plain text. */
     onOpenFile?(path: string): void;
-
-    /** Opens a file row of the Context section - see `ChatViewProps.onOpenContextFile`. */
-    onOpenContextFile?(path: string): void;
 
     extras: SessionExtras;
 }
@@ -322,7 +297,7 @@ function Dot({ tone, label }: { tone: "good" | "bad" | "off"; label: string }) {
 }
 
 /** The MCP status word in plain English. */
-function mcpWord(server: McpServerState): string {
+export function mcpWord(server: McpServerState): string {
 
     if (server.status === "failed")
         return server.needsSignIn ? "needs sign-in" : "failed";
@@ -330,23 +305,31 @@ function mcpWord(server: McpServerState): string {
     return { connected: "connected", connecting: "connecting", disabled: "turned off" }[server.status] ?? server.status;
 }
 
+/** One charge as this reader may see it: the money or allowance, else the tokens. */
+export function spentText(cost: readonly Spend[], models: readonly ModelSpend[], showCost: boolean): string {
+
+    const shown = shownSpend(cost, showCost);
+
+    return shown.length ? spendsText(shown) : modelFlow(models) ?? "—";
+}
+
+/** The runtime reported a charge or tokens that can be shown: `spentText` says more than "—". */
+export function hasSpent(cost: readonly Spend[], models: readonly ModelSpend[], showCost: boolean): boolean {
+
+    return shownSpend(cost, showCost).length > 0 || modelFlow(models) !== undefined;
+}
+
+/** How full the context is, 0 to 100. */
+export function contextPercent(context: ContextUsage): number {
+
+    return Math.round(context.percentOnly ? context.used : context.size > 0 ? (context.used / context.size) * 100 : 0);
+}
+
 export default function SessionPanel(props: SessionPanelProps) {
 
-    const { entries, runtime, model, level, context, session, sessionModels, accounts, showCost, onCompact, running, onSignInMcp, onOpenFile, onOpenContextFile, extras } = props;
+    const { entries, runtime, onSignInMcp, onOpenFile, extras } = props;
 
-    const turns = turnSpends(entries);
-
-    /** One charge as this reader may see it: the money or allowance, else the tokens. */
-    const spent = (cost: readonly Spend[], models: readonly ModelSpend[]): string => {
-
-        const shown = shownSpend(cost, showCost);
-
-        return shown.length ? spendsText(shown) : modelFlow(models) ?? "—";
-    };
-
-    const sessionTotal = spent(session, sessionModels);
-
-    const usage = usageTable(turns, session, sessionModels, showCost);
+    const turns = turnSpends(entries).filter(turn => turn.asked).length;
 
     const started = entries.find(entry => entry.category === "prompt" && !entry.pending)?.at;
 
@@ -355,8 +338,6 @@ export default function SessionPanel(props: SessionPanelProps) {
 
     const reported = latestMcp(entries);
     const sent = extras.sentServers ?? [];
-
-    const shownAccounts = accounts.filter(account => account.rows.some(row => showCost || !row.money));
 
     // kiro.md goes only to a Kiro runtime - the same rule as instructions.ts.
     const kiro = (runtime ?? "").toLowerCase().startsWith("kiro");
@@ -367,82 +348,13 @@ export default function SessionPanel(props: SessionPanelProps) {
     return (
         <div className="session-panel">
 
-            <Section title="Runtime" summary={runtime ? runtimeLabel(runtime) : undefined}>
-                <UsageRow label="Runtime" value={runtime ? runtimeLabel(runtime) : "—"} />
-                <UsageRow label="Model" value={model || "—"} />
-                {level ? <UsageRow label="Permissions" value={LEVEL_NAMES[level]} /> : null}
-                <UsageRow label="Turns" value={String(turns.filter(turn => turn.asked).length)} />
-                {started ? <UsageRow label="Started" value={new Date(started).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })} muted /> : null}
-            </Section>
-
-            <Section title="Context" summary={context ? `${Math.round(context.percentOnly ? context.used : context.size > 0 ? (context.used / context.size) * 100 : 0)}%` : undefined}>
-                {context
-                    ? (
-                        <>
-                            <ContextWindowMeter {...contextSegments(context, onOpenContextFile)} />
-                            {onCompact && context.compactable
-                                ? (
-                                    <div className="session-panel__actions">
-                                        <Button
-                                            type="button"
-                                            size="sm"
-                                            disabled={running || !compactReady(context)}
-                                            title={running
-                                                ? "Wait for the turn to finish"
-                                                : !compactReady(context)
-                                                    ? `Available once the context is over ${COMPACT_FROM_PERCENT}% full. On a short conversation the summary can be bigger than the conversation itself.`
-                                                    : "Summarise the conversation so far and carry on from the summary. Uses a model call, so it costs credits."}
-                                            onClick={onCompact}>
-                                            Compact
-                                        </Button>
-                                    </div>
-                                )
-                                : null}
-                        </>
-                    )
-                    : <Empty>The runtime has not said how full the context is yet.</Empty>}
-            </Section>
-
-            <Section title="Usage" summary={turns.length ? sessionTotal : undefined}>
-                {turns.length
-                    ? (
-                        <div className="session-panel__usage">
-                            <UsageTable head={[usage.head]} rows={usage.rows} />
-                        </div>
-                    )
-                    : <Empty>Nothing used yet.</Empty>}
-            </Section>
-
-            {shownAccounts.map(account => (
-                <Section key={account.runtime ?? ""} title={shownAccounts.length > 1 && account.runtime ? `Account · ${runtimeLabel(account.runtime)}` : "Account"}>
-                    <div className="session-panel__rows">
-                        {account.rows
-                            .filter(row => showCost || !row.money)
-                            .map(row => <UsageRow key={row.key} label={row.key} value={row.value} />)}
-                        {Number.isFinite(account.at)
-                            ? <UsageRow label="As of" value={new Date(account.at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })} muted />
-                            : null}
-                    </div>
-                </Section>
-            ))}
-
-            <Section title="Folders" summary={String(extras.folders.length)}>
-                {extras.folders.length
-                    ? (
-                        <ul className="session-panel__list">
-                            {extras.folders.map((folder, index) => (
-                                <li key={folder} title={folder}>
-                                    <span className="session-panel__name">{folderName(folder)}</span>
-                                    <span className="session-panel__note">{index === 0 ? "working folder" : "added"}</span>
-                                </li>
-                            ))}
-                        </ul>
-                    )
-                    : <Empty>No folder. The agent works in this session's own scratch folder.</Empty>}
-                {extras.onEditFolders
-                    ? <div className="session-panel__actions"><Button type="button" size="sm" fill="outline" onClick={extras.onEditFolders}>Change folders</Button></div>
-                    : null}
-            </Section>
+            {started
+                ? (
+                    <p className="session-panel__line">
+                        {turns} {turns === 1 ? "turn" : "turns"} · started {new Date(started).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                    </p>
+                )
+                : null}
 
             <Section title="Tools" summary={tools.length ? `${tools.reduce((sum, tool) => sum + tool.calls, 0)} calls` : undefined}>
                 {tools.length

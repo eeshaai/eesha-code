@@ -3,14 +3,15 @@ import { createPortal } from "react-dom";
 import { LogLine, RuntimeCommand, TurnChanges } from "../../core/models/run";
 import type { BackgroundItem, PromptRef, SavedAnswerRow, SentToolSelection, ToChatHost, ToChatView, ToolsetChoice } from "../../shared/chatMessages";
 import type { SentFile } from "../../shared/composeFiles";
-import type { ComposeTools } from "../ChatView";
-import { runtimeLabel, usageFrom } from "../ChatView";
+import type { ComposeHandover, ComposeTools } from "../ChatView";
+import { HandoverModal, runtimeLabel, turnStatus, usageFrom } from "../ChatView";
 import SessionPanel, { type SessionExtras } from "./SessionPanel";
 import BackgroundStrip from "./BackgroundStrip";
+import ChatFooter from "./ChatFooter";
 import type { AiChoiceMessage, StageAi } from "../../shared/runMessages";
 import ChatView from "../ChatView";
 import { repoFolderName, turnHover, turnTitle, withNames } from "../text/changedFiles";
-import { type AgentFile, type PendingRepo, agentChangedFiles, changedTurns, pendingChanges, turnMessages } from "./pendingChanges";
+import { type AgentFile, type PendingRepo, agentChangedFiles, changedFileCount, changedTurns, pendingChanges, turnMessages } from "./pendingChanges";
 import { markUnsent, sendingLine, withHostLine } from "./sendingLine";
 import { fileSearch, pathSearch } from "../fileSearch";
 import { ChangedFiles, GoBackModal, TurnChangesList, type GoBackAsk } from "../ui";
@@ -22,6 +23,19 @@ import { host } from "../hostApi";
  * The chat's view on the page: `ChatView` fed from one chat's lines.
  * This file is only a message pump; drawing the thread is `ChatView`'s.
  */
+
+/** What the page shows of the chat outside it: how many jobs and wakeups there are, whether a turn runs, and how many files changed. */
+export interface ChatProgress {
+
+    /** Jobs running and wakeups waiting. */
+    background: number;
+
+    /** While a turn runs: when it started, in ms. The agent pane's head counts the time from it. */
+    working?: number;
+
+    /** How many files the turns changed - the count on the drawer's Changes tab. None: no file yet. */
+    changed?: number;
+}
 
 function post(message: ToChatHost): void {
 
@@ -70,17 +84,28 @@ export function promptIndexOf(lines: readonly LogLine[], entryIds: readonly stri
 /**
  * The compose box always has the runtime, mode and model pickers in its
  * bottom row, names in capital case, and no Usage or context meter
- * buttons - the Session panel shows both. The changed-files bar always
- * has Review all.
+ * buttons - the footer shows both. The changed-files bar always has
+ * Review all. The agent's plan is a strip above the message box.
  *
  * @param emptyText   What the empty thread says.
- * @param side        The places for the log, for every turn's changed
- *                    files and for the Session panel: each one given is
- *                    drawn into its element, beside the thread, which
- *                    stays on screen. Several can show at once.
- * @param sessionExtras What the Session panel shows that the chat does
- *                    not know - the folders, connectors, steering files
- *                    and turned-off tools. Drawn with `side.session`.
+ * @param side        The places on the page for what the chat draws
+ *                    outside its thread: the log, every turn's changed
+ *                    files, the Session details, the jobs and wakeups,
+ *                    and the chat's items of the footer. Each one given
+ *                    is drawn into its element; several can show at
+ *                    once. Without `jobs`, the jobs and wakeups are a
+ *                    strip above the message box.
+ * @param footer      The footer's open popup and the drawer's Jobs tab,
+ *                    for the items drawn into `side.footer`.
+ * @param onProgress  Told how many jobs and wakeups there are, when the
+ *                    running turn started and how many files changed,
+ *                    each time that changes - the page shows them.
+ * @param onAllChanges The changed-files bar's "See all changes": the
+ *                    page opens every turn's changes (`side.changes`).
+ *                    Absent, the bar has no such button.
+ * @param sessionExtras What the Session details show that the chat does
+ *                    not know - the connectors, steering files and
+ *                    turned-off tools. Drawn with `side.details`.
  * @param onAgentFiles Told the files the chat's turns changed (see
  *                    `agentChangedFiles`) each time that list changes -
  *                    the file tree marks them.
@@ -97,14 +122,17 @@ export function promptIndexOf(lines: readonly LogLine[], entryIds: readonly stri
  *                    as `>spec>new`), so nothing is drawn and nothing
  *                    goes to the agent.
  */
-export default function ChatPane({ emptyText, side, sessionExtras, onAgentFiles, onTurnMessages, variant, takeSend, composeTop }: {
+export default function ChatPane({ emptyText, side, footer, onProgress, onAllChanges, sessionExtras, onAgentFiles, onTurnMessages, variant, takeSend, composeTop }: {
     emptyText: string;
 
     /** Drawn first above the message box, always - the work item line of a workspace with its own worktree. */
     composeTop?: React.ReactNode;
     takeSend?(text: string): boolean;
     variant?: boolean;
-    side: { logs?: HTMLElement; changes?: HTMLElement; session?: HTMLElement };
+    side: { logs?: HTMLElement; changes?: HTMLElement; details?: HTMLElement; jobs?: HTMLElement; footer?: HTMLElement };
+    footer?: { open?: string; onOpen(key: string | undefined): void; jobsShown: boolean; onJobs(): void };
+    onProgress?(progress: ChatProgress): void;
+    onAllChanges?(): void;
     sessionExtras?: SessionExtras;
     onAgentFiles?(files: AgentFile[]): void;
     onTurnMessages?(messages: Record<string, string>): void;
@@ -143,8 +171,11 @@ export default function ChatPane({ emptyText, side, sessionExtras, onAgentFiles,
     /** The saved answers list, open: the rows the host sent last. */
     const [saved, setSaved] = useState<{ answers: SavedAnswerRow[]; chat: string; folder: string } | undefined>();
 
-    /** This chat's wakeups waiting and jobs running - the strip above the message box. */
+    /** This chat's wakeups waiting and jobs running - the drawer's Jobs tab, or a strip above the message box. */
     const [background, setBackground] = useState<BackgroundItem[]>([]);
+
+    /** The Handover window opened from the footer's context popup. */
+    const [handoverOpen, setHandoverOpen] = useState(false);
 
     /**
      * Sends a message: the Send button, and the host's `sendText`. Kept in
@@ -326,7 +357,7 @@ export default function ChatPane({ emptyText, side, sessionExtras, onAgentFiles,
     /** The newest turn's changed files still waiting on Keep or Undo - one entry per repository. */
     const pending = useMemo(() => pendingChanges(lines), [lines]);
 
-    /** Every turn that changed files - only worked out while the side panel shows them. */
+    /** Every turn that changed files - only worked out while the drawer shows them. */
     const showTurns = side.changes !== undefined;
 
     const turns = useMemo(() => showTurns ? changedTurns(lines) : [], [lines, showTurns]);
@@ -335,6 +366,9 @@ export default function ChatPane({ emptyText, side, sessionExtras, onAgentFiles,
     const pendingRows = useMemo(() => pending.map(repo => repoRow(repo, true)), [pending]);
 
     const turnRows = useMemo(() => turns.map(turn => ({ key: turn.key, title: turnTitle(turn.message), hover: turnHover(turn.message), repos: turn.repos.map(repo => repoRow(repo)) })), [turns]);
+
+    /** How many files the turns changed, each once - the drawer's Changes count and its head. */
+    const changedCount = useMemo(() => changedFileCount(lines), [lines]);
 
     // The files the turns changed, for the host - told only when the list
     // itself changes, not on every new line of the thread.
@@ -392,6 +426,35 @@ export default function ChatPane({ emptyText, side, sessionExtras, onAgentFiles,
     // What the Session panel shows of the charges, the context and the account.
     const sessionUsage = useMemo(() => usageFrom(entries), [entries]);
 
+    // The background count, the running turn and the changed files, for
+    // the page - told only when they change, not on every new line of the
+    // thread.
+    const tellProgress = useRef(onProgress);
+    tellProgress.current = onProgress;
+
+    // When the running turn started - the same time the status line counts from.
+    const status = useMemo(() => turnStatus(entries, running), [entries, running]);
+
+    const progress = JSON.stringify({
+        background: background.length,
+        ...(status?.state === "working" ? { working: status.since } : {}),
+        ...(changedCount ? { changed: changedCount } : {})
+    });
+
+    useEffect(() => {
+
+        tellProgress.current?.(JSON.parse(progress) as ChatProgress);
+
+    }, [progress]);
+
+    /** Handover - the same for the compose box's picker and the footer's context popup. */
+    const handover: ComposeHandover | undefined = started && !variant
+        ? {
+            onStart: pick => post({ type: "handover", ...pick }),
+            onModels: provider => post({ type: "listModels", provider })
+        }
+        : undefined;
+
     return (
         <div className="chat-pane">
             <ChatView
@@ -431,14 +494,7 @@ export default function ChatPane({ emptyText, side, sessionExtras, onAgentFiles,
                         onPick: pick => post({ type: "setAiChoice", pick }),
                         locked: started || ai.locked === true,
                         ...(ai.locked ? { held: true } : {}),
-                        ...(started && !variant
-                            ? {
-                                handover: {
-                                    onStart: pick => post({ type: "handover", ...pick }),
-                                    onModels: provider => post({ type: "listModels", provider })
-                                }
-                            }
-                            : {})
+                        ...(handover ? { handover } : {})
                     }
                     : undefined}
                 composeLevels={ai?.choice.levels?.[ai.current.provider]
@@ -458,13 +514,13 @@ export default function ChatPane({ emptyText, side, sessionExtras, onAgentFiles,
                         onClose: () => setSaved(undefined)
                     }
                     : undefined}
-                composeHeader={(pending.length && !running) || background.length || composeTop
+                composeHeader={(pending.length && !running) || (background.length && !side.jobs) || composeTop
                     ? (
                         <>
                             {composeTop}
 
-                            {/* Wakeups waiting and jobs running - a variant has none. */}
-                            {!variant && <BackgroundStrip items={background} onAct={(action, id) => post({ type: "background", action, id })} />}
+                            {/* Wakeups waiting and jobs running, when the page has no drawer for them - a variant has none. */}
+                            {!variant && !side.jobs && <BackgroundStrip items={background} onAct={(action, id) => post({ type: "background", action, id })} />}
 
                             {pending.length && !running
                                 ? (
@@ -473,6 +529,7 @@ export default function ChatPane({ emptyText, side, sessionExtras, onAgentFiles,
                                         onDiff={(repo, path) => post({ type: "diffFile", changed: turnOf(repo.changed), path })}
                                         onUndo={(repo, paths) => post({ type: "undoFiles", changed: repo.changed, paths })}
                                         onReviewAll={left => post({ type: "reviewFiles", changes: left.map(one => ({ ...one.repo.changed, files: one.files.map(file => ({ path: file.path, status: file.status })) })) })}
+                                        {...(onAllChanges ? { onSeeAll: onAllChanges } : {})}
                                         onKeep={() => {
 
                                             for (const repo of pending)
@@ -502,6 +559,43 @@ export default function ChatPane({ emptyText, side, sessionExtras, onAgentFiles,
                     setGoBackAsk(undefined);
                 }} />
 
+            {ai && handover
+                ? (
+                    <HandoverModal
+                        show={handoverOpen}
+                        current={ai.current}
+                        choice={ai.choice}
+                        handover={handover}
+                        refreshModels={provider => post({ type: "refreshModels", provider })}
+                        onClose={() => setHandoverOpen(false)} />
+                )
+                : null}
+
+            {side.footer && footer && createPortal(
+                <ChatFooter
+                    entries={entries}
+                    background={background}
+                    context={sessionUsage.context}
+                    session={sessionUsage.session}
+                    sessionModels={sessionUsage.sessionModels}
+                    accounts={sessionUsage.accounts}
+                    showCost={sessionCost}
+                    {...(!variant ? { compact: { onCompact: () => post({ type: "compact" }), busy: running } } : {})}
+                    {...(ai && handover ? { onHandover: () => setHandoverOpen(true) } : {})}
+                    onOpenContextFile={path => post({ type: "openContextFile", path })}
+                    onSignInMcp={server => post({ type: "signInMcp", server })}
+                    open={footer.open}
+                    onOpen={footer.onOpen}
+                    jobsShown={footer.jobsShown}
+                    onJobs={footer.onJobs} />,
+                side.footer)}
+
+            {side.jobs && createPortal(
+                background.length
+                    ? <BackgroundStrip items={background} onAct={(action, id) => post({ type: "background", action, id })} />
+                    : <p className="eesha-drawer-empty">No background jobs or wakeups in this session.</p>,
+                side.jobs)}
+
             {side.logs && createPortal(
                 <div className="log-tab">
                     <LogPanel entries={entries} loading={running} />
@@ -509,30 +603,30 @@ export default function ChatPane({ emptyText, side, sessionExtras, onAgentFiles,
                 side.logs)}
 
             {side.changes && createPortal(
-                <TurnChangesList
-                    turns={turnRows}
-                    onDiff={(repo, path, now) => post({ type: now ? "diffFile" : "diffTurn", changed: turnOf(repo.changed), path })}
-                    onUndo={(repo, path) => post({ type: "undoFiles", changed: repo.changed, paths: [path] })} />,
+                <>
+                    {/* Only the agent's own changes are here: what you changed by hand is in the Git view. */}
+                    {turnRows.length
+                        ? (
+                            <p className="eesha-tab-head">
+                                <strong>{changedCount === 1 ? "1 file changed" : `${changedCount} files changed`}</strong> · By the AI in this session. Your own edits are in Git.
+                            </p>
+                        )
+                        : null}
+                    <TurnChangesList
+                        turns={turnRows}
+                        onDiff={(repo, path, now) => post({ type: now ? "diffFile" : "diffTurn", changed: turnOf(repo.changed), path })}
+                        onUndo={(repo, path) => post({ type: "undoFiles", changed: repo.changed, paths: [path] })} />
+                </>,
                 side.changes)}
 
-            {side.session && createPortal(
+            {side.details && createPortal(
                 <SessionPanel
                     entries={entries}
                     runtime={ai?.current.provider}
-                    model={ai ? ai.choice.models?.[ai.current.provider]?.find(one => one.id === ai.current.model)?.name ?? ai.current.model : undefined}
-                    level={ai?.choice.levels?.[ai.current.provider]?.level}
-                    context={sessionUsage.context}
-                    session={sessionUsage.session}
-                    sessionModels={sessionUsage.sessionModels}
-                    accounts={sessionUsage.accounts}
-                    showCost={sessionCost}
-                    running={running}
-                    onCompact={() => post({ type: "compact" })}
                     onSignInMcp={server => post({ type: "signInMcp", server })}
                     onOpenFile={path => post({ type: "open", path })}
-                    onOpenContextFile={path => post({ type: "openContextFile", path })}
-                    extras={sessionExtras ?? { folders: [] }} />,
-                side.session)}
+                    extras={sessionExtras ?? {}} />,
+                side.details)}
         </div>
     );
 }

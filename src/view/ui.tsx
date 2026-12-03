@@ -21,7 +21,7 @@ export { Input } from "../../SubModules/ui-lib/src/components/primitives/Input/I
 export { Textarea } from "../../SubModules/ui-lib/src/components/primitives/Textarea/Textarea";
 export { Checkbox } from "../../SubModules/ui-lib/src/components/primitives/Checkbox/Checkbox";
 export { Toggle } from "../../SubModules/ui-lib/src/components/primitives/Toggle/Toggle";
-export { Tabs } from "../../SubModules/ui-lib/src/components/primitives/Tabs/Tabs";
+export { Tabs, TabItem } from "../../SubModules/ui-lib/src/components/primitives/Tabs/Tabs";
 export { StatusIndicator } from "../../SubModules/ui-lib/src/components/primitives/StatusIndicator/StatusIndicator";
 export { default as ResizableSplit, ResizableSplitItem } from "../../SubModules/ui-lib/src/components/primitives/ResizableSplit/ResizableSplit";
 export { Select } from "../../SubModules/ui-lib/src/components/primitives/Select/Select";
@@ -42,9 +42,12 @@ export { PermissionCard } from "../../SubModules/ui-lib/src/components/agent/Per
 export { PermissionLevelPicker } from "../../SubModules/ui-lib/src/components/agent/PermissionLevelPicker/PermissionLevelPicker";
 export { AppShell, AppHeader, AppFooter, HeaderButton, StatusDot, BarDivider, type StatusTone } from "../../SubModules/ui-lib/src/layouts/AppShell/AppShell";
 export { SidePanel, clampWidth } from "../../SubModules/ui-lib/src/components/primitives/SidePanel/SidePanel";
+export { IconBar, type IconBarItem } from "../../SubModules/ui-lib/src/components/primitives/IconBar/IconBar";
+export { Drawer } from "../../SubModules/ui-lib/src/components/primitives/Drawer/Drawer";
+export { FooterItem, FooterMeter, FooterSep } from "../../SubModules/ui-lib/src/components/primitives/FooterItem/FooterItem";
 export { PanelView, PanelHead, PanelButton, PanelBlank, PanelIcon } from "../../SubModules/ui-lib/src/components/primitives/PanelView/PanelView";
 export { FileExplorer, type ExplorerRow, type ExplorerMenuItem, type OpenEditor } from "../../SubModules/ui-lib/src/components/agent/FileExplorer/FileExplorer";
-export { GitPanel, type GitFileAction, type GitGroup, type GitPanelCommit, type GitPanelCommitFile, type GitPanelMenuItem, type GitPanelNote, type GitPanelOpened, type GitPanelRef, type GitPanelRepo, type GitPanelRow, type PathTreeNode } from "../../SubModules/ui-lib/src/components/agent/GitPanel/GitPanel";
+export { GitPanel, type GitFileAction, type GitGroup, type GitPanelCommit, type GitPanelCommitFile, type GitPanelMenuItem, type GitPanelNote, type GitPanelOpened, type GitPanelPart, type GitPanelRef, type GitPanelRepo, type GitPanelRow, type PathTreeNode } from "../../SubModules/ui-lib/src/components/agent/GitPanel/GitPanel";
 export { BranchDialog, FormDialog, PickDialog, StashDialog, type BranchPick, type GitFormField } from "../../SubModules/ui-lib/src/components/agent/GitDialogs/GitDialogs";
 export { SessionList, SessionDot, mostUrgent, type SessionGroup, type SessionRow, type SessionState } from "../../SubModules/ui-lib/src/components/agent/SessionList/SessionList";
 export { CommandBlock as CommandBlockView, type CommandRun, type CommandFolder } from "../../SubModules/ui-lib/src/components/agent/CommandBlock/CommandBlock";

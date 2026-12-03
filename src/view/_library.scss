@@ -97,6 +97,13 @@
     --color-text-error: var(--color-error);
     --color-text-info: var(--color-info);
 
+    // Text on the AI purple: the page colour, so dark on the dark theme's
+    // light purple and white on the light theme's dark purple. And the
+    // faint red behind a red footer item, a little stronger when lit.
+    --color-on-ai: var(--color-bg);
+    --color-bg-error-soft: color-mix(in srgb, var(--color-error) 16%, var(--color-bg-bar));
+    --color-bg-error-soft-hover: color-mix(in srgb, var(--color-error) 24%, var(--color-bg-bar));
+
     // ============ Code colours ============
 
     // The theme's colours for a key, a string, a number and a boolean

@@ -23,8 +23,32 @@ const { FakeChat, made } = vi.hoisted(() => {
 
         working = false;
 
-        /** The open question - what the real chat's `waiting` answers. */
-        waiting?: string;
+        /** The open question - what the real chat's `waitingAsk` answers. */
+        waitingAsk?: { askId: string; text: string; permission?: unknown };
+
+        /** What the real chat's `waiting` answers: the open question's words. */
+        get waiting(): string | undefined { return this.waitingAsk?.text; }
+
+        openAsk(askId: string): { askId: string; text: string; permission?: unknown } | undefined {
+
+            return this.waitingAsk?.askId === askId ? this.waitingAsk : undefined;
+        }
+
+        /** The answers sent from the session list: the ask's id and the words. */
+        outsideAnswers: [string, string][] = [];
+
+        /** As the real chat: the question closes, and its page gets the answer line. */
+        async answerOutside(askId: string, answer: string): Promise<"done" | "gone"> {
+
+            if (!this.openAsk(askId))
+                return "gone";
+
+            this.outsideAnswers.push([askId, answer]);
+            this.waitingAsk = undefined;
+            this.surface?.post({ type: "log", text: `${answer}\n`, stream: "stdout", meta: { kind: "answer", askId } });
+
+            return "done";
+        }
 
         started = false;
 
@@ -975,21 +999,22 @@ describe("tabs and chats", () => {
 
         // The agent asks: every tab reads the list again, and the row says so.
         first.working = true;
-        first.waiting = "Which store?";
+        first.waitingAsk = { askId: "q1", text: "Which store?" };
 
         (first.host as Notifying).notify(first, { kind: "asked", text: "Which store?" });
 
         await vi.waitFor(() => expect(changes()).toBe(1));
 
-        expect((await rows())["chat-w1"]).toMatchObject({ working: true, waiting: "Which store?" });
+        expect((await rows())["chat-w1"]).toMatchObject({ working: true, waiting: "Which store?", ask: { askId: "q1", kind: "question" } });
 
         // Answered: the mark goes.
-        first.waiting = undefined;
+        first.waitingAsk = undefined;
         first.surface?.post({ type: "log", text: "the left one\n", stream: "stdout", meta: { kind: "answer", askId: "q1" } });
 
         await vi.waitFor(() => expect(changes()).toBe(2));
 
         expect((await rows())["chat-w1"]).toEqual(expect.not.objectContaining({ waiting: expect.anything() }));
+        expect((await rows())["chat-w1"]).toEqual(expect.not.objectContaining({ ask: expect.anything() }));
 
         // An answer drawn again on a reload changes nothing: no list read.
         first.surface?.post({ type: "log", text: "the left one\n", stream: "stdout", meta: { kind: "answer", askId: "q1" } });
@@ -1012,6 +1037,149 @@ describe("tabs and chats", () => {
         await (await events("view-0052", "chat-w2")).next("eesha.hello");
 
         expect((await rows())["chat-w2"]).toEqual(expect.not.objectContaining({ unseen: expect.anything() }));
+    });
+
+    /*
+     * The Other sessions popup: a session stopped on a permission card
+     * shows what it wants, and Allow once or Deny answers it without
+     * opening the session.
+     */
+    describe("answering a permission card from the session list", () => {
+
+        type Notifying = { notify(chat: unknown, notice: unknown): void };
+
+        /** Our own check's card for `npm test`, as the chat keeps it. */
+        const commandAsk = {
+            askId: "p1",
+            text: "Claude wants to run a command.\n\nnpm test",
+            permission: {
+                tool: "Bash",
+                input: "npm test",
+                card: {
+                    type: "command", title: "claude wants to run a command", level: "Manual", shown: "npm test",
+                    remember: [{ pattern: "npm test" }], pick: 0, scopes: ["session", "folder", "always"], kind: "command"
+                }
+            }
+        };
+
+        const rowOf = async (chatId: string) => {
+
+            const { chats } = JSON.parse((await post("/api/chats", {})).text) as { chats: ChatRow[] };
+
+            return chats.find(one => one.chatId === chatId);
+        };
+
+        /**
+         * A chat stopped on `ask`, with no tab showing it any more, and a
+         * tab on another page that hears the list change.
+         */
+        async function waitingWithNoTab(chatId: string, ask: typeof made[number]["waitingAsk"]) {
+
+            saveChat(chatId, []);
+            writeChatFile(chatId, "hello", 1000);
+
+            const other = await events("view-0a01");
+            const own = await events("view-0a02", chatId);
+
+            await Promise.all([other.next("eesha.hello"), own.next("eesha.hello")]);
+
+            const chat = made.find(one => one.chatId === chatId)!;
+
+            chat.working = true;
+            chat.waitingAsk = ask;
+
+            // Its tab closes: the chat stays, as it is working.
+            own.close();
+            await wait(100);
+
+            (chat.host as Notifying).notify(chat, { kind: "asked", text: ask?.text ?? "" });
+
+            const changes = () => other.messages.filter(message => message.type === "eesha.listChanged").length;
+
+            await vi.waitFor(() => expect(changes()).toBe(1));
+
+            return { chat, changes };
+        }
+
+        it("puts the card on the row: what it wants, and the answers the popup may send", async () => {
+
+            await waitingWithNoTab("chat-a1", commandAsk);
+
+            expect((await rowOf("chat-a1"))).toMatchObject({
+                working: true,
+                waiting: commandAsk.text,
+                ask: { askId: "p1", kind: "permission", tool: "command", text: "npm test", answers: ["allow-once", "deny"] }
+            });
+        });
+
+        it("hands Allow once to the chat in the card's own words, then the row's question goes", async () => {
+
+            const { chat, changes } = await waitingWithNoTab("chat-a2", commandAsk);
+
+            const answered = await post("/api/chats/answer", { chatId: "chat-a2", askId: "p1", answer: "allow-once" });
+
+            expect(answered.status).toBe(200);
+            expect(JSON.parse(answered.text)).toEqual({ ok: true });
+            expect(chat.outsideAnswers).toEqual([["p1", "Allow once"]]);
+
+            // No tab shows the chat, so the server tells the list itself.
+            await vi.waitFor(() => expect(changes()).toBe(2));
+
+            const row = await rowOf("chat-a2");
+
+            expect(row).toEqual(expect.not.objectContaining({ waiting: expect.anything() }));
+            expect(row).toEqual(expect.not.objectContaining({ ask: expect.anything() }));
+        });
+
+        it("sends Deny with no reason", async () => {
+
+            const { chat } = await waitingWithNoTab("chat-a3", commandAsk);
+
+            expect((await post("/api/chats/answer", { chatId: "chat-a3", askId: "p1", answer: "deny" })).status).toBe(200);
+            expect(chat.outsideAnswers).toEqual([["p1", "Deny"]]);
+        });
+
+        it("says Already answered for a card answered already, or an id it never had", async () => {
+
+            const { chat } = await waitingWithNoTab("chat-a4", commandAsk);
+
+            expect((await post("/api/chats/answer", { chatId: "chat-a4", askId: "p1", answer: "deny" })).status).toBe(200);
+
+            for (const [chatId, askId] of [["chat-a4", "p1"], ["chat-a4", "p-old"], ["chat-none", "p1"]]) {
+
+                const again = await post("/api/chats/answer", { chatId, askId, answer: "allow-once" });
+
+                expect(again.status).toBe(409);
+                expect(JSON.parse(again.text)).toEqual({ problem: "Already answered" });
+            }
+
+            // Only the first answer reached the chat.
+            expect(chat.outsideAnswers).toEqual([["p1", "Deny"]]);
+        });
+
+        it("offers only Open for a plain question, and refuses to answer it from the list", async () => {
+
+            const { chat } = await waitingWithNoTab("chat-a5", { askId: "q1", text: "Which store?" });
+
+            expect((await rowOf("chat-a5"))?.ask).toEqual({ askId: "q1", kind: "question" });
+
+            const refused = await post("/api/chats/answer", { chatId: "chat-a5", askId: "q1", answer: "allow-once" });
+
+            expect(refused.status).toBe(400);
+            expect(JSON.parse(refused.text).problem).toMatch(/Open the session/);
+            expect(chat.outsideAnswers).toEqual([]);
+        });
+
+        it("refuses a request that is not one of its answers", async () => {
+
+            for (const body of [
+                { chatId: "chat-a6", askId: "p1", answer: "allow_always" },
+                { chatId: "chat-a6", askId: "p1", answer: "Always: npm test" },
+                { chatId: "../x", askId: "p1", answer: "deny" },
+                { chatId: "chat-a6", askId: "", answer: "deny" }
+            ])
+                expect((await post("/api/chats/answer", body)).status).toBe(400);
+        });
     });
 
     it("says so when the address names a chat with no folders saved", async () => {

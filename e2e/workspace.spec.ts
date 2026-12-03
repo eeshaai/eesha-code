@@ -9,7 +9,7 @@ import { addWorkspace, consoleErrors, type Eesha, headerPlace, newSpec, pickPlac
  * header, it survives a reload and starts a session in the workspace. It
  * has no heading of its own: the header names the workspace. A spec made
  * from it opens beside the page, which then keeps only the box and
- * Resume, and the spec shows in the Sessions section.
+ * Resume, and the spec shows in the Sessions view.
  */
 
 let eesha: Eesha;
@@ -66,7 +66,7 @@ test("the header's workspace menu opens its page, which survives a reload", asyn
     expect(errors).toEqual([]);
 });
 
-test("a spec made from the page opens beside it, and shows in the Sessions section", async ({ page }) => {
+test("a spec made from the page opens beside it, and shows in the Sessions view", async ({ page }) => {
 
     await page.goto(eesha.url);
     await pickPlaceItem(page, "Workspace page");
@@ -83,7 +83,7 @@ test("a spec made from the page opens beside it, and shows in the Sessions secti
     await expect(page.getByRole("button", { name: "Show the page" })).toHaveCount(0);
     await expect(sessions(page)).toBeVisible();
 
-    // No chat has started yet: the Sessions section's link opens the spec
+    // No chat has started yet: the Sessions view's link opens the spec
     // as a tab on this workspace's page: `/<workspace>?spec=<name>`.
     await expect(sessions(page).getByRole("link", { name: /^greeting/ }))
         .toHaveAttribute("href", /^\/[^/?]+\?spec=greeting$/);

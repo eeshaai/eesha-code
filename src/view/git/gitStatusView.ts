@@ -1,4 +1,4 @@
-import type { GitGroup, GitPanelCommit, GitPanelCommitFile, GitPanelRepo, GitPanelRow, PathTreeNode } from "../ui";
+import type { GitGroup, GitPanelCommit, GitPanelCommitFile, GitPanelPart, GitPanelRepo, GitPanelRow, PathTreeNode } from "../ui";
 
 /*
  * What the Git panel shows for a repository, worked out from its status.
@@ -330,10 +330,33 @@ export function panelCommitFile(file: GitCommitFileInfo): GitPanelCommitFile {
     return { ...file, ...splitPath(file.path), statusTitle: letterText(file.status) };
 }
 
+/**
+ * One list's files split by who changed them: "Changed by the AI" first
+ * (the files the agent changed in this chat, marked with the purple
+ * sparkle), then "Changed by you" (every other file). A part with no
+ * files is left out. Each part gets its own folder tree.
+ */
+export function partsByWho(rows: readonly GitPanelRow[]): GitPanelPart[] {
+
+    const parts: Omit<GitPanelPart, "tree">[] = [
+        { key: "ai", title: "Changed by the AI", icon: "sparkle", ai: true, filled: true, rows: rows.filter(row => row.byAgent) },
+        { key: "you", title: "Changed by you", rows: rows.filter(row => !row.byAgent) }
+    ];
+
+    return parts
+        .filter(part => part.rows.length)
+        .map(part => ({ ...part, tree: pathTree(part.rows, row => row.file.path) }));
+}
+
 /** A repository as the panel draws it: its lists, their trees, and every label. */
 export function panelRepo(repo: GitRepoStatus, isAgentFile: (path: string) => boolean): GitPanelRepo {
 
     const groups = groupsOf(repo.files, isAgentFile);
+
+    // The agent changed a file here: every list is split by who changed
+    // its files. It changed none: the lists stay as they are, with no
+    // part headings.
+    const byAgent = Object.values(groups).some(rows => rows.some(row => row.byAgent));
 
     return {
         root: repo.root,
@@ -350,6 +373,9 @@ export function panelRepo(repo: GitRepoStatus, isAgentFile: (path: string) => bo
             staged: pathTree(groups.staged, row => row.file.path),
             changes: pathTree(groups.changes, row => row.file.path)
         },
+        ...(byAgent
+            ? { parts: { conflicts: partsByWho(groups.conflicts), staged: partsByWho(groups.staged), changes: partsByWho(groups.changes) } }
+            : {}),
         branchLabel: branchLabel(repo),
         // The Repositories list says nothing for a branch that is up to date: only commits waiting, or Publish.
         syncLabel: repo.upstream && !repo.ahead && !repo.behind ? "" : syncLabel(repo),

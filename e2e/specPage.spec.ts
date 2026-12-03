@@ -130,14 +130,18 @@ test("a phase chat opens beside its spec, and the box and the ⋯ menu say what 
     address.pathname = `/${place}/${session}`;
     await page.goto(address.toString());
     await expect(specTab(page).getByRole("tab", { name: /greeting/ })).toBeVisible();
-    await expect(page.getByText("Phase chat of spec")).toHaveCount(0);
 
-    // With the spec not beside it, the chat gets its line, and Open spec brings the spec back.
+    // The agent pane's head names the phase chat's spec; Open spec shows
+    // only while the spec is not beside the chat, and brings it back.
+    const openSpec = page.getByRole("button", { name: "Open spec", exact: true });
+
+    await expect(page.getByText("Phase chat · greeting")).toBeVisible();
+    await expect(openSpec).toHaveCount(0);
     await page.getByRole("button", { name: "Hide editor" }).click();
-    await expect(page.getByText("Phase chat of spec")).toBeVisible();
-    await page.getByRole("button", { name: "Open spec" }).click();
+    await expect(openSpec).toBeVisible();
+    await openSpec.click();
     await expect(specTab(page).getByRole("tab", { name: /greeting/ })).toBeVisible();
-    await expect(page.getByText("Phase chat of spec")).toHaveCount(0);
+    await expect(openSpec).toHaveCount(0);
 
     // >spec>new in the message box opens New spec with the text, and sends nothing.
     await reply.fill(">spec>new Say goodbye too");
@@ -203,13 +207,16 @@ test(">spec in a normal chat lists the specs, runs their actions, and ties the c
     await expect(tied).toBeVisible();
     await expect(page.getByRole("button", { name: "Untie this chat from the spec" })).toHaveCount(0);
 
-    // open: the spec as a tab beside this chat - tied again, so the line
+    // open: the spec as a tab beside this chat - still tied, and Open spec
     // shows once the spec is not beside the chat.
+    const openSpec = page.getByRole("button", { name: "Open spec", exact: true });
+
     await runAction(page, ">spec>greeting>open");
     await expect(specTab(page).getByRole("tab", { name: /greeting/ })).toBeVisible();
-    await expect(tied).toHaveCount(0);
-    await page.getByRole("button", { name: "Hide editor" }).click();
     await expect(tied).toBeVisible();
+    await expect(openSpec).toHaveCount(0);
+    await page.getByRole("button", { name: "Hide editor" }).click();
+    await expect(openSpec).toBeVisible();
 
     // A document goes to the agent with the message.
     await reply.fill("Read >spec>greeting>design and say hello");

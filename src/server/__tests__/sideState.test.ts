@@ -3,7 +3,7 @@ import "./homeGuard";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { CHAT_MAX, CHAT_MIN, CHAT_WIDTH, DEFAULT_WIDTHS, editorFits, loadClosedGroups, loadGitTree, loadPanelPlace, loadPanels, loadWidths, PAGE_MIN, PAGE_WIDTH, pageWidth, PANEL_ON_LOAD, saveClosedGroups, saveGitTree, savePanelPlace, savePanels, saveWidths, showFold, toggleFold } from "../../web/sideState";
+import { CHAT_MAX, CHAT_MIN, CHAT_WIDTH, DEFAULT_WIDTHS, DRAWER_HEIGHT, DRAWER_MAX, DRAWER_MIN, editorFits, loadClosedGroups, loadGitTree, loadPanelPlace, loadPanels, loadWidths, NAV_MIN, PAGE_MIN, PAGE_WIDTH, pageWidth, PANEL_ON_LOAD, pickDrawer, pickView, saveClosedGroups, saveGitTree, savePanelPlace, savePanels, saveWidths } from "../../web/sideState";
 
 /** A browser's storage, holding what a test puts in it. */
 function storage(saved: Record<string, string> = {}) {
@@ -22,47 +22,46 @@ afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("the page's layout", () => {
 
-    it("starts with the panel shown and only Sessions open", () => {
+    it("starts with the panel shown on Sessions and no drawer", () => {
 
-        expect(PANEL_ON_LOAD).toEqual({ open: true, folds: ["sessions"] });
+        expect(PANEL_ON_LOAD).toEqual({ open: true, view: "sessions" });
     });
 
-    it("opens one section at a time on its head: opening one closes the open one", () => {
+    it("shows one view at a time from its icon or key, and hides the panel when that view is on screen already", () => {
 
-        const git = toggleFold(PANEL_ON_LOAD, "git");
+        const git = pickView(PANEL_ON_LOAD, "git");
 
-        expect(git).toEqual({ open: true, folds: ["git"] });
-        expect(toggleFold(git, "files")).toEqual({ open: true, folds: ["files"] });
+        expect(git).toEqual({ open: true, view: "git" });
+        expect(pickView(git, "files")).toEqual({ open: true, view: "files" });
 
-        // The open section's head: it closes, and none is open.
-        expect(toggleFold(git, "git")).toEqual({ open: true, folds: [] });
-        expect(toggleFold({ open: true, folds: [] }, "sessions")).toEqual({ open: true, folds: ["sessions"] });
+        // The view on screen: the panel hides, and keeps the view for next time.
+        const hidden = pickView(git, "git");
+
+        expect(hidden).toEqual({ open: false, view: "git" });
+
+        // Hidden: any view's icon shows the panel on that view.
+        expect(pickView(hidden, "git")).toEqual({ open: true, view: "git" });
+        expect(pickView(hidden, "specs")).toEqual({ open: true, view: "specs" });
     });
 
-    it("shows the panel with only the asked section open from a key, and closes the section when it is on screen already", () => {
+    it("opens the drawer on the asked tab, switches tab, and closes it on the open tab", () => {
 
-        const hidden = { open: false, folds: ["git" as const] };
+        const jobs = pickDrawer(PANEL_ON_LOAD, "jobs");
 
-        // Hidden: the panel shows with only the asked section open.
-        expect(showFold(hidden, "git")).toEqual({ open: true, folds: ["git"] });
-        expect(showFold(hidden, "files")).toEqual({ open: true, folds: ["files"] });
-
-        // On screen with another section open: that one closes.
-        expect(showFold({ open: true, folds: ["sessions"] }, "git")).toEqual({ open: true, folds: ["git"] });
-
-        // On screen: the same key closes it.
-        expect(showFold({ open: true, folds: ["git"] }, "git")).toEqual({ open: true, folds: [] });
+        expect(jobs).toEqual({ ...PANEL_ON_LOAD, drawer: "jobs" });
+        expect(pickDrawer(jobs, "logs")).toEqual({ ...PANEL_ON_LOAD, drawer: "logs" });
+        expect(pickDrawer(jobs, "jobs")).toEqual(PANEL_ON_LOAD);
     });
 
-    it("says whether the editor keeps its 560px with the workspace panel open", () => {
+    it("says whether the editor keeps its 560px with the panel open", () => {
 
-        // 1280 - 300 - 400 = 580: fits, so a 1280px window keeps the panel.
-        expect(editorFits(1280, 300, 400)).toBe(true);
+        // 1280 - 48 - 272 - 400 = 560: fits, so a 1280px window keeps the panel.
+        expect(editorFits(1280, NAV_MIN, 400)).toBe(true);
 
-        // The panel dragged to 450: 430 is left, so the panel has to close.
-        expect(editorFits(1280, 450, 400)).toBe(false);
+        // The panel dragged to 300: 532 is left, so the panel has to close.
+        expect(editorFits(1280, 300, 400)).toBe(false);
 
-        // The same window without the panel: 880, fits.
+        // The same window without the panel: 832, fits.
         expect(editorFits(1280, undefined, 400)).toBe(true);
     });
 
@@ -78,22 +77,26 @@ describe("the page's layout", () => {
 
         storage();
 
-        expect(loadWidths()).toEqual({ chat: CHAT_WIDTH });
+        expect(loadWidths()).toEqual({ chat: CHAT_WIDTH, drawer: DRAWER_HEIGHT });
     });
 
-    it("keeps the dragged widths, held inside their limits", () => {
+    it("keeps the dragged widths and the drawer's height, held inside their limits", () => {
 
         const kept = storage();
 
-        saveWidths({ chat: 450 });
+        saveWidths({ chat: 450, drawer: 300 });
 
-        expect(loadWidths()).toEqual({ chat: 450 });
+        expect(loadWidths()).toEqual({ chat: 450, drawer: 300 });
 
-        kept.set("eesha.widths", JSON.stringify({ chat: 9000, panel: 10 }));
-        expect(loadWidths()).toEqual({ chat: CHAT_MAX });
+        kept.set("eesha.widths", JSON.stringify({ chat: 9000, drawer: 9000, panel: 10 }));
+        expect(loadWidths()).toEqual({ chat: CHAT_MAX, drawer: DRAWER_MAX });
 
-        kept.set("eesha.widths", JSON.stringify({ chat: 10 }));
-        expect(loadWidths()).toEqual({ chat: CHAT_MIN });
+        kept.set("eesha.widths", JSON.stringify({ chat: 10, drawer: 10 }));
+        expect(loadWidths()).toEqual({ chat: CHAT_MIN, drawer: DRAWER_MIN });
+
+        // Kept before the drawer existed: its height is the default.
+        kept.set("eesha.widths", JSON.stringify({ chat: 450 }));
+        expect(loadWidths()).toEqual({ chat: 450, drawer: DRAWER_HEIGHT });
     });
 
     it("is the default when the browser keeps nothing", () => {
@@ -104,7 +107,7 @@ describe("the page's layout", () => {
         expect(() => saveWidths(DEFAULT_WIDTHS)).not.toThrow();
     });
 
-    it("keeps each session's panel and open sections in this browser tab, apart from other sessions", () => {
+    it("keeps each session's layout in this browser tab, apart from other sessions", () => {
 
         const kept = new Map<string, string>();
 
@@ -115,33 +118,52 @@ describe("the page's layout", () => {
 
         expect(loadPanels("a")).toBeUndefined();
 
-        savePanels("a", { open: true, folds: ["git"] });
-        savePanels("b", { open: false, folds: [] });
+        savePanels("a", { open: true, view: "git", drawer: "changes" });
+        savePanels("b", { open: false, view: "files" });
 
-        expect(loadPanels("a")).toEqual({ open: true, folds: ["git"] });
-        expect(loadPanels("b")).toEqual({ open: false, folds: [] });
+        expect(loadPanels("a")).toEqual({ open: true, view: "git", drawer: "changes" });
+        expect(loadPanels("b")).toEqual({ open: false, view: "files" });
 
         // No session (the start page): nothing kept, nothing read.
         savePanels(undefined, PANEL_ON_LOAD);
         expect(kept.size).toBe(2);
         expect(loadPanels(undefined)).toBeUndefined();
 
-        // What cannot be read is dropped; a section that is not known any more is left out.
-        // Several kept open (from before one at a time): only the top one stays open.
+        // What cannot be read is dropped; a name not known any more falls back to the first load's.
         kept.set("eesha.panels.c", "not json");
-        kept.set("eesha.panels.d", JSON.stringify({ module: "ai", open: true, panel: "git" }));
-        kept.set("eesha.panels.e", JSON.stringify({ open: true, folds: ["specs", "git", "sessions"] }));
-        kept.set("eesha.panels.f", JSON.stringify({ open: true, folds: ["specs", "git"] }));
+        kept.set("eesha.panels.d", JSON.stringify({ module: "ai", panel: "git" }));
+        kept.set("eesha.panels.e", JSON.stringify({ open: true, view: "nope", drawer: "nope" }));
 
         expect(loadPanels("c")).toBeUndefined();
         expect(loadPanels("d")).toBeUndefined();
-        expect(loadPanels("e")).toEqual({ open: true, folds: ["sessions"] });
-        expect(loadPanels("f")).toEqual({ open: true, folds: ["git"] });
+        expect(loadPanels("e")).toEqual({ open: true, view: "sessions" });
 
         vi.stubGlobal("sessionStorage", { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } });
 
         expect(loadPanels("a")).toBeUndefined();
         expect(() => savePanels("a", PANEL_ON_LOAD)).not.toThrow();
+    });
+
+    it("reads what the old layout kept: its top open section becomes a view, or the drawer's Changes tab", () => {
+
+        const kept = new Map<string, string>();
+
+        vi.stubGlobal("sessionStorage", {
+            getItem: (key: string) => kept.get(key) ?? null,
+            setItem: (key: string, value: string) => { kept.set(key, value); }
+        });
+
+        kept.set("eesha.panels.git", JSON.stringify({ open: true, folds: ["git"] }));
+        kept.set("eesha.panels.changes", JSON.stringify({ open: true, folds: ["changes"] }));
+        kept.set("eesha.panels.session", JSON.stringify({ open: false, folds: ["session"] }));
+        kept.set("eesha.panels.none", JSON.stringify({ open: true, folds: [] }));
+        kept.set("eesha.panels.many", JSON.stringify({ open: true, folds: ["specs", "git", "sessions"] }));
+
+        expect(loadPanels("git")).toEqual({ open: true, view: "git" });
+        expect(loadPanels("changes")).toEqual({ open: true, view: "sessions", drawer: "changes" });
+        expect(loadPanels("session")).toEqual({ open: false, view: "sessions" });
+        expect(loadPanels("none")).toEqual({ open: true, view: "sessions" });
+        expect(loadPanels("many")).toEqual({ open: true, view: "sessions" });
     });
 
     it("keeps the workspace the Sessions section showed last; nothing when the browser keeps nothing", () => {

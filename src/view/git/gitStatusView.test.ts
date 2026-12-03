@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
-    branchLabel, commitRefs, groupsOf, letterText, operationText, panelCommit, panelRepo, pathTree, shortAgo, splitPath, syncLabel, syncTitle, type GitPanelFile
+    branchLabel, commitRefs, groupsOf, letterText, operationText, panelCommit, panelRepo, partsByWho, pathTree, shortAgo, splitPath, syncLabel, syncTitle,
+    type GitPanelFile, type GitRepoStatus
 } from "./gitStatusView";
 
 /*
@@ -135,5 +136,67 @@ describe("what the panel is handed", () => {
         expect(repo.groups.staged).toHaveLength(1);
         expect(repo.trees.staged[0]).toMatchObject({ kind: "folder", name: "src" });
         expect(repo.operationText).toMatch(/^A merge stopped part way/);
+    });
+});
+
+describe("split by who changed the files", () => {
+
+    const status = (files: GitPanelFile[]): GitRepoStatus => ({
+        root: "C:/code/app", name: "app", branch: "main", commit: "abc", ahead: 0, behind: 0, stashes: 0, files
+    });
+
+    /** What the panel shows of each part: its key and its files' paths. */
+    const show = (parts: ReturnType<typeof partsByWho> | undefined) => parts?.map(part => [part.key, part.rows.map(row => row.file.path)]);
+
+    it("puts the AI's files first, then every other file, each part with its own heading and tree", () => {
+
+        const rows = groupsOf([
+            { path: "src/a.ts", index: ".", work: "M" },
+            { path: "src/core/b.ts", index: ".", work: "M" },
+            { path: "README.md", index: "?", work: "?" }
+        ], path => path === "src/core/b.ts").changes;
+
+        const parts = partsByWho(rows);
+
+        expect(show(parts)).toEqual([["ai", ["src/core/b.ts"]], ["you", ["README.md", "src/a.ts"]]]);
+        expect(parts[0]).toMatchObject({ title: "Changed by the AI", icon: "sparkle", ai: true, filled: true });
+        expect(parts[1]).toMatchObject({ title: "Changed by you" });
+        expect(parts[1].icon).toBeUndefined();
+
+        // Each part's tree holds only its own files: the AI's "src/core" folder is one row.
+        expect(parts[0].tree).toMatchObject([{ kind: "folder", name: "src/core", items: [rows.find(row => row.file.path === "src/core/b.ts")] }]);
+        expect(parts[1].tree.map(node => node.name)).toEqual(["src", "README.md"]);
+    });
+
+    it("leaves out a part with no files", () => {
+
+        const rows = groupsOf([{ path: "a.ts", index: ".", work: "M" }], () => true).changes;
+
+        expect(show(partsByWho(rows))).toEqual([["ai", ["a.ts"]]]);
+        expect(partsByWho([])).toEqual([]);
+    });
+
+    it("splits every list of a repository - conflicts, staged, changes - when the agent changed any file", () => {
+
+        const repo = panelRepo(status([
+            { path: "both.ts", index: "U", work: "U", conflict: true },
+            { path: "ai.ts", index: "M", work: "M" },
+            { path: "mine.ts", index: ".", work: "M" }
+        ]), path => path === "ai.ts");
+
+        expect(show(repo.parts?.conflicts)).toEqual([["you", ["both.ts"]]]);
+        expect(show(repo.parts?.staged)).toEqual([["ai", ["ai.ts"]]]);
+        expect(show(repo.parts?.changes)).toEqual([["ai", ["ai.ts"]], ["you", ["mine.ts"]]]);
+
+        // The lists themselves keep every file, so their counts and buttons stay the same.
+        expect(repo.groups.changes.map(row => row.file.path)).toEqual(["ai.ts", "mine.ts"]);
+    });
+
+    it("does not split anything when the agent changed no file", () => {
+
+        const repo = panelRepo(status([{ path: "mine.ts", index: ".", work: "M" }]), () => false);
+
+        expect(repo.parts).toBeUndefined();
+        expect("parts" in repo).toBe(false);
     });
 });
