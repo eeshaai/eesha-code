@@ -963,45 +963,6 @@
     }
 }
 
-// Settings › Storage: the folders under ~/.eesha/wt (WorktreeLine.tsx).
-.eesha-worktree-folders {
-    margin-top: 24px;
-
-    h3 {
-        margin: 0 0 4px;
-        font-size: var(--font-size-md, 14px);
-    }
-
-    ul {
-        margin: 8px 0 0;
-        padding: 0;
-        list-style: none;
-    }
-
-    li {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        padding: 6px 0;
-        border-bottom: 1px solid var(--color-border);
-        font-size: var(--font-size-xs, 12px);
-        color: var(--color-fg-muted);
-    }
-
-    .eesha-ws-path {
-        flex: 1;
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        color: var(--color-fg-default, inherit);
-    }
-
-    .eesha-ws-tag {
-        font-family: var(--eesha-mono-font-family);
-    }
-}
-
 // The Finish work item window (WorktreeLine.tsx).
 .eesha-finish-modal {
     --ee-modal-max-width: min(560px, 94vw);

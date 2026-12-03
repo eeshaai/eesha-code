@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { FeatureSettings, GeneralSettings, type HookDraft, type HookMomentChoice, HooksSettings, Modal, RuntimeSettings, SettingsFrame, SettingsIntro, StorageSettings } from "../view/ui";
+import { FeatureSettings, GeneralSettings, type HookDraft, type HookMomentChoice, HooksSettings, type IconName, Modal, RuntimeSettings, SettingsFrame, SettingsIntro, StorageSettings } from "../view/ui";
 import { API, SettingsChange, SettingsView, ThemeChoice } from "../server/protocol";
 import { bridge } from "./bridge";
 import ConnectorsPage from "./ConnectorsPage";
@@ -8,7 +8,8 @@ import EnvironmentSettings from "./EnvironmentSettings";
 import MachinesSettings from "./MachinesSettings";
 import FolderPicker from "./FolderPicker";
 import MemoryPage from "./MemoryPage";
-import { FIRST_SECTION, type SettingsSection, settingsAddress } from "./pageRoute";
+import { FIRST_SECTION, goTo, type SettingsSection, settingsAddress } from "./pageRoute";
+import { findSettings, settingRows } from "./settingsSearch";
 import { shortPath } from "./shortPath";
 import { runtimeName } from "../shared/runtimeNames";
 import { applyFontSize } from "./theme";
@@ -45,6 +46,13 @@ import { WorktreeFolders } from "./WorktreeLine";
  *               is never in the menu.
  *   Storage     what the trash and old scratch folders hold.
  *
+ * A search box over the menu finds a setting in any section
+ * (settingsSearch.ts). While something is typed the menu shows the
+ * matches; opening one goes to its section, marks its row (the
+ * `data-setting` mark on it) in blue and scrolls to it. Moves between
+ * sections keep the search, since only the section changes; coming to
+ * Settings from elsewhere starts with it empty.
+ *
  * The UI library draws it: SettingsFrame for the menu and heading, and
  * GeneralSettings, RuntimeSettings, HooksSettings, FeatureSettings and StorageSettings
  * for the sections; Environment and Machines use the library's table,
@@ -74,17 +82,69 @@ const THEMES: { value: ThemeChoice; label: string }[] = [
 type Clearing = "trash" | "scratch";
 
 /** The left menu, top to bottom. */
-const SECTIONS: { section: SettingsSection; label: string }[] = [
-    { section: "general", label: "General" },
-    { section: "connectors", label: "Connectors" },
-    { section: "memory", label: "Memory" },
-    { section: "runtimes", label: "Runtimes" },
-    { section: "hooks", label: "Hooks" },
-    { section: "machines", label: "Machines" },
-    { section: "environment", label: "Environment" },
-    { section: "features", label: "Features (Experimental)" },
-    { section: "storage", label: "Storage" }
+const SECTIONS: { section: SettingsSection; label: string; icon: IconName }[] = [
+    { section: "general", label: "General", icon: "tune" },
+    { section: "connectors", label: "Connectors", icon: "link" },
+    { section: "memory", label: "Memory", icon: "brain" },
+    { section: "runtimes", label: "Runtimes", icon: "bot" },
+    { section: "hooks", label: "Hooks", icon: "bolt" },
+    { section: "machines", label: "Machines", icon: "server" },
+    { section: "environment", label: "Environment", icon: "data-object" },
+    { section: "features", label: "Features (Experimental)", icon: "flag" },
+    { section: "storage", label: "Storage", icon: "database" }
 ];
+
+const sectionLabel = (section: SettingsSection): string => SECTIONS.find(one => one.section === section)!.label;
+
+/** Takes the blue mark off every row. */
+function clearMarks(): void {
+
+    for (const row of document.querySelectorAll("[data-found]"))
+        row.removeAttribute("data-found");
+}
+
+/** How long a match opened waits for its row to be drawn, in ms. Connectors checks the az and gh sign-ins first, which takes seconds. */
+const MARK_WAIT = 30_000;
+
+/**
+ * Marks the row of a setting in blue and scrolls it to the middle. The
+ * section may still be loading: then it waits for the row to be drawn,
+ * for MARK_WAIT at most. Gives back a function that stops the wait.
+ */
+function markRow(key: string): () => void {
+
+    const selector = `[data-setting="${CSS.escape(key)}"]`;
+
+    const mark = (): boolean => {
+
+        const row = document.querySelector<HTMLElement>(selector);
+
+        if (!row)
+            return false;
+
+        clearMarks();
+        row.setAttribute("data-found", "");
+        row.scrollIntoView?.({ block: "center" });
+
+        return true;
+    };
+
+    if (mark())
+        return () => undefined;
+
+    const watch = new MutationObserver(() => { if (mark()) stop(); });
+    const timer = setTimeout(() => stop(), MARK_WAIT);
+
+    function stop(): void {
+
+        watch.disconnect();
+        clearTimeout(timer);
+    }
+
+    watch.observe(document.body, { childList: true, subtree: true });
+
+    return stop;
+}
 
 /** When a hook runs, in words. A moment not here is shown by its name. */
 const HOOK_WORDS: Record<string, string> = {
@@ -101,9 +161,16 @@ const TOOL_MOMENTS: readonly string[] = ["beforeTool", "afterTool"];
 const HOOK_SECONDS = 30;
 const HOOK_MOST_SECONDS = 600;
 
+/**
+ * The settings last shown. Coming back to Settings from another page
+ * shows these at once, with no "Loading…", while the server is asked
+ * again.
+ */
+let kept: SettingsView | undefined;
+
 export default function SettingsPage({ section: asked, phase2 }: {
 
-    /** The section the address names. Each section is its own page load. */
+    /** The section the address names. A move to another section changes it in place. */
     section: SettingsSection;
 
     /** The phase2 flag is on: Hooks and Machines are in the menu, and Storage lists the worktrees. */
@@ -113,11 +180,11 @@ export default function SettingsPage({ section: asked, phase2 }: {
     // Hooks and Machines are phase 2 work: with the flag off their addresses show General.
     const section: SettingsSection = (asked === "hooks" || asked === "machines") && !phase2 ? FIRST_SECTION : asked;
 
-    const [view, setView] = useState<SettingsView | undefined>();
+    const [view, setView] = useState<SettingsView | undefined>(kept);
     const [problem, setProblem] = useState<string | undefined>();
-    const [text, setText] = useState("");
+    const [text, setText] = useState(kept?.text ?? "");
     const [textProblem, setTextProblem] = useState<string | undefined>();
-    const [port, setPort] = useState("");
+    const [port, setPort] = useState(kept ? String(kept.port) : "");
     const [clearing, setClearing] = useState<Clearing | undefined>();
     const [busy, setBusy] = useState(false);
 
@@ -149,13 +216,14 @@ export default function SettingsPage({ section: asked, phase2 }: {
     const [stale, setStale] = useState(false);
 
     /** The port in the file when the page last showed it. */
-    const savedPort = useRef<number | undefined>(undefined);
+    const savedPort = useRef<number | undefined>(kept?.port);
 
     /** The text size in the file when the page last showed it. */
-    const fileSize = useRef<number | undefined>(undefined);
+    const fileSize = useRef<number | undefined>(kept?.fontSize);
 
     const show = useCallback((next: SettingsView) => {
 
+        kept = next;
         setView(next);
         fileSize.current = next.fontSize;
 
@@ -205,7 +273,26 @@ export default function SettingsPage({ section: asked, phase2 }: {
         }
     }, [show]);
 
-    useEffect(() => { void send(API.settings, {}); }, [send]);
+    /**
+     * Each section shows the file as it is now, so it is read again when
+     * the section changes. With settings already on screen it is read
+     * quietly: the controls stay on while it runs, so nothing flickers.
+     */
+    useEffect(() => {
+
+        setProblem(undefined);
+
+        if (!kept) {
+
+            void send(API.settings, {});
+
+            return;
+        }
+
+        void bridge.request<SettingsView>(API.settings, {})
+            .then(answer => { if (!answer.problem && answer.file) show(answer); })
+            .catch(() => undefined);
+    }, [section, send, show]);
 
     const change = (one: SettingsChange): void => void send(API.settingsChange, one as Record<string, unknown>);
 
@@ -262,6 +349,41 @@ export default function SettingsPage({ section: asked, phase2 }: {
             void saveSize();
         }
     }, [saveSize]);
+
+    // What is typed in the search box. A move to another section keeps it: the page stays, only the section changes.
+    const [searchText, setSearchText] = useState("");
+
+    /** The match last opened, and its section. */
+    const [opened, setOpened] = useState<{ key: string; section: SettingsSection } | undefined>();
+
+    // The row of the match opened is marked once its section is on screen.
+    useEffect(() => opened?.section === section ? markRow(opened.key) : undefined, [opened, section]);
+
+    const rows = useMemo(() => settingRows(view, phase2), [view, phase2]);
+
+    /** Typing starts over: no match opened, and no wait for its row. An empty box takes the mark off the rows. */
+    const typeSearch = (next: string): void => {
+
+        setSearchText(next);
+        setOpened(undefined);
+
+        if (!next.trim())
+            clearMarks();
+    };
+
+    /** A match opened: its section opens, if it is not on screen, and its row is marked. */
+    const openSetting = (key: string): void => {
+
+        const row = rows.find(one => one.key === key);
+
+        if (!row)
+            return;
+
+        setOpened({ key, section: row.section });
+
+        if (row.section !== section)
+            goTo(settingsAddress(row.section));
+    };
 
     const saveText = async (): Promise<void> => {
 
@@ -413,13 +535,25 @@ export default function SettingsPage({ section: asked, phase2 }: {
     // Features is never in the menu, not even on its own page: that page
     // opens only with `?showFF` typed by hand (App.tsx). Hooks and
     // Machines are in it only with the phase2 flag on.
-    const sections = SECTIONS
-        .filter(one => one.section !== "features" && ((one.section !== "hooks" && one.section !== "machines") || phase2))
-        .map(one => ({ id: one.section, label: one.label, href: settingsAddress(one.section) }));
-    const title = SECTIONS.find(one => one.section === section)!.label;
+    const shownSections = SECTIONS
+        .filter(one => one.section !== "features" && ((one.section !== "hooks" && one.section !== "machines") || phase2));
+    const sections = shownSections.map(one => ({ id: one.section, label: one.label, href: settingsAddress(one.section), icon: one.icon }));
+    const title = sectionLabel(section);
+
+    // The search finds only what the menu shows.
+    const hits = findSettings(rows, searchText, shownSections.map(one => one.section), sectionLabel).map(one => ({
+        key: one.key,
+        section: sectionLabel(one.section),
+        label: one.label,
+        ...(one.match ? { match: one.match } : {}),
+        ...(one.note ? { note: one.note } : {}),
+        ...(one.mono ? { mono: true } : {})
+    }));
+
+    const search = { text: searchText, onText: typeSearch, hits, ...(opened ? { opened: opened.key } : {}), onOpen: openSetting };
 
     const frame = (body: React.ReactNode) => (
-        <SettingsFrame sections={sections} current={section} title={title}>{body}</SettingsFrame>
+        <SettingsFrame sections={sections} current={section} title={title} search={search}>{body}</SettingsFrame>
     );
 
     // Connectors keeps its own page, with its own saving.

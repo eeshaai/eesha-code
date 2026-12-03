@@ -13,7 +13,9 @@ import { endText, shownOutput } from "./runOutput";
  * what its last Test found. Add and Edit open the same window, with a
  * short help line under each field; Add can fill the fields from a kind
  * of machine and runs Test once on the new machine. With no machine,
- * one box says what a machine is. Only with the phase2 flag on. Drawn
+ * one box says what a machine is. Each block, and the Add a machine
+ * line, carries a `data-setting` mark (`machine:<name>`, `machines:add`)
+ * for the settings search. Only with the phase2 flag on. Drawn
  * with the UI library's own buttons, fields and window; the layout is
  * in page.scss (.eesha-machines).
  */
@@ -272,7 +274,7 @@ export default function MachinesSettings({ machines, locked, onView }: {
                             Other computers a command block can run on. Each one shows in the Run list of every command block.
                             A workspace can hide the ones it does not use: Edit workspace › Machines.
                         </p>
-                        <p className="eesha-machines__top">
+                        <p className="eesha-machines__top" data-setting="machines:add">
                             <Button size="sm" variant="primary" disabled={busy} onClick={startAdding}>
                                 <UiIcon name="add" /> Add a machine
                             </Button>
@@ -293,7 +295,7 @@ export default function MachinesSettings({ machines, locked, onView }: {
                     </>
                 )
                 : (
-                    <div className="eesha-machines__empty">
+                    <div className="eesha-machines__empty" data-setting="machines:add">
                         <UiIcon name="server" size="3xl" />
                         <h2>No machines yet</h2>
                         <p className="ee-settings__quiet">
@@ -342,7 +344,7 @@ function MachineRow({ machine, tested, busy, onTest, onEdit, onRemove }: {
 }) {
 
     return (
-        <li aria-label={machine.name}>
+        <li aria-label={machine.name} data-setting={`machine:${machine.name}`}>
             <div className="eesha-machines__head">
                 <strong className="eesha-machines__name">{machine.name}</strong>
                 <span className="ee-settings__tag">{machine.shell === "powershell" ? "Windows · PowerShell" : "Linux or macOS · sh"}</span>

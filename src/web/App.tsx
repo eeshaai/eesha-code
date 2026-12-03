@@ -22,7 +22,7 @@ import FilesPane from "./FilesPane";
 import FindFileDialog from "./FindFileDialog";
 import FolderPicker from "./FolderPicker";
 import GitPane from "./GitPane";
-import { chatAddress, evalAddress, FIRST_SECTION, goTo, pageInAddress, sddInAddress, setAddressBook, type SettingsSection, settingsAddress, showsFeatures, specInAddress, type SpecInAddress, workspaceAddress, workspaceInAddress } from "./pageRoute";
+import { chatAddress, evalAddress, FIRST_SECTION, goTo, onSettingsMove, pageInAddress, sddInAddress, setAddressBook, type SettingsSection, settingsAddress, showsFeatures, specInAddress, type SpecInAddress, workspaceAddress, workspaceInAddress } from "./pageRoute";
 import { CHAT_MAX, CHAT_MIN, DRAWER_MAX, DRAWER_MIN, type DrawerTab, editorFits, loadPanels, loadWidths, NAV_MAX, NAV_MIN, PAGE_MIN, PAGE_WIDTH, PANEL_ON_LOAD, pageWidth, type PanelState, pickDrawer, pickView, savePanels, saveWidths, type View, Widths } from "./sideState";
 import { noticeText, pageTitle, showNotice } from "./notices";
 import CopyStyleDialog from "./CopyStyleDialog";
@@ -293,8 +293,13 @@ export default function App() {
     const [editing, setEditing] = useState(false);
     const [running, setRunning] = useState(false);
 
-    /** The Settings section on screen, from the address. Settings is its own page load. */
-    const [page] = useState<SettingsSection | undefined>(readAddress);
+    /**
+     * The Settings section on screen, from the address. A move to another
+     * section changes only this: the rest of the page stays as it is.
+     */
+    const [page, setPage] = useState<SettingsSection | undefined>(readAddress);
+
+    useEffect(() => onSettingsMove(() => setPage(readAddress())), []);
 
     /** Settings is open. */
     const settings = page !== undefined;

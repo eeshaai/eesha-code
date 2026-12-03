@@ -13,6 +13,8 @@ import { bridge } from "./bridge";
  * folder it is now.
  *
  * It asks the server for the MemoryView and shows what comes back.
+ * The memory settings and the Add a memory line carry `data-setting`
+ * marks (`memory:settings`, `memory:add`) for the settings search.
  */
 
 const ACCESS: { value: ConnectorAccess; label: string }[] = [
@@ -33,10 +35,17 @@ const ACCESS_WORDS: Record<ConnectorAccess, string> = {
     write: "The agent may read the memory, and save, change and delete memories."
 };
 
+/**
+ * The memory last shown. A move to another Settings section has no page
+ * load but draws the page afresh: coming back shows this at once, while
+ * the server is asked again.
+ */
+let kept: MemoryView | undefined;
+
 /** Asks the server and keeps its answer. Every change comes back as the whole view. */
 function useMemoryView() {
 
-    const [view, setView] = useState<MemoryView | undefined>();
+    const [view, setView] = useState<MemoryView | undefined>(kept);
     const [problem, setProblem] = useState<string | undefined>();
     const [busy, setBusy] = useState(false);
 
@@ -56,7 +65,8 @@ function useMemoryView() {
                 return false;
             }
 
-            setView(answer as MemoryView);
+            kept = answer as MemoryView;
+            setView(kept);
 
             return true;
 
@@ -193,12 +203,14 @@ export default function MemoryPage() {
                 <p>
                     Memories are short facts kept between sessions. Every runtime gets the same ones: the titles are told to each new session, and the agent reads the rest with its memory tools.
                 </p>
-                <MemoryChoicesList choices={view.choices} busy={busy} onChange={choices => void send(API.memoryChoices, { choices })} />
+                <div data-setting="memory:settings">
+                    <MemoryChoicesList choices={view.choices} busy={busy} onChange={choices => void send(API.memoryChoices, { choices })} />
+                </div>
                 <p className="ee-settings__quiet">
                     In the message box, <code>&gt;memory</code> puts one memory into a message.
                 </p>
                 {problem && !draft && !moving ? <p className="ee-settings__problem" role="alert">{problem}</p> : null}
-                <p>
+                <p data-setting="memory:add">
                     <Button size="sm" variant="primary" disabled={busy} onClick={() => startAdding()}>Add a memory</Button>
                     <span className="ee-settings__quiet"> {count === 1 ? "1 memory saved." : `${count} memories saved.`}</span>
                 </p>

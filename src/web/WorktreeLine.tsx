@@ -540,25 +540,35 @@ export function WorktreeFolders(): React.JSX.Element {
         }
     };
 
+    // Settings rows, like the rest of Storage: the folder and a grey line
+    // under it (who uses it, its branch, its size), Remove on the right.
     return (
-        <section className="eesha-worktree-folders" aria-label="Worktrees">
-            <h3>Worktrees</h3>
-            <p className="eesha-workspace-quiet">The folders under ~/.eesha/wt. Each open work item with its own worktree has one.</p>
-            {problem ? <p className="eesha-new-spec-problem" role="alert">{problem}</p> : null}
+        <section className="ee-settings__group" aria-label="Worktrees">
+            <h2 className="ee-settings__heading">Worktrees</h2>
+            <p className="ee-settings__quiet">The folders under ~/.eesha/wt. Each open work item with its own worktree has one.</p>
+            {problem ? <p className="ee-settings__problem" role="alert">{problem}</p> : null}
             {!folders
-                ? <p className="eesha-workspace-quiet">Loading…</p>
+                ? <p className="ee-settings__quiet">Loading…</p>
                 : !folders.length
-                    ? <p className="eesha-workspace-quiet">None.</p>
+                    ? <p className="ee-settings__quiet">None.</p>
                     : (
                         <ul>
                             {folders.map(folder => (
-                                <li key={folder.path}>
-                                    <span className="eesha-ws-path" title={folder.path}>{folder.path}</span>
-                                    <span>{folder.owner ?? "Not used"}</span>
-                                    {folder.branch ? <span className="eesha-ws-tag">{folder.branch}</span> : null}
-                                    <span>{size(folder.bytes)}{folder.more ? "+" : ""}</span>
+                                <li key={folder.path} className="ee-settings__row">
+                                    <div className="ee-settings__row-text">
+                                        <span className="ee-settings__row-name ee-settings__path" title={folder.path}>{folder.path}</span>
+                                        <span className="ee-settings__row-note">
+                                            {folder.owner ?? "Not used"}
+                                            {folder.branch ? <> · <code>{folder.branch}</code></> : null}
+                                            {` · ${size(folder.bytes)}${folder.more ? "+" : ""}`}
+                                        </span>
+                                    </div>
                                     {!folder.owner
-                                        ? <Button size="xs" variant="secondary" fill="outline" onClick={() => setRemoving(folder)}>Remove</Button>
+                                        ? (
+                                            <div className="ee-settings__row-control">
+                                                <Button size="sm" variant="secondary" fill="outline" onClick={() => setRemoving(folder)}>Remove</Button>
+                                            </div>
+                                        )
                                         : null}
                                 </li>
                             ))}

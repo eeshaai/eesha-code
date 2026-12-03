@@ -1,10 +1,10 @@
 // First: stops this file if the home folder is the real one - see homeGuard.ts.
 import "./homeGuard";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { folderKey } from "../protocol";
-import { chatAddress, columnAddress, columnOfAddress, EVAL_PATH, evalAddress, evalOfAddress, evalShownOfAddress, PAGE_PATHS, pageOfPath, routeOf, SDD_PATH, sddAddress, sddOfAddress, setAddressBook, SETTINGS_PATHS, SETTINGS_SECTIONS, settingsAddress, showsFeatures, WORKSPACE_PATH, workspaceAddress, workspaceOfAddress } from "../../web/pageRoute";
+import { chatAddress, columnAddress, columnOfAddress, EVAL_PATH, evalAddress, evalOfAddress, evalShownOfAddress, goTo, onPageMove, onSettingsMove, PAGE_PATHS, pageOfPath, routeOf, SDD_PATH, sddAddress, sddOfAddress, setAddressBook, SETTINGS_PATHS, SETTINGS_SECTIONS, settingsAddress, showsFeatures, WORKSPACE_PATH, workspaceAddress, workspaceOfAddress } from "../../web/pageRoute";
 
 describe("the Settings addresses", () => {
 
@@ -256,9 +256,75 @@ describe("moving with no page load", () => {
         setAddressBook([], []);
     });
 
-    it("leaves to a real page load: Settings, the Evaluator, /sdd, a column, another site, and a name it has not heard of", () => {
+    it("reads a Settings section from its path, the hidden Features query kept", () => {
 
-        for (const address of ["/settings/general", "/eval", "/eval/one", "/sdd?workspace=x&spec=y", "/?chat=a&column=1", "https://example.com/login-bug", "/someone-else", "/?key=abc"])
+        expect(routeOf("/settings/runtimes", BASE)).toEqual({ address: "/settings/runtimes" });
+        expect(routeOf("/settings", BASE)).toEqual({ address: "/settings" });
+        expect(routeOf("/settings/features?showFF", BASE)).toEqual({ address: "/settings/features?showFF" });
+    });
+
+    it("leaves to a real page load: the Evaluator, /sdd, a column, another site, a Settings section that is not one, and a name it has not heard of", () => {
+
+        for (const address of ["/eval", "/eval/one", "/sdd?workspace=x&spec=y", "/?chat=a&column=1", "https://example.com/settings/general", "/settings/nope", "/someone-else", "/?key=abc"])
             expect(routeOf(address, BASE)).toBeUndefined();
+    });
+});
+
+
+/** A stand-in for the browser's address bar: where it is, and each address added to Back. */
+function fakeAddressBar(start: string): string[] {
+
+    let url = new URL(start, "http://127.0.0.1:4000");
+    const added: string[] = [];
+
+    vi.stubGlobal("location", {
+        get pathname() { return url.pathname; },
+        get search() { return url.search; },
+        get href() { return url.href; },
+        assign: vi.fn(),
+        replace: vi.fn(),
+        reload: vi.fn()
+    });
+
+    vi.stubGlobal("history", {
+        pushState: (_state: unknown, _title: string, address: string) => { url = new URL(address, url); added.push(address); },
+        replaceState: (_state: unknown, _title: string, address: string) => { url = new URL(address, url); }
+    });
+
+    return added;
+}
+
+describe("moving between Settings sections", () => {
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("changes only the section, does nothing for the section on screen, and draws the page afresh on leaving", () => {
+
+        const added = fakeAddressBar("/");
+        const page = vi.fn();
+        const section = vi.fn();
+        const offPage = onPageMove(page);
+
+        // From the start page: the page is drawn afresh.
+        goTo("/settings/general");
+        expect(page).toHaveBeenCalledTimes(1);
+
+        const offSection = onSettingsMove(section);
+
+        goTo("/settings/runtimes");
+        expect(section).toHaveBeenCalledTimes(1);
+        expect(page).toHaveBeenCalledTimes(1);
+
+        // The section already on screen: no move, no Back entry.
+        goTo("/settings/runtimes");
+        expect(section).toHaveBeenCalledTimes(1);
+        expect(added).toEqual(["/settings/general", "/settings/runtimes"]);
+
+        goTo("/");
+        expect(page).toHaveBeenCalledTimes(2);
+        expect(section).toHaveBeenCalledTimes(1);
+
+        offPage();
+        offSection();
     });
 });

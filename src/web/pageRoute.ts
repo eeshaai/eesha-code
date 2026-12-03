@@ -42,13 +42,17 @@
  * browser tab (sideState.ts). The one tab an
  * address keeps is a spec.
  *
- * Moving between the start page, workspace pages and sessions does not
- * load the page again (`goTo`): the address changes, a Back entry is
- * added, and the page is drawn afresh for the new address - as a reload
- * would, without one. Back and Forward move the same way. Moving to or
- * from Settings, the Evaluator or an older `/sdd` link is a real page
- * load, and so is an address the page cannot read itself (the server
- * then says what it shows).
+ * Moving between the start page, workspace pages, sessions and the
+ * Settings sections does not load the page again (`goTo`): the address
+ * changes, a Back entry is added, and the page is drawn afresh for the
+ * new address - as a reload would, without one. Back and Forward move the
+ * same way. Moving to or from the Evaluator or an older `/sdd` link is a
+ * real page load, and so is an address the page cannot read itself (the
+ * server then says what it shows).
+ *
+ * A move from one Settings section to another is lighter still: only the
+ * section changes (`onSettingsMove`), and the rest of the page stays as
+ * it is. A link to the section already on screen does nothing.
  */
 
 import type { ChatRow, Workspace } from "../server/protocol";
@@ -431,13 +435,13 @@ function loadsItself(pathname: string): boolean {
 
     const path = pathname.replace(/\/+$/, "") || "/";
 
-    return pageOfPath(path) !== undefined || evalOfAddress(path) !== undefined || path === SDD_PATH;
+    return evalOfAddress(path) !== undefined || path === SDD_PATH;
 }
 
 /**
  * What an address shows, read here with no page load. Nothing: it needs
- * one - another site, a page of its own (Settings, the Evaluator, `/sdd`),
- * a column's frame, or a name this page has not heard of.
+ * one - another site, a page of its own (the Evaluator, `/sdd`), a
+ * column's frame, or a name this page has not heard of.
  */
 export function routeOf(address: string, base: string = location.href): { route?: PageRoute; address: string } | undefined {
 
@@ -457,9 +461,9 @@ export function routeOf(address: string, base: string = location.href): { route?
 
     const written = `${url.pathname}${url.search}`;
 
-    // The start page, a session by its id, and a workspace page by its
-    // key: read from the query, as when the page loads.
-    if (url.pathname === "/" || url.pathname.replace(/\/+$/, "") === WORKSPACE_PATH)
+    // The start page, a session by its id, a workspace page by its key,
+    // and a Settings section: read from the address, as when the page loads.
+    if (url.pathname === "/" || url.pathname.replace(/\/+$/, "") === WORKSPACE_PATH || pageOfPath(url.pathname) !== undefined)
         return { address: written };
 
     const found = resolveAddress(url.pathname, url.search, [...book.chats.values()], book.workspaces);
@@ -479,11 +483,47 @@ export function onPageMove(listener: MoveListener): () => void {
     return () => moveListeners.delete(listener);
 }
 
+type SettingsMoveListener = () => void;
+
+const settingsMoveListeners = new Set<SettingsMoveListener>();
+
+/**
+ * Called after a move from one Settings section to another. The page is
+ * not drawn afresh for it: the listener shows the new section in place.
+ * With no listener, such a move draws the page afresh like any other.
+ */
+export function onSettingsMove(listener: SettingsMoveListener): () => void {
+
+    settingsMoveListeners.add(listener);
+
+    return () => settingsMoveListeners.delete(listener);
+}
+
+/** A move from the Settings section on screen to another one, which the page shows in place. */
+function inSettings(pathname: string): boolean {
+
+    return settingsMoveListeners.size > 0 && shownPath !== undefined && pageOfPath(shownPath) !== undefined && pageOfPath(pathname) !== undefined;
+}
+
+/** The path on screen: where a move starts from. */
+let shownPath: string | undefined = typeof location !== "undefined" ? location.pathname : undefined;
+
 function moved(route: PageRoute | undefined): void {
 
+    shownPath = location.pathname;
     routeRead = { ...(route ? { route } : {}) };
 
     for (const listener of moveListeners)
+        listener();
+}
+
+/** The move was from one Settings section to another: only the section changes. */
+function movedInSettings(): void {
+
+    shownPath = location.pathname;
+    routeRead = {};
+
+    for (const listener of settingsMoveListeners)
         listener();
 }
 
@@ -499,8 +539,24 @@ export function goTo(address: string, replace = false): void {
     if (!found)
         return replace ? location.replace(address) : location.assign(address);
 
+    const here = `${location.pathname}${location.search}`;
+
+    // Another Settings section: shown in place. The same one: nothing to do.
+    if (inSettings(new URL(found.address, location.href).pathname)) {
+
+        if (here === found.address)
+            return;
+
+        if (replace)
+            history.replaceState(null, "", found.address);
+        else
+            history.pushState(null, "", found.address);
+
+        return movedInSettings();
+    }
+
     // The address on screen again (the session shown in another tab, say): drawn afresh, with no new Back entry.
-    if (replace || `${location.pathname}${location.search}` === found.address)
+    if (replace || here === found.address)
         history.replaceState(null, "", found.address);
     else
         history.pushState(null, "", found.address);
@@ -520,6 +576,9 @@ export function followHistory(): () => void {
 
         if (!found)
             return location.reload();
+
+        if (inSettings(location.pathname))
+            return movedInSettings();
 
         moved(found.route);
     };
