@@ -5,7 +5,7 @@ import { EnvAccess, EnvService } from "../../../env/envService";
 import { BUILT_IN_ACP_AGENTS, SourcedAcpAgent } from "../../../settings/engineSettings";
 
 /**
- * One `ai.acpAgents.<id>` declaration through validation and the gated
+ * One `ai.acpAgents.<id>` declaration through validation and the
  * `${{ env.NAME }}` expansion. Same pipeline `mcpConfig.test.ts` covers
  * for `ai.mcpServers`.
  */
@@ -19,7 +19,7 @@ function declared(agent: unknown): SourcedAcpAgent {
 
 function gate(overrides: Partial<EnvAccess> = {}): EnvService {
 
-    return new EnvService({ env: {}, allowed: [], denied: [], ...overrides });
+    return new EnvService({ env: {}, denied: [], ...overrides });
 }
 
 describe("resolveAcpAgent", () => {
@@ -111,9 +111,9 @@ describe("resolveAcpAgent", () => {
 
     describe("env expansion", () => {
 
-        it("resolves ${{ env.NAME }} when the gate grants it", () => {
+        it("resolves ${{ env.NAME }} when the environment sets it", () => {
 
-            const envs = gate({ env: { KIRO_API_KEY: "secret-value" }, allowed: ["KIRO_API_KEY"] });
+            const envs = gate({ env: { KIRO_API_KEY: "secret-value" } });
 
             expect(resolveAcpAgent(
                 "kiro",
@@ -122,13 +122,22 @@ describe("resolveAcpAgent", () => {
             ).env).toEqual({ KIRO_API_KEY: "secret-value" });
         });
 
-        it("fails loudly when nothing grants the name", () => {
+        it("fails loudly when the name is not set", () => {
 
             expect(() => resolveAcpAgent(
                 "kiro",
                 declared({ command: "kiro-cli", env: { KIRO_API_KEY: "${{ env.KIRO_API_KEY }}" } }),
                 gate()
-            )).toThrow(/KIRO_API_KEY/);
+            )).toThrow(/KIRO_API_KEY.*not set/);
+        });
+
+        it("fails loudly when env.denied lists the name", () => {
+
+            expect(() => resolveAcpAgent(
+                "kiro",
+                declared({ command: "kiro-cli", env: { KIRO_API_KEY: "${{ env.KIRO_API_KEY }}" } }),
+                gate({ env: { KIRO_API_KEY: "secret-value" }, denied: ["KIRO_API_KEY"] })
+            )).toThrow(/KIRO_API_KEY.*denied by 'env\.denied'/);
         });
     });
 });

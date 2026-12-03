@@ -10,7 +10,9 @@ import type { GateCall, GateDecision, PermissionGate } from "../agent/permission
  * ends, when the agent asks something. Written only in
  * ~/.eesha/settings.json, under `hooks`. Design: docs/phase-2/1-hooks.md.
  *
- * A hook gets one line of JSON on its input. Before a tool call, exit
+ * A hook gets one line of JSON on its input, and the server's environment
+ * without the names `env.denied` in settings.json lists - the same rule
+ * the agents and every other command get. Before a tool call, exit
  * code 2 blocks the call and its error output is the reason. Any other
  * code but 0, a crash or a timeout is a failed hook, and before a tool
  * call that blocks the call too: a broken rule must not let everything
@@ -111,7 +113,10 @@ export function hooksOf(value: unknown, source: string): HookSetting[] {
     });
 }
 
-/** Where a hook's event happened: the top part of the JSON every hook gets. */
+/**
+ * Where a hook's event happened: the top part of the JSON every hook
+ * gets, and the folder and environment the hook starts with.
+ */
 export interface HookPlace {
 
     chatId: string;
@@ -126,6 +131,13 @@ export interface HookPlace {
 
     /** The runtime's id: `claude`, `ghcp`, `kiro-cli`, ... */
     runtime: string;
+
+    /**
+     * The environment the hook starts with, read at each start - the
+     * server gives its own without the names settings.json denies. A
+     * throw counts as a hook that could not start. Not sent to the hook.
+     */
+    env: () => Record<string, string>;
 }
 
 /** How one hook run ended. */
@@ -142,9 +154,10 @@ export type HookSpawn = typeof spawn;
 
 /**
  * Runs one hook with `input` as one line of JSON on its input, in
- * `folder`. Never throws: a hook that cannot start counts as failed.
+ * `folder`, with the environment `env` gives. Never throws: a hook that
+ * cannot start, or whose environment cannot be read, counts as failed.
  */
-export function runHook(hook: HookSetting, input: object, folder: string, start: HookSpawn = spawn): Promise<HookEnd> {
+export function runHook(hook: HookSetting, input: object, folder: string, env: () => Record<string, string>, start: HookSpawn = spawn): Promise<HookEnd> {
 
     return new Promise<HookEnd>(resolve => {
 
@@ -178,7 +191,7 @@ export function runHook(hook: HookSetting, input: object, folder: string, start:
 
             child = start(hook.run, {
                 cwd: folder,
-                env: process.env,
+                env: env(),
                 shell: true,
                 stdio: ["pipe", "pipe", "pipe"],
                 windowsHide: true,
@@ -311,7 +324,7 @@ export async function beforeTool(
         if (!wakes(hook, call))
             continue;
 
-        const end = await runHook(hook, { ...placeOf("beforeTool", place), tool: toolOf(call) }, place.folder, start);
+        const end = await runHook(hook, { ...placeOf("beforeTool", place), tool: toolOf(call) }, place.folder, place.env, start);
 
         if (end.kind === "blocked") {
 
@@ -347,7 +360,7 @@ export function runLater(
     start?: HookSpawn
 ): Promise<void> {
 
-    return runAll(hooks.filter(hook => hook.on === on), on, { ...placeOf(on, place), ...extra }, place.folder, start);
+    return runAll(hooks.filter(hook => hook.on === on), on, { ...placeOf(on, place), ...extra }, place, start);
 }
 
 /**
@@ -371,7 +384,7 @@ export function afterTool(
             hooks.filter(hook => wakes(hook, call, "afterTool")),
             "afterTool",
             { ...placeOf("afterTool", place), tool: toolOf(call), outcome },
-            place.folder,
+            place,
             start))
         .catch(error => logger.warning(`Eesha Code: the afterTool hooks for ${call.tool} could not start: ${(error as Error).message}`));
 }
@@ -393,9 +406,9 @@ export function toolHooks(
 }
 
 /** Starts every hook in `hooks` with the same input, and logs how each ended. Never fails. */
-function runAll(hooks: readonly HookSetting[], on: HookMoment, input: object, folder: string, start?: HookSpawn): Promise<void> {
+function runAll(hooks: readonly HookSetting[], on: HookMoment, input: object, place: HookPlace, start?: HookSpawn): Promise<void> {
 
-    const runs = hooks.map(hook => runHook(hook, input, folder, start)
+    const runs = hooks.map(hook => runHook(hook, input, place.folder, place.env, start)
         .then(end => {
 
             if (end.kind === "failed")

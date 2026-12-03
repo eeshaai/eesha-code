@@ -137,19 +137,16 @@ export class CopilotProvider implements AgentProvider {
 
         // The one authority on the environment - the machine's env is
         // never read directly here. It answers two questions below:
-        // what a `${{ env.NAME }}` may read (the gate), and what the
-        // CLI child inherits (`spawnEnv`).
+        // what a `${{ env.NAME }}` may read, and what the CLI child
+        // inherits (`spawnEnv`).
         const envs = new EnvService({
-            allowed: settings.env.allowed,
             denied: settings.env.denied,
-            taskEnv: config.env,
-            allowedEnv: config.allowedEnv
+            taskEnv: config.env
         });
 
-        // The environment the CLI child process gets: the spawn
-        // baseline plus granted names, task values layered on top - an
-        // allowlist, see `spawnEnv`. The CLI's sign-in store lives
-        // under the home directory, which the baseline keeps.
+        // The environment the CLI child process gets: the machine's
+        // without the denied names, task values layered on top - see
+        // `spawnEnv`.
         //
         // Two additions of this provider's own:
         // 1. COPILOT_CLI_PATH must point at the platform package's
@@ -160,11 +157,7 @@ export class CopilotProvider implements AgentProvider {
         // 2. ELECTRON_RUN_AS_NODE for the `index.js` fallback path -
         //    without it an Electron executable starts as a browser and
         //    exits 0 having run nothing. Harmless under plain Node.
-        //
-        // Every value the grant hands the child is in the masker before
-        // this returns - one call, so a future provider cannot spawn
-        // the env without also registering it.
-        const env = envs.spawnEnvMasked(config.registerSecret);
+        const env = envs.spawnEnv();
 
         const binary = env.COPILOT_CLI_PATH ?? cliBinary(env);
 

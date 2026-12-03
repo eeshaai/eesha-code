@@ -1,70 +1,52 @@
 /**
- * The env gate, as a service: one object that answers "what may be
- * read" and "read this one name" under the same rules everywhere.
+ * The env rule, as a service: one object that answers "what does a
+ * child process get" and "read this one name" under the same rule
+ * everywhere.
  *
- * Three grants, one veto:
+ * One rule: every variable passes, except the names `env.denied` in
+ * settings.json lists (Settings > Environment writes that list). The
+ * names a program needs to start at all ({@link ALWAYS_PASSED}) pass
+ * even when the list names them.
  *
- *   - `allowed`: `env.allowed` in settings.json.
- *   - `taskEnv`: the task's own exported env (declared `env:` plus
- *     `.env` values). Its value wins over the machine's.
- *   - `allowedEnv`: the task's `allowedEnv:` arg.
- *   - `denied`: `env.denied` in settings.json. Always wins, over every
- *     grant.
- *
- * This is the security boundary: a consumer holding an `EnvService`
- * instead of `process.env` can only see what something granted.
+ * A task's own exported env (its declared `env:` plus `.env` values)
+ * goes on top and wins over the machine's. A denied name is dropped
+ * there too.
  */
 
-/** Where names and grants come from. Same shape the MCP gate reads. */
+/** Where the names and the deny list come from. */
 export interface EnvAccess {
 
     /**
-     * Where an allowed name's value comes from when the task doesn't
-     * carry it. Omitted, the machine's own environment stands - the
+     * The machine environment. Omitted, the real one - the
      * constructor's `process.env` read is the one sanctioned read in
      * the codebase. Tests pass their own.
      */
     env?: Record<string, string | undefined>;
 
-    allowed: readonly string[];
-
+    /** `env.denied` from settings.json. */
     denied: readonly string[];
 
+    /** The task's own exported env (declared `env:` plus `.env` values). Its values win over the machine's. */
     taskEnv?: Readonly<Record<string, string>>;
-
-    allowedEnv?: readonly string[];
 }
 
 export class EnvService {
 
     private readonly env: Record<string, string | undefined>;
 
-    /** `env.denied`, uppercased once - every denial check reads this, and only this. */
-    private readonly deniedUpper: Set<string>;
+    /** `env.denied` as every check reads it - see {@link vetoedNames}. */
+    private readonly vetoed: Set<string>;
 
     constructor(private readonly access: EnvAccess) {
 
         this.env = access.env ?? process.env;
-        this.deniedUpper = new Set(access.denied.map(name => name.toUpperCase()));
-    }
-
-    /**
-     * Whether `env.denied` vetoes this name. Case-insensitive, so a
-     * name spelled differently than the settings entry cannot dodge the
-     * veto. The only place that reads `env.denied`.
-     */
-    private isDenied(name: string): boolean {
-
-        return this.deniedUpper.has(name.toUpperCase());
+        this.vetoed = vetoedNames(access.denied);
     }
 
     /**
      * The machine environment as a plain map, undefined values dropped.
-     * Full inheritance, no veto, no allowlist.
-     *
-     * Where the person's own script runs - the shell
-     * runner, `${{ env.X }}`, the SDD panels. Agent sessions do not use
-     * this: they build an instance and use `spawnEnv`, an allowlist.
+     * No deny list: for finding a program on PATH, and for templating,
+     * which applies the deny list itself (`configScope.ts`).
      */
     public static machine(): Record<string, string> {
 
@@ -78,75 +60,19 @@ export class EnvService {
     }
 
     /**
-     * The environment an agent child process gets - the Claude and
-     * Copilot CLIs, and probed MCP servers. An allowlist:
-     *
-     *   - {@link SPAWN_BASELINE}: the process plumbing no child can run
-     *     without. Matched case-insensitively, because Windows spells
-     *     these `Path` and `ComSpec`.
-     *   - the granted names (`env.allowed`, the task's `allowedEnv:`),
-     *     exact-case, same as every other read of a grant.
-     *   - the task's own `env:` values, layered last so they win.
-     *
-     * Everything else stays behind unless something a reviewer sees
-     * grants it. An agent step that needs `JAVA_HOME` fails, naming the
-     * variable, until a settings line or the workflow's `env:` says so.
-     *
-     * `env.denied` vetoes everything above, baseline and task included,
-     * case-insensitively.
+     * Only `names`, from the machine environment - the ones that are set.
+     * No deny list: for a part that keeps its own fixed list - the plugin
+     * sandbox's runtime names, or the one secret a plugin asks for by name.
      */
-    public spawnEnv(): Record<string, string> {
-
-        const { allowed, allowedEnv, taskEnv } = this.access;
-
-        const env: Record<string, string> = {};
-
-        for (const [name, value] of Object.entries(this.env)) {
-
-            if (value === undefined || this.isDenied(name))
-                continue;
-
-            if (SPAWN_BASELINE.has(name.toUpperCase())
-                || allowed.includes(name)
-                || allowedEnv?.includes(name))
-                env[name] = value;
-        }
-
-        for (const [name, value] of Object.entries(taskEnv ?? {}))
-            if (!this.isDenied(name))
-                env[name] = value;
-
-        return env;
-    }
-
-    /**
-     * The env a spawned agent child gets, with every value it grants
-     * registered as a secret first. Combined into one call so nothing
-     * can reach a provider's child process without also reaching the
-     * masker.
-     */
-    public spawnEnvMasked(registerSecret?: (value: string) => void): Record<string, string> {
-
-        const env = this.spawnEnv();
-
-        for (const value of this.grantValues())
-            registerSecret?.(value);
-
-        return env;
-    }
-
-    /**
-     * Every granted name with a value, and nothing else. Denied names
-     * are absent no matter what granted them. Unset names are absent
-     * too. Set-but-empty stays: empty is a value someone chose.
-     */
-    public allowedValues(): Record<string, string> {
+    public static pick(names: readonly string[]): Record<string, string> {
 
         const values: Record<string, string> = {};
 
-        for (const name of this.grantedNames()) {
+        for (const name of names) {
 
-            const value = this.valueOf(name);
+            // Own-property: a plain-object env would otherwise answer
+            // for `toString` and friends off the prototype.
+            const value = Object.prototype.hasOwnProperty.call(process.env, name) ? process.env[name] : undefined;
 
             if (value !== undefined)
                 values[name] = value;
@@ -156,31 +82,35 @@ export class EnvService {
     }
 
     /**
-     * The values a masker should treat as secret: every name the two
-     * grant lists (`env.allowed`, the task's `allowedEnv:`) expose,
-     * resolved, denied names excluded.
-     *
-     * The task's own `env:` block is left out on purpose: it carries
-     * configuration like `NODE_ENV`, and masking `production` out of
-     * every log line would garble the log to protect a value the
-     * workflow file itself spells out.
+     * What a child process gets - an agent, the MCP servers it starts, a
+     * shell Eesha Code starts: the machine environment without the denied
+     * names, then the task's own values on top, without the denied names.
      */
-    public grantValues(): string[] {
+    public spawnEnv(): Record<string, string> {
 
-        const names = new Set(
-            [...this.access.allowed, ...this.access.allowedEnv ?? []]
-                .filter(name => !this.isDenied(name)));
+        const env: Record<string, string> = {};
 
-        return [...names]
-            .map(name => this.valueOf(name))
-            .filter((value): value is string => value !== undefined);
+        for (const [name, value] of Object.entries(this.env))
+            if (value !== undefined && !this.isDenied(name))
+                env[name] = value;
+
+        for (const [name, value] of Object.entries(this.access.taskEnv ?? {}))
+            if (!this.isDenied(name))
+                env[name] = value;
+
+        return env;
+    }
+
+    /** Whether the name has a value to read - the task's or the machine's - denied or not. */
+    public isSet(name: string): boolean {
+
+        return this.valueOf(name) !== undefined;
     }
 
     /**
-     * One name's value, or a thrown explanation. Three mistakes, three
-     * messages: a denied name says so, an ungranted one says how to
-     * grant it, a granted-but-unset one says "set it". Callers that can
-     * live without the value should use `allowedValues()` instead.
+     * One name's value, or a thrown explanation: a denied name says so,
+     * an unset one says so. Set-but-empty is a value someone chose, and
+     * comes back as "".
      */
     public resolve(name: string): string {
 
@@ -188,46 +118,18 @@ export class EnvService {
             throw new Error(
                 `'${name}' is denied by 'env.denied' in settings.json.`);
 
-        if (!this.granted(name))
-            throw new Error(
-                `Nothing allows '${name}' to be read. Add it to 'env.allowed' in ` +
-                `settings.json, declare it in the workflow's 'env:' block, or list it ` +
-                `in the task's allowedEnv arg.`);
-
         const value = this.valueOf(name);
 
         if (value === undefined)
             throw new Error(
-                `'${name}' is allowed, but the environment variable '${name}' is not set.`);
+                `The environment variable '${name}' is not set.`);
 
         return value;
     }
 
-    /** Whether anything grants the name. Denial is the caller's check - deny wins over grants. */
-    public granted(name: string): boolean {
+    private isDenied(name: string): boolean {
 
-        return this.fromTask(name)
-            || this.access.allowed.includes(name)
-            || this.access.allowedEnv?.includes(name)
-            || false;
-    }
-
-    /** Every granted, non-denied name - the keys `allowedValues` may show. */
-    private grantedNames(): Set<string> {
-
-        const { allowed, taskEnv, allowedEnv } = this.access;
-
-        const names = new Set<string>([
-            ...Object.keys(taskEnv ?? {}),
-            ...allowed,
-            ...allowedEnv ?? []
-        ]);
-
-        for (const name of names)
-            if (this.isDenied(name))
-                names.delete(name);
-
-        return names;
+        return this.vetoed.has(name.toUpperCase());
     }
 
     /** The task's value when it carries one, the machine's otherwise. */
@@ -252,26 +154,21 @@ export class EnvService {
 }
 
 /**
- * What every agent child inherits without being granted it - process
- * plumbing, not data. Uppercase; {@link EnvService.spawnEnv} matches
- * case-insensitively.
+ * The names that pass even when `env.denied` lists them, and that
+ * Settings > Environment does not show: without them no program starts,
+ * finds its temp folder, or finds where it keeps its sign-in.
  *
- *   - PATH/PATHEXT: finding and spawning anything at all.
+ *   - PATH/PATHEXT: finding and starting any program at all.
  *   - SYSTEMROOT/WINDIR/COMSPEC/SYSTEMDRIVE: Windows builds of Node
  *     and every shell misbehave without them.
  *   - TEMP/TMP/TMPDIR: `os.tmpdir()` on both platforms.
- *   - APPDATA/LOCALAPPDATA/HOME/USERPROFILE/HOMEDRIVE/HOMEPATH:
- *     where `claude` and `copilot` keep their sign-in state.
- *   - USERNAME/LANG/LC_ALL/SHELL: identity and locale plumbing.
- *   - COPILOT_CLI_PATH/CLAUDE_CLI_PATH: this engine's own settings for
- *     naming each CLI binary - configuration, not a credential.
+ *   - APPDATA/LOCALAPPDATA/HOME/USERPROFILE/HOMEDRIVE/HOMEPATH: where
+ *     `claude`, `copilot` and `kiro-cli` keep their sign-in.
  *
- * Deliberately absent: ANTHROPIC_API_KEY and every other credential,
- * and proxy vars like HTTP_PROXY. Grant them in `env.allowed`, where a
- * reviewer sees it. Adding a name here hands it to every agent child on
- * every machine.
+ * Uppercase. Matched case-insensitively, because Windows spells them
+ * `Path` and `ComSpec`.
  */
-const SPAWN_BASELINE = new Set([
+export const ALWAYS_PASSED: ReadonlySet<string> = new Set([
     "PATH",
     "PATHEXT",
     "SYSTEMROOT",
@@ -286,11 +183,22 @@ const SPAWN_BASELINE = new Set([
     "HOME",
     "USERPROFILE",
     "HOMEDRIVE",
-    "HOMEPATH",
-    "USERNAME",
-    "LANG",
-    "LC_ALL",
-    "SHELL",
-    "COPILOT_CLI_PATH",
-    "CLAUDE_CLI_PATH"
+    "HOMEPATH"
 ]);
+
+/** Whether a name always passes - see {@link ALWAYS_PASSED}. */
+export function alwaysPasses(name: string): boolean {
+
+    return ALWAYS_PASSED.has(name.toUpperCase());
+}
+
+/**
+ * `env.denied` as the set every check reads: uppercased, so a name
+ * spelled differently than the settings entry cannot dodge it, and
+ * without the {@link ALWAYS_PASSED} names. The one place that decides
+ * what a denied name means - `configScope.ts` reads it too.
+ */
+export function vetoedNames(denied: readonly string[]): Set<string> {
+
+    return new Set(denied.map(name => name.toUpperCase()).filter(name => !ALWAYS_PASSED.has(name)));
+}

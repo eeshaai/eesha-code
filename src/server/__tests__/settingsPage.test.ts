@@ -8,7 +8,7 @@ import * as path from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { eeshaPath } from "../paths";
-import { addHook, addRuntime, changeSettings, freePort, PAGE_FLAGS, removeHook, removeRuntime, saveSettingsText, settingsView, splitArgs } from "../settingsPage";
+import { addHook, addRuntime, changeSettings, envView, freePort, PAGE_FLAGS, removeHook, removeRuntime, saveSettingsText, settingsView, splitArgs } from "../settingsPage";
 import { writeSession } from "../sessions";
 import { emptyTrash, orphanScratch, removeOrphanScratch, scratchStats, trashStats } from "../storage";
 
@@ -420,6 +420,48 @@ describe("hooks", () => {
         expect(await addHook({ on: "turnEnd", run: "x" })).toEqual({ problem: expect.stringContaining("not valid JSON") });
         expect(await removeHook(0, "x")).toEqual({ problem: expect.stringContaining("not valid JSON") });
         expect(fs.readFileSync(file(), "utf8")).toBe("{ not json");
+    });
+});
+
+describe("environment variables", () => {
+
+    it("lists each name once, sorted, without the ones that always pass, with a denied name allowed in no letter case", () => {
+
+        expect(envView(["secret_one", "GONE", "path"], { Path: "x", SECRET_ONE: "1", alpha: "2", TEMP: "t" })).toEqual([
+            { name: "alpha", allowed: true },
+            { name: "GONE", allowed: false },
+            { name: "SECRET_ONE", allowed: false }
+        ]);
+    });
+
+    it("denies a name into env.denied, and allows it back in any letter case, dropping the section when it is empty", async () => {
+
+        await saveSettingsText(JSON.stringify({ eesha: { theme: "light" } }));
+
+        expect(await changeSettings({ env: { name: "CLAUDE_CLI_PATH", allowed: false } })).toEqual({ ok: true });
+        expect(written()).toEqual({ eesha: { theme: "light" }, env: { denied: ["CLAUDE_CLI_PATH"] } });
+        expect((await settingsView(7420, new Set())).env).toContainEqual({ name: "CLAUDE_CLI_PATH", allowed: false });
+
+        // Denied twice is still one entry.
+        expect(await changeSettings({ env: { name: "claude_cli_path", allowed: false } })).toEqual({ ok: true });
+        expect(written().env).toEqual({ denied: ["claude_cli_path"] });
+
+        expect(await changeSettings({ env: { name: "CLAUDE_CLI_PATH", allowed: true } })).toEqual({ ok: true });
+        expect(written()).toEqual({ eesha: { theme: "light" } });
+        expect((await settingsView(7420, new Set())).env).toContainEqual({ name: "CLAUDE_CLI_PATH", allowed: true });
+    });
+
+    it("refuses a name that always passes, a change that is not a name, and an env.denied that is not a list", async () => {
+
+        expect(await changeSettings({ env: { name: "Path", allowed: false } })).toEqual({ problem: "Path always passes: commands cannot run without it." });
+        expect(await changeSettings({ env: { name: " A", allowed: false } })).toEqual({ problem: expect.stringContaining("Send the environment variable's name") });
+        expect(await changeSettings({ env: { name: "A=B", allowed: false } })).toEqual({ problem: expect.stringContaining("Send the environment variable's name") });
+        expect(await changeSettings({ env: { name: "A" } as never })).toEqual({ problem: expect.stringContaining("Send the environment variable's name") });
+
+        fs.mkdirSync(eeshaPath(), { recursive: true });
+        fs.writeFileSync(file(), JSON.stringify({ env: { denied: "A" } }));
+
+        expect(await changeSettings({ env: { name: "B", allowed: false } })).toEqual({ problem: expect.stringContaining("'env.denied' in settings.json is not a list") });
     });
 });
 

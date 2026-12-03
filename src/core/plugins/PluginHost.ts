@@ -252,7 +252,7 @@ export class PluginHost {
             cwd: where.cwd,
             root: where.root,
             env: {},
-            secret: name => new EnvService({ allowed: [name], denied: [] }).allowedValues()[name],
+            secret: name => EnvService.pick([name])[name],
             log: (text, stream = "stdout") => {
 
                 const line = `[${ref}] ${text.trimEnd()}`;
@@ -700,8 +700,7 @@ export class PluginHost {
                 // rather than `process.env`. The policy that only
                 // declared names are asked for is the caller's
                 // (`secretNamesOf` for a sandboxed plugin).
-                const value = new EnvService({ allowed: [name], denied: [] })
-                    .allowedValues()[name];
+                const value = EnvService.pick([name])[name];
 
                 // Registered before it is handed over, so it is already
                 // redacted if the plugin echoes it into the log.

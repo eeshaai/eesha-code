@@ -1,7 +1,7 @@
 import * as os from "os";
 import * as path from "path";
 
-import { EnvService } from "../env/envService";
+import { EnvService, vetoedNames } from "../env/envService";
 import { WORKFLOWS_DIR } from "../loader/constants";
 import {
     expressionsIn, TemplateResolutionError, TemplateResolver, TemplateScope
@@ -18,22 +18,17 @@ import {
  * run exists. `cwd` equals `workspaceFolder`, since nothing is running
  * yet.
  *
- * Which env rule applies depends on where the value goes:
+ * `env.denied` is the one env rule, and this module enforces it for
+ * every read it answers: `settings.json` is where the deny list is
+ * declared, so a read answered freely here would bypass the list the
+ * same file states. A denied name fails naming the setting rather than
+ * resolving to nothing, so the deny can be debugged.
  *
- *   - Inside `ai.mcpServers`: the full gate. `env.allowed`, the
- *     workflow's `env:` block or a task's `allowedEnv:` must grant the
- *     name, because the value goes to a third-party server process.
- *     A task's grants do not exist when a settings file is read, so
- *     this module leaves that subtree to `resolveAnchorsOnly` and
- *     `mcpConfig.expandEnv` finishes it.
- *   - Everywhere else here, and in `tasks.yml`: no grant needed. The
- *     engine consumes the value in process.
- *
- * `env.denied` vetoes in both cases, and this module enforces its
- * half: `settings.json` is where the deny list is declared, so a read
- * answered freely here would bypass the gate the same file states. A
- * denied name fails naming the setting rather than resolving to
- * nothing, so the veto can be debugged.
+ * Inside `ai.mcpServers` and `ai.acpAgents` an env read waits: a task's
+ * own `env:` values win there, and they do not exist when a settings
+ * file is read. This module leaves those subtrees to
+ * `resolveAnchorsOnly`, and `mcpConfig.expandEnv` / `acpConfig` finish
+ * them.
  */
 export interface ConfigTemplating {
 
@@ -220,9 +215,9 @@ function namespaceOf(expression: string): string {
  * The anchors of a value whose `${{ env.NAME }}` reads are answered
  * later, by something else.
  *
- * Used for the MCP declarations in `settings.json`: an anchor there is
- * known when the file is read, but an env read goes through the env
- * gate and cannot be answered until a task supplies its own grants
+ * Used for the MCP and ACP agent declarations in `settings.json`: an
+ * anchor there is known when the file is read, but an env read cannot
+ * be answered until a task supplies its own `env:` values
  * (`resolveMcpServers`). Whatever survives here is demanded by that
  * later pass - see `mcpConfig.expandEnv`.
  */
@@ -263,8 +258,9 @@ export const ENV_EXPRESSION = /\$\{\{\s*env\.(\w+)\s*\}\}/g;
  *
  * Matching it is not enough to refuse it - `${workspaceFolder}` is
  * another tool's dialect and has to pass through untouched. The caller
- * refuses only a name the env gate grants, which is the one case where
- * the person plainly meant an env read; see `mcpConfig`'s `refuseBare`.
+ * refuses only a name that is set in the environment, which is the one
+ * case where the person plainly meant an env read; see `mcpConfig`'s
+ * `refuseBare`.
  *
  * `${{ env.VAR }}` and `${env:VAR}` do not match: the first has `{`
  * where a name must start, the second has `:` where the closing brace
@@ -307,10 +303,10 @@ export function envNamesIn(value: unknown, names: Set<string> = new Set()): Set<
  */
 function refuseDenied(expressions: string[], source: string, denied: readonly string[]): void {
 
-    if (!denied.length)
-        return;
+    const vetoed = vetoedNames(denied);
 
-    const vetoed = new Set(denied.map(name => name.toUpperCase()));
+    if (!vetoed.size)
+        return;
 
     for (const expression of expressions) {
 
@@ -333,7 +329,7 @@ function readableEnv(
 
     const source = processEnv ?? EnvService.machine();
 
-    const vetoed = new Set(denied.map(name => name.toUpperCase()));
+    const vetoed = vetoedNames(denied);
 
     const env: Record<string, string> = {};
 

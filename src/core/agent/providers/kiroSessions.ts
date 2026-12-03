@@ -297,7 +297,7 @@ interface KiroCall {
 
 function envsOf(settings: EngineSettings): EnvService {
 
-    return new EnvService({ allowed: settings.env.allowed, denied: settings.env.denied });
+    return new EnvService({ denied: settings.env.denied });
 }
 
 /**
@@ -318,7 +318,7 @@ async function withKiro<T>(runtime: string, workspaceFolder: string | undefined,
     if (!agent.extensions.includes(KIRO_V3))
         throw new Error(`${runtime} is not Kiro v3.`);
 
-    const env = envs.spawnEnvMasked(() => undefined);
+    const env = envs.spawnEnv();
 
     Object.assign(env, agent.env);
 

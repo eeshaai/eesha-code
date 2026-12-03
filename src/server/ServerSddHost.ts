@@ -26,6 +26,7 @@ import type { Memory } from "./memory/Memory";
 import { isInside, searchFolders } from "./folders";
 import type { PromptRequest } from "./protocol";
 import { readServerSettings } from "./settings";
+import { shellEnv } from "./shellEnv";
 import { workspaceByKey } from "./workspaces";
 
 /*
@@ -251,7 +252,8 @@ export function serverSddHost(
                                     ...(spec?.name ? { title: spec.name } : {}),
                                     ...(workspaceByKey(server.store, place.key)?.name ? { workspace: workspaceByKey(server.store, place.key)!.name } : {}),
                                     folder: workingDirectory,
-                                    runtime: provider
+                                    runtime: provider,
+                                    env: shellEnv
                                 }))
                                 : {})
                         })

@@ -4,6 +4,7 @@ import { FeatureSettings, GeneralSettings, type HookDraft, type HookMomentChoice
 import { API, SettingsChange, SettingsView, ThemeChoice } from "../server/protocol";
 import { bridge } from "./bridge";
 import ConnectorsPage from "./ConnectorsPage";
+import EnvironmentSettings from "./EnvironmentSettings";
 import FolderPicker from "./FolderPicker";
 import MemoryPage from "./MemoryPage";
 import { FIRST_SECTION, type SettingsSection, settingsAddress } from "./pageRoute";
@@ -31,14 +32,19 @@ import { WorktreeFolders } from "./WorktreeLine";
  *               below them, and Remove on each. Only with the phase2 flag
  *               on: off, its menu entry is gone and its address shows
  *               General.
- *   Features    the feature flags that matter here. Hidden: it opens
+ *   Environment EnvironmentSettings.tsx: one box per environment
+ *               variable of the server, ticked when allowed. Unticked
+ *               names go into `env.denied`, and no agent, MCP server or
+ *               command Eesha Code starts gets them.
+ *   Features   the feature flags that matter here. Hidden: it opens
  *               only at /settings/features?showFF typed by hand, and it
  *               is never in the menu.
  *   Storage     what the trash and old scratch folders hold.
  *
  * The UI library draws it: SettingsFrame for the menu and heading, and
  * GeneralSettings, RuntimeSettings, HooksSettings, FeatureSettings and StorageSettings
- * for the sections. This file asks the server and keeps what is typed.
+ * for the sections; Environment uses the library's table and Checkbox.
+ * This file asks the server and keeps what is typed.
  *
  * A simple control writes its change at once - a box (the port, a
  * runtime's denied tools) when you leave it or press Enter; the
@@ -69,6 +75,7 @@ const SECTIONS: { section: SettingsSection; label: string }[] = [
     { section: "memory", label: "Memory" },
     { section: "runtimes", label: "Runtimes" },
     { section: "hooks", label: "Hooks" },
+    { section: "environment", label: "Environment" },
     { section: "features", label: "Features (Experimental)" },
     { section: "storage", label: "Storage" }
 ];
@@ -607,6 +614,10 @@ export default function SettingsPage({ section: asked, phase2 }: {
                         onRemoveCancel={() => setHookRemoving(undefined)}
                         onRemoveConfirm={index => void removeHook(index)} />
                 )
+                : null}
+
+            {section === "environment"
+                ? <EnvironmentSettings env={view.env} locked={locked} onChange={(name, allowed) => change({ env: { name, allowed } })} />
                 : null}
 
             {section === "features"

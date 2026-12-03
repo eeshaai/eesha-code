@@ -36,7 +36,7 @@ function context(overrides: Partial<PluginContext> = {}) {
 }
 
 /** Settings carrying exactly the servers a test cares about. */
-function settings(servers: Record<string, unknown>, env: { allowed?: string[]; denied?: string[] } = {}) {
+function settings(servers: Record<string, unknown>, env: { denied?: string[] } = {}) {
 
     return async () => ({
         sdd: {},
@@ -45,7 +45,7 @@ function settings(servers: Record<string, unknown>, env: { allowed?: string[]; d
                 Object.entries(servers).map(([name, server]) => [name, { server, source: "settings.json" }])),
             acpAgents: {}
         },
-        env: { allowed: env.allowed ?? [], denied: env.denied ?? [] },
+        env: { denied: env.denied ?? [] },
         ignore: [],
         debug: false
     }) as unknown as EngineSettings;
@@ -214,7 +214,7 @@ describe("mcp@1", () => {
         expect(converse.mock.calls[0][0]).toMatchObject({ env: { TOKEN: "secret-value" } });
     });
 
-    it("refuses an env reference the gate does not grant", async () => {
+    it("refuses an env reference env.denied lists", async () => {
 
         const converse = answered({ content: [] });
 

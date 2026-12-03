@@ -250,11 +250,11 @@ export class AcpProvider implements AgentProvider {
         if (!declared)
             return undefined;
 
-        const envs = new EnvService({ allowed: settings.env.allowed, denied: settings.env.denied });
+        const envs = new EnvService({ denied: settings.env.denied });
         const agent = resolveAcpAgent(this.agentId, declared, envs);
-        // No run to mask for, but the raw log still must not print them.
+        // No run to mask for, but the raw log still must not print the agent's own env values.
         const masker = new SecretMasker();
-        const env = envs.spawnEnvMasked(value => registerRawSecret(masker, value));
+        const env = envs.spawnEnv();
 
         Object.assign(env, agent.env);
 
@@ -329,20 +329,18 @@ export class AcpProvider implements AgentProvider {
                 + "Add { \"command\": ..., \"args\": [...] } under ai.acpAgents to use this provider.");
 
         const envs = new EnvService({
-            allowed: settings.env.allowed,
             denied: settings.env.denied,
-            taskEnv: config.env,
-            allowedEnv: config.allowedEnv
+            taskEnv: config.env
         });
 
         const agent = resolveAcpAgent(this.agentId, declared, envs);
 
-        // The spawn baseline (PATH, granted names, task env - see
-        // EnvService.spawnEnv) plus this agent's own declared env last,
-        // so `ai.acpAgents.<id>.env` can override a granted name the
-        // same way a task's own env does. Every value is registered
-        // with the masker before the child exists - the run's, and the
-        // raw log's own (see `logRawAcp`).
+        // The machine environment without the denied names, task env on
+        // top (see EnvService.spawnEnv), plus this agent's own declared
+        // env last, so `ai.acpAgents.<id>.env` can override a machine
+        // name the same way a task's own env does. The agent's own
+        // values are registered with the masker before the child exists
+        // - the run's, and the raw log's own (see `logRawAcp`).
         const rawMasker = new SecretMasker();
 
         const registerSecret = (value: string) => {
@@ -351,7 +349,7 @@ export class AcpProvider implements AgentProvider {
             config.registerSecret?.(value);
         };
 
-        const env = envs.spawnEnvMasked(registerSecret);
+        const env = envs.spawnEnv();
 
         Object.assign(env, agent.env);
 
@@ -366,8 +364,8 @@ export class AcpProvider implements AgentProvider {
         const mcp =resolveMcpServers(withHostServers(settings.ai.mcpServers, this.deps.mcpServers?.(this.agentId)), envs, config.mcp);
 
         // An MCP server's env and header values can be written straight
-        // into settings.json, not granted, so the run's masker never
-        // sees them. The raw log masks them anyway.
+        // into settings.json, and the run's masker never sees them. The
+        // raw log masks them anyway.
         for (const value of mcpSecretValues(mcp))
             registerRawSecret(rawMasker, value);
 

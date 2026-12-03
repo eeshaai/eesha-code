@@ -410,6 +410,15 @@ export interface SettingsView {
     /** The kinds of tool call a tool hook can ask for (`what`). */
     hookKinds: string[];
 
+    /**
+     * The environment variables the Environment section lists, sorted:
+     * the server's own and any `env.denied` names the server does not
+     * have. `allowed`: agents, their MCP servers and every command Eesha
+     * Code runs get it. The system names that always pass (PATH, TEMP,
+     * the home folders) are left out. Empty when the file cannot be read.
+     */
+    env: { name: string; allowed: boolean }[];
+
     storage: {
 
         /** ~/.eesha/trash - files an Undo removed. */
@@ -466,6 +475,9 @@ export interface SettingsChange {
 
     /** One runtime's tool settings, replaced whole. An empty list removes the runtime's entry. */
     runtimeTools?: { id: string } & RuntimeToolsView;
+
+    /** One environment variable allowed, or denied: taken out of or written into `env.denied`. */
+    env?: { name: string; allowed: boolean };
 }
 
 /** What a `eesha.notify` is about - the same shape as the chat's own `ChatNotice`. */

@@ -13,8 +13,8 @@ import {
  *
  *   - `disabled: true`, an engine key stripped before the SDK sees the
  *     server, skips it entirely.
- *   - `${{ env.NAME }}` in any string value is expanded under the env
- *     gate - see {@link expandEnv}.
+ *   - `${{ env.NAME }}` in any string value is expanded, any name
+ *     `env.denied` does not list - see {@link expandEnv}.
  *
  * Which servers a session gets, and which of their tools, is the task's
  * `mcp:` arg - see {@link McpSelection}. A task that says nothing gets
@@ -148,8 +148,8 @@ export interface McpResolution {
  * declared (or every declared server is disabled, or the task selected
  * none of the ones that are).
  *
- * The env gate (who may grant `${{ env.NAME }}` a name, and who forbids
- * one) is the {@link EnvService}, defined there and only consulted here.
+ * The env rule (which names `${{ env.NAME }}` may read) is the
+ * {@link EnvService}'s, defined there and only consulted here.
  *
  * @param selection the task's `mcp:` arg, already shape-checked by
  *                  {@link parseMcpSelection}. Undefined means every
@@ -217,7 +217,7 @@ function checkSelection(servers: Record<string, SourcedServer>, selection?: McpS
 
 /**
  * One server through the whole pipeline: engine keys read and stripped,
- * env expanded under the gate. Returns undefined for a disabled server.
+ * env expanded. Returns undefined for a disabled server.
  *
  * @param taskTools the task's allowlist for this server, from its
  *                  `mcp.tools`. Becomes the server's `tools` key, the
@@ -254,27 +254,15 @@ function processServer(
 
 /**
  * `${{ env.NAME }}` in any string value, replaced with the variable's
- * value, only if something granted that name.
- *
- * The gate is a security boundary: a workspace settings.json arrives
- * with the repository, and without the gate a committed file could read
- * any secret off any machine that runs a workflow and hand it to a
- * server. Every grant is something a reviewer sees: `env.allowed` in
- * the same file, the workflow's `env:` block, the task's `allowedEnv:`
- * arg, or the person's own uncommitted `.env`.
- *
- * The gate follows where the value goes, not its spelling: a value
- * handed to a third-party server process is gated; a value the engine
- * consumes itself is only subject to `env.denied`.
+ * value - any name `env.denied` does not list.
  *
  * This runs as a second pass. `settings.json`'s anchors are resolved
- * when the file is read, but the grants include a task's own, which do
- * not exist yet, so `resolveAnchorsOnly` leaves `${{ env.… }}` alone
- * and it is answered here.
+ * when the file is read, but a task's own `env:` values win here, and
+ * they do not exist yet, so `resolveAnchorsOnly` leaves `${{ env.… }}`
+ * alone and it is answered here.
  *
- * The grants, the veto and the error messages are
- * {@link EnvService.resolve}'s. This function adds context: the file
- * and the expression that asked.
+ * The deny list and the error messages are {@link EnvService.resolve}'s.
+ * This function adds context: the file and the expression that asked.
  *
  * Values only, walked recursively. Keys are structure.
  */
@@ -310,20 +298,20 @@ function expandEnv(value: unknown, source: string, envs: EnvService): unknown {
 }
 
 /**
- * The bare `${VAR}` form, refused by name - but only for a name the gate
- * grants. It reads nothing, so the server would start with the
- * placeholder itself as its token and fail at the handshake, nowhere
- * near the line that caused it.
+ * The bare `${VAR}` form, refused by name - but only for a name that is
+ * set in the environment. It reads nothing, so the server would start
+ * with the placeholder itself as its token and fail at the handshake,
+ * nowhere near the line that caused it.
  *
- * The grant is what separates a mistake from another tool's dialect:
+ * Being set is what separates a mistake from another tool's dialect:
  * `${workspaceFolder}` and `${input:token}` mean something to whoever
- * else reads the file and must pass through untouched, while a name
- * `env.allowed` lists was plainly meant as an env read.
+ * else reads the file and must pass through untouched, while a name the
+ * environment sets was plainly meant as an env read.
  */
 function refuseBare(value: string, source: string, envs: EnvService): void {
 
     for (const [, name] of value.matchAll(new RegExp(BARE_ENV_EXPRESSION)))
-        if (envs.granted(name))
+        if (envs.isSet(name))
             throw new Error(
                 `${source} uses '\${${name}}', which reads nothing - it is passed through as literal ` +
                 `text. Write it as '\${{ env.${name} }}' - the only form this file reads.`);

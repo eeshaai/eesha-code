@@ -38,10 +38,12 @@ import { RESERVED_NAMES } from "../templating/TemplateResolver";
  */
 export type SddSection = Record<string, unknown>;
 
-/** The `env:` section - what `${{ env.NAME }}` may read. Deny wins. */
+/**
+ * The `env:` section. Every variable reaches the agents, their MCP
+ * servers, the shells Eesha Code starts and `${{ env.NAME }}`, except
+ * the names `denied` lists - see `EnvService`.
+ */
 export interface EnvSettings {
-
-    allowed: string[];
 
     denied: string[];
 }
@@ -372,8 +374,6 @@ export interface DeclaredSettings {
     /** `ai.providers` as this file wrote it. @see AiSettings.providers */
     providers?: string[];
 
-    envAllowed?: string[];
-
     envDenied?: string[];
 
     ignore?: string[];
@@ -452,6 +452,46 @@ export function profileDebugFlag(profileDir = profileDirectory()): boolean {
     }
 }
 
+/**
+ * The profile's `env.denied` alone, read synchronously - for the shells
+ * Eesha Code starts, which start at once and read it fresh each time.
+ *
+ * No file is an empty list. A file that is not JSON, or an `env` section
+ * written wrong, throws: a deny list nobody can read must not let every
+ * name through. A name written as an expression is skipped, as
+ * {@link deniedIn} does.
+ */
+export function profileDenied(profileDir = profileDirectory()): string[] {
+
+    const file = path.join(profileDir, SETTINGS_FILE);
+
+    let text: string;
+
+    try {
+
+        text = readFileSync(file, "utf8");
+
+    } catch (error) {
+
+        if ((error as NodeJS.ErrnoException).code === "ENOENT")
+            return [];
+
+        throw error;
+    }
+
+    const json = readJson(text, file);
+
+    if (json?.env === undefined)
+        return [];
+
+    const env = mapping(json.env, "env", file);
+
+    if (env.denied === undefined)
+        return [];
+
+    return names(env.denied, "env.denied", file).filter(name => !name.includes("${{"));
+}
+
 export async function loadEngineSettings(
     workspaceFolder: string | undefined,
     options: LoadSettingsOptions = {}
@@ -525,11 +565,10 @@ export async function loadEngineSettings(
  * One file with its expressions resolved - all of them, except the env
  * reads inside `ai.mcpServers` and `ai.acpAgents`.
  *
- * Those go through the env gate, whose grants include a task's own
- * (`allowedEnv:`, the workflow's `env:` block), which do not exist when
- * a settings file is read. So those subtrees get their anchors and keep
+ * A task's own `env:` values win there, and they do not exist when a
+ * settings file is read. So those subtrees get their anchors and keep
  * their env reads; `resolveMcpServers` / `AcpProvider` answer them
- * later, under the gate.
+ * later.
  */
 function resolved(
     json: Record<string, unknown>,
@@ -731,12 +770,9 @@ export function parseDeclared(
         const env = mapping(config.env, "env", source);
 
         for (const key of Object.keys(env))
-            if (key !== "allowed" && key !== "denied")
+            if (key !== "denied")
                 throw new Error(
-                    `'${source}' has an unknown key 'env.${key}'. Valid: allowed, denied.`);
-
-        if (env.allowed !== undefined)
-            declared.envAllowed = names(env.allowed, "env.allowed", source);
+                    `'${source}' has an unknown key 'env.${key}'. Valid: denied.`);
 
         if (env.denied !== undefined)
             declared.envDenied = names(env.denied, "env.denied", source);
@@ -840,7 +876,7 @@ function featuresOf(value: unknown, source: string): Partial<FeatureFlags> {
  *     declaration merged from two files is nobody's intent.
  *   - `ai.acpAgents`: per agent id, entry wholesale, starting from
  *     `BUILT_IN_ACP_AGENTS`.
- *   - `env.allowed` / `env.denied`: the union.
+ *   - `env.denied`: the union.
  *   - `variables`: per leaf, however deep, profile winning a clash
  *     and each clash noted - see {@link mergeVariables}.
  *   - ignore list: the union.
@@ -916,7 +952,6 @@ export function mergeEngineSettings(
             acpAgents
         },
         env: {
-            allowed: union(profile?.envAllowed, workspace?.envAllowed),
             denied: union(profile?.envDenied, workspace?.envDenied)
         },
         variables,

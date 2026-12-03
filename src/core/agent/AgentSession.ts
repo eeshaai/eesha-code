@@ -461,17 +461,6 @@ export interface AgentSessionConfig {
     model?: string;
 
     /**
-     * The env var names `${{ env.NAME }}` in an MCP declaration may read -
-     * the `allowedEnv:` arg of `ai@1`, names only, never values.
-     *
-     * One grant among three: `env.allowed` in settings.json and the
-     * task's own exported env (its keys arrive as {@link env}) also
-     * grant names, and `env.denied` vetoes every grant. This one is
-     * written by the workflow's author and seen by its reviewer.
-     */
-    allowedEnv?: readonly string[];
-
-    /**
      * Which of settings.json's MCP servers, and which of their tools,
      * this session gets - the `mcp:` arg of `ai@1`, shape-checked.
      *
@@ -618,11 +607,12 @@ export interface AgentSessionConfig {
 
     /**
      * Hands a value to the run's masker, so an agent that echoes it -
-     * a granted credential, say - is redacted in the log.
+     * a credential written in its settings entry, say - is redacted in
+     * the log.
      *
-     * A provider calls this with every value the env gate's grant lists
-     * resolve (see `EnvService.grantValues`) before starting the child
-     * that inherits them. Optional for the same reason `log` is.
+     * A provider calls this with the values of its own settings entry
+     * (`ai.acpAgents.<id>.env`) before starting the child that inherits
+     * them. Optional for the same reason `log` is.
      */
     registerSecret?(value: string): void;
 }

@@ -219,10 +219,10 @@ export class ClaudeProvider implements AgentProvider {
 
         const settings = await loadEngineSettings(this.deps.workspaceFolder?.());
 
-        // The same baseline the session child gets, so the CLI finds
+        // The same environment the session child gets, so the CLI finds
         // its sign-in and PATH the same way. No task env here: nothing
         // is being run.
-        const env = new EnvService({ allowed: settings.env.allowed, denied: settings.env.denied }).spawnEnvMasked();
+        const env = new EnvService({ denied: settings.env.denied }).spawnEnv();
 
         // Found the same way a session finds it. Left unset, the SDK
         // looks beside itself, where the package ships no CLI, and the
@@ -298,33 +298,27 @@ export class ClaudeProvider implements AgentProvider {
         const settings = await loadEngineSettings(this.deps.workspaceFolder?.());
 
         // The only source of environment values here. It answers two
-        // questions: what a `${{ env.NAME }}` may read (the gate), and
-        // what the CLI child inherits (`spawnEnv`).
+        // questions: what a `${{ env.NAME }}` may read, and what the CLI
+        // child inherits (`spawnEnv`).
         const envs = new EnvService({
-            allowed: settings.env.allowed,
             denied: settings.env.denied,
-            taskEnv: config.env,
-            allowedEnv: config.allowedEnv
+            taskEnv: config.env
         });
 
         /*
-         * The child's whole environment: the spawn baseline plus granted
-         * names, with task values on top (see `spawnEnv`).
-         * ANTHROPIC_API_KEY only arrives if `env.allowed` grants it; the
-         * CLI's own sign-in lives under the home directory, which the
-         * baseline keeps.
+         * The child's whole environment: the machine's without the
+         * denied names, with task values on top (see `spawnEnv`). An
+         * ANTHROPIC_API_KEY set on the machine reaches the CLI unless
+         * `env.denied` lists it - and the CLI then uses it instead of
+         * its own sign-in.
          *
          * The SDK spawns a native binary. The binary itself
          * is found by {@link cliBinary} below and handed over as
          * `pathToClaudeCodeExecutable` - the SDK's own lookup only sees
          * the platform package beside itself, which the package does not
          * ship.
-         *
-         * Every granted value is registered with the masker before this
-         * returns, so an echoed credential prints as `***` in the run
-         * log. See `EnvService.spawnEnvMasked`.
          */
-        const env = envs.spawnEnvMasked(config.registerSecret);
+        const env = envs.spawnEnv();
 
         // What the program adds itself - see `ProviderDeps.sessionEnv`.
         // Throws when a Claude session may not start yet.

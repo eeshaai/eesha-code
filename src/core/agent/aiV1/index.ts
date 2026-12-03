@@ -203,15 +203,6 @@ type AgentInputs = {
     effort?: unknown;
 
     /**
-     * Env var names `${{ env.NAME }}` in an MCP declaration may read. Names
-     * only, never values - one grant among three (settings.json's
-     * `env.allowed` and the workflow's own `env:` block are the others),
-     * and `env.denied` vetoes them all. The gate stops a committed
-     * settings file reading arbitrary secrets off the machine.
-     */
-    allowedEnv?: string[];
-
-    /**
      * Which of settings.json's MCP servers, and which of their tools,
      * this session gets. Both allowlists, both optional, absence means
      * all. Shape-checked here; whether the names exist is checked where
@@ -283,7 +274,7 @@ async function steeringFlag(deps: AgentPluginDeps): Promise<boolean> {
 const OWN_ARGS = new Set([
     "prompt", "provider", "model",
     "context", "attachments", "detach", "cleanup", "target", "title",
-    "allowedEnv", "mcp", "keep", "continueSession", "interactive", "verbatim", "shown", "automatic",
+    "mcp", "keep", "continueSession", "interactive", "verbatim", "shown", "automatic",
     "systemInstructions", "plan", "checkPlan", "files", "refuseWrites", "agentMode", "effort"
 ]);
 
@@ -477,18 +468,7 @@ export function createExecute(deps: AgentPluginDeps) {
             ? path.isAbsolute(args.target) ? args.target : path.join(ctx.cwd, args.target)
             : undefined;
 
-        // A wrong shape is a workflow file mistake and must fail the
-        // task. A security allowlist is never coerced: a string where a
-        // list was meant must not quietly allow nothing, or something.
-        if (args.allowedEnv !== undefined && (
-            !Array.isArray(args.allowedEnv)
-            || args.allowedEnv.some(name => typeof name !== "string")))
-            return {
-                success: false,
-                message: "'allowedEnv' must be a list of environment variable names, "
-                    + "e.g. allowedEnv: [ADO_PAT]."
-            };
-
+        // A wrong shape is a workflow file mistake and must fail the task.
         if (args.files !== undefined && (
             !Array.isArray(args.files)
             || args.files.some(file => typeof file !== "string")))
@@ -606,7 +586,6 @@ export function createExecute(deps: AgentPluginDeps) {
                 workingDirectory: ctx.cwd,
                 env: ctx.env,
                 model: args.model,
-                allowedEnv: args.allowedEnv,
                 mcp,
                 extra: extraFrom(args),
 
@@ -661,8 +640,8 @@ export function createExecute(deps: AgentPluginDeps) {
                 // context and a detached reference would lose its task.
                 log: (text, stream) => ctx.log(text, stream),
 
-                // Every value the env gate resolves is registered, so a
-                // granted credential an agent echoes comes back as `***`.
+                // The values of the runtime's own settings entry are
+                // registered, so a credential an agent echoes comes back as `***`.
                 registerSecret: value => ctx.registerSecret?.(value)
             });
 

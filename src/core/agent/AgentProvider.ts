@@ -212,7 +212,7 @@ export interface ProviderDeps {
 
     /**
      * Environment values the program itself adds to the runtime's own
-     * process for a session, on top of what the settings grant. Read when
+     * process for a session, on top of the environment it gets. Read when
      * a session starts. May throw with the reason a session on this
      * runtime cannot start now - the person has a choice to make first.
      *

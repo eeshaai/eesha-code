@@ -4,10 +4,15 @@ import * as os from "os";
 import * as path from "path";
 import { StringDecoder } from "string_decoder";
 
+import { shellEnv } from "./shellEnv";
+
 /*
  * Run on a command block in the chat: the command the
  * agent wrote runs once, in a shell the person picked, in one of the
  * session's folders. What it prints goes back to the page as it comes.
+ * It gets the server's environment without the names settings.json
+ * denies (see shellEnv.ts) - background jobs, worktree setup and plan
+ * commands run here too, so they get the same.
  * Nobody types into it - its input is closed, so a program that waits
  * for an answer gets end-of-input instead of hanging. No real terminal:
  * full-screen programs (vim, top) do not work here.
@@ -196,9 +201,11 @@ export class CommandRuns {
 
     private next = 1;
 
+    /** `env`: the environment each run starts with, read at its start. A throw means the run does not start, and says why. Tests pass their own. */
     constructor(
         private readonly send: (view: string, id: string, part: { text: string } | { done: RunEnd }) => void,
-        private readonly scriptFolder: string = path.join(os.tmpdir(), "eesha-runs")) {
+        private readonly scriptFolder: string = path.join(os.tmpdir(), "eesha-runs"),
+        private readonly env: () => Record<string, string> = shellEnv) {
     }
 
     /** Starts `code` in `folder` with `shell`. Gives the run's id; what it prints comes through `send`. */
@@ -249,12 +256,14 @@ export class CommandRuns {
 
         try {
 
+            const env = this.env();
+
             fs.mkdirSync(this.scriptFolder, { recursive: true });
             fs.writeFileSync(file, (script.bom ? "\uFEFF" : "") + script.text, "utf8");
 
             child = spawn(shell.program, argsFor(shell, file), {
                 cwd: folder,
-                env: process.env,
+                env,
                 stdio: ["ignore", "pipe", "pipe"],
                 windowsHide: true,
                 // Its own process group, so Stop takes what it started too.

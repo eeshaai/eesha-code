@@ -1,3 +1,5 @@
+import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 import { describe, expect, it } from "vitest";
 
@@ -9,6 +11,7 @@ import {
     loadEngineSettings,
     mergeEngineSettings,
     parseEngineSettings,
+    profileDenied,
     workspaceConfigOf
 } from "../engineSettings";
 
@@ -61,16 +64,17 @@ describe("parseEngineSettings", () => {
             .toEqual({ source: SOURCE });
     });
 
-    it("throws on an unknown env key", () => {
+    /* `env.allowed` is gone: every name passes unless denied. */
+    it("throws on an unknown env key, env.allowed included", () => {
 
-        expect(() => parseEngineSettings(`{ "env": { "alowed": [] } }`, SOURCE))
-            .toThrow(/unknown key 'env\.alowed'.*allowed, denied/);
+        expect(() => parseEngineSettings(`{ "env": { "allowed": [] } }`, SOURCE))
+            .toThrow(/unknown key 'env\.allowed'.*Valid: denied\./);
     });
 
-    it("throws on a non-list env.allowed", () => {
+    it("throws on a non-list env.denied", () => {
 
-        expect(() => parseEngineSettings(`{ "env": { "allowed": "PAT" } }`, SOURCE))
-            .toThrow(/'env\.allowed' must be a list of names/);
+        expect(() => parseEngineSettings(`{ "env": { "denied": "PAT" } }`, SOURCE))
+            .toThrow(/'env\.denied' must be a list of names/);
     });
 
     it("keeps the sdd section structurally loose - SDD validates its own keys", () => {
@@ -111,11 +115,10 @@ describe("parseEngineSettings", () => {
     it("reads env and the ignore list", () => {
 
         const declared = parseEngineSettings(JSON.stringify({
-            env: { allowed: ["PAT"], denied: ["AWS_SECRET"] },
+            env: { denied: ["AWS_SECRET"] },
             defaultFoldersToIgnoreScanning: ["node_modules"]
         }), SOURCE);
 
-        expect(declared.envAllowed).toEqual(["PAT"]);
         expect(declared.envDenied).toEqual(["AWS_SECRET"]);
         expect(declared.ignore).toEqual(["node_modules"]);
     });
@@ -257,7 +260,7 @@ describe("mergeEngineSettings", () => {
             mcpServers: {},
             acpAgents: builtInAcpAgents()
         });
-        expect(merged.env).toEqual({ allowed: [], denied: [] });
+        expect(merged.env).toEqual({ denied: [] });
         expect(merged.ignore).toEqual([...DEFAULT_IGNORED_FOLDERS]);
         expect(merged.debug).toBe(false);
         // Every flag the engine knows, at its own default. The list is
@@ -450,14 +453,13 @@ describe("mergeEngineSettings", () => {
     });
 
     /* Unions: a personal deny holds in every repository; a team deny holds for every person. */
-    it("unions env.allowed and env.denied across the scopes", () => {
+    it("unions env.denied across the scopes", () => {
 
         const merged = mergeEngineSettings(
-            scope("profile", { envAllowed: ["A"], envDenied: ["SECRET"] }),
-            scope("workspace", { envAllowed: ["A", "B"] }));
+            scope("profile", { envDenied: ["SECRET", "A"] }),
+            scope("workspace", { envDenied: ["A", "B"] }));
 
-        expect(merged.env.allowed).toEqual(["A", "B"]);
-        expect(merged.env.denied).toEqual(["SECRET"]);
+        expect(merged.env.denied.sort()).toEqual(["A", "B", "SECRET"]);
     });
 
     it("takes debug from the profile, false when it says nothing", () => {
@@ -551,6 +553,35 @@ describe("mergeEngineSettings", () => {
             scope("workspace", { ignore: ["obj", "bin"] }));
 
         expect(merged.ignore).toEqual(["bin", "obj"]);
+    });
+});
+
+describe("profileDenied", () => {
+
+    /** A profile folder holding `text` as its settings.json - none when `text` is undefined. */
+    function profile(text?: string): string {
+
+        const folder = fs.mkdtempSync(path.join(os.tmpdir(), "eesha-denied-"));
+
+        if (text !== undefined)
+            fs.writeFileSync(path.join(folder, "settings.json"), text, "utf8");
+
+        return folder;
+    }
+
+    it("reads env.denied, and an empty list when there is no file, no env or no list", () => {
+
+        expect(profileDenied(profile(JSON.stringify({ env: { denied: ["GITHUB_TOKEN", "NPM_TOKEN"] } })))).toEqual(["GITHUB_TOKEN", "NPM_TOKEN"]);
+        expect(profileDenied(profile())).toEqual([]);
+        expect(profileDenied(profile(JSON.stringify({ features: {} })))).toEqual([]);
+        expect(profileDenied(profile(JSON.stringify({ env: {} })))).toEqual([]);
+    });
+
+    /* A deny list nobody can read must not let every name through. */
+    it("throws when the file is not JSON or env.denied is written wrong", () => {
+
+        expect(() => profileDenied(profile("{ not json"))).toThrow(/is not valid JSON/);
+        expect(() => profileDenied(profile(JSON.stringify({ env: { denied: "GITHUB_TOKEN" } })))).toThrow(/'env\.denied' must be a list of names/);
     });
 });
 
@@ -701,8 +732,9 @@ describe("loadEngineSettings resolving expressions", () => {
     });
 
     /*
-     * An MCP declaration's env reads need a task's grants, which do not
-     * exist yet, so they survive for `resolveMcpServers` to answer.
+     * An MCP declaration's env reads can take the task's own env values,
+     * which are not known yet, so they survive for `resolveMcpServers`
+     * to answer.
      */
     it("resolves anchors inside an MCP declaration but leaves its env reads for the gate", async () => {
 
@@ -725,7 +757,7 @@ describe("loadEngineSettings resolving expressions", () => {
         });
     });
 
-    /* The veto reaches the subtree the gate finishes, so a denied name never survives to be granted. */
+    /* The veto reaches the part left for later, so a denied name never gets through it. */
     it("still refuses a denied name inside an MCP declaration", async () => {
 
         await expect(load(workspaceFile(JSON.stringify({
@@ -735,7 +767,7 @@ describe("loadEngineSettings resolving expressions", () => {
             .rejects.toThrow(/'env.denied' vetoes/);
     });
 
-    /* Same split as mcpServers, for the same reason - an ACP agent's declared env is a third-party process's grant too. */
+    /* Same split as mcpServers, for the same reason - an ACP agent's declared env can take the task's own values too. */
     it("resolves anchors inside an ACP agent declaration but leaves its env reads for the gate", async () => {
 
         const settings = await load(workspaceFile(JSON.stringify({

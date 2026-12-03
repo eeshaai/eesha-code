@@ -27,12 +27,6 @@
             "description": "The tool's own arguments, handed over as written. Nothing here checks them - the shape belongs to the server, so a wrong name fails at the server rather than before the run."
         },
         {
-            "name": "allowedEnv",
-            "type": "string[]",
-            "label": "Allowed env vars",
-            "description": "Extra environment variable names this task grants the server declaration, for a ${{ env.NAME }} inside it. env.denied still vetoes."
-        },
-        {
             "name": "timeoutMs",
             "type": "number",
             "label": "Timeout (ms)",

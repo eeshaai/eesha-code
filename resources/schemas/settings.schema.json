@@ -149,7 +149,7 @@
                 "additionalProperties": {
                   "type": "string"
                 },
-                "description": "Environment for the server process. ${{ env.NAME }} reads the machine's value - if, and only if, something grants the name (env.allowed, the workflow's env: block, or the task's allowedEnv arg)."
+                "description": "Environment for the server process. ${{ env.NAME }} reads the machine's value, or the workflow's env: block's - any name env.denied does not list."
               },
               "headers": {
                 "type": "object",
@@ -169,7 +169,7 @@
         },
         "acpAgents": {
           "type": "object",
-          "description": "Agents that speak the Agent Client Protocol (https://agentclientprotocol.com), keyed by the id a task's provider: names. kiro-cli (Kiro's v3 engine), copilot-cli, claude-cli, gemini-cli, codex-cli, cursor-cli and opencode-cli are built in; declare one of those ids here to replace its command, or any other id to add an agent. Each is registered as a provider under that id, alongside ghcp and claude. ${{ env.NAME }} in env is expanded under the env gate below.",
+          "description": "Agents that speak the Agent Client Protocol (https://agentclientprotocol.com), keyed by the id a task's provider: names. kiro-cli (Kiro's v3 engine), copilot-cli, claude-cli, gemini-cli, codex-cli, cursor-cli and opencode-cli are built in; declare one of those ids here to replace its command, or any other id to add an agent. Each is registered as a provider under that id, alongside ghcp and claude. ${{ env.NAME }} in env is expanded, any name env.denied does not list.",
           "additionalProperties": {
             "type": "object",
             "required": [
@@ -192,7 +192,7 @@
                 "additionalProperties": {
                   "type": "string"
                 },
-                "description": "Environment for the agent process. ${{ env.NAME }} reads the machine's value - if, and only if, something grants the name (env.allowed, the workflow's env: block, or the task's allowedEnv arg)."
+                "description": "Environment for the agent process. ${{ env.NAME }} reads the machine's value, or the workflow's env: block's - any name env.denied does not list."
               },
               "extensions": {
                 "type": "array",
@@ -219,22 +219,15 @@
     },
     "env": {
       "type": "object",
-      "description": "The gate on ${{ env.NAME }} where the value leaves the engine - an MCP server declaration. Elsewhere ${{ env.NAME }} needs no grant and only 'denied' applies. Deny wins over every grant, everywhere.",
+      "description": "Every environment variable reaches the agents, their MCP servers, the shells Eesha Code starts and ${{ env.NAME }} - except the names 'denied' lists. Settings > Environment writes that list.",
       "additionalProperties": false,
       "properties": {
-        "allowed": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "Environment variable names an MCP server declaration's ${{ env.NAME }} may read. Names only, never values."
-        },
         "denied": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "description": "Names that are never readable, whatever else grants them."
+          "description": "Names kept away from the agents, their MCP servers, the shells Eesha Code starts and ${{ env.NAME }}. Matched in any letter case. PATH, PATHEXT, SystemRoot, windir, ComSpec, SystemDrive, TEMP, TMP, TMPDIR, APPDATA, LOCALAPPDATA, HOME, USERPROFILE, HOMEDRIVE and HOMEPATH always pass - no program starts without them."
         }
       }
     },

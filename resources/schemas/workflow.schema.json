@@ -690,20 +690,6 @@
                         }
                     ]
                 },
-                "allowedEnv": {
-                    "description": "Environment variable names that ${{ env.NAME }} in an MCP declaration may read - names only, never values. One grant among three: env.allowed in settings.json and the workflow's own env: block also grant names, and env.denied vetoes them all. A name nothing grants fails the task with an error saying how to grant it.",
-                    "anyOf": [
-                        {
-                            "type": "array",
-                            "items": {
-                                "type": "string"
-                            }
-                        },
-                        {
-                            "$ref": "#/definitions/templateOrFile"
-                        }
-                    ]
-                },
                 "mcp": {
                     "description": "Which of settings.json's MCP servers this session gets, and which of their tools. Both are allowlists and both are optional: no 'servers' means every declared server, no 'tools' means every tool of each selected server. A name settings.json does not declare fails the task, naming the declared ones. A server disabled in settings.json stays out even when named here. A task chooses among the machine's servers; it cannot declare one.",
                     "anyOf": [

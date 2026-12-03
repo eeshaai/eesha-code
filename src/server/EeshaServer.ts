@@ -56,6 +56,7 @@ import { archiveWorkspace, checkStartPick, checkWorkspace, defaultWorkspaceName,
 import { checkWorktree, commitWorktree, copySetupFiles, dropOldDiscarded, finishWorktree, isUnder, makeSessionBranch, makeWorktree, mergeWorktree, pushWorktree, remakeWorktree, removeWorktreeFolder, updateWorktree, WORKTREE_LIMIT, worktreeFolders, worktreeOffer, worktreeView } from "./worktrees";
 import { WorktreeSetups } from "./worktreeSetup";
 import { readServerSettings, sameFolder, serverSettingsFrom, FONT_SIZE, type Theme } from "./settings";
+import { shellEnv } from "./shellEnv";
 import { addHook, addRuntime, backgroundOn, changeSettings, evalsOn, freePort, hooksInForce, type NewHook, type NewRuntime, phase2On, removeHook, removeRuntime, saveSettingsText, settingsView } from "./settingsPage";
 import { Background, stampText } from "./background/Background";
 import type { Schedule } from "./background/backgroundStore";
@@ -210,6 +211,7 @@ export const PAGE_PATHS: ReadonlySet<string> = new Set([
     "/settings/memory",
     "/settings/runtimes",
     "/settings/hooks",
+    "/settings/environment",
     "/settings/features",
     "/settings/storage",
     "/sdd",
@@ -4988,7 +4990,8 @@ export class EeshaServer implements HostServer, SddServer {
             title: entry.controller.title(),
             ...(workspace ? { workspace } : {}),
             folder,
-            runtime: entry.controller.held()?.provider ?? "unknown"
+            runtime: entry.controller.held()?.provider ?? "unknown",
+            env: shellEnv
         }, notice.kind === "ended" ? { outcome: notice.outcome } : { text: notice.text });
     }
 

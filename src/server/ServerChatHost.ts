@@ -34,6 +34,7 @@ import { isInside, searchFolders } from "./folders";
 import { eeshaPath } from "./paths";
 import { type DiffFrom, KEEP_FOLDER, type PromptRequest, type ReviewFile, type ToPage, type WorkspaceLink, workspaceKey } from "./protocol";
 import { readSession, rememberFolders, SavedSession, sessionBranchOf, writeSession } from "./sessions";
+import { shellEnv } from "./shellEnv";
 import { workspaceByKey } from "./workspaces";
 import { closedText } from "./worktrees";
 import type { WorktreeSetups } from "./worktreeSetup";
@@ -577,7 +578,8 @@ export class ServerChatHost implements ChatHost {
             title: chat.title(),
             ...(this.workspaceName() ? { workspace: this.workspaceName() } : {}),
             folder: workingDirectory,
-            runtime: provider
+            runtime: provider,
+            env: shellEnv
         }));
     }
 

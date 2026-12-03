@@ -2,7 +2,7 @@ import * as fs from "fs";
 import * as net from "net";
 
 import { Providers } from "../core/agent/providerArgs";
-import { EnvService } from "../core/env/envService";
+import { alwaysPasses, EnvService, vetoedNames } from "../core/env/envService";
 import { HOOK_KINDS, HOOK_MOMENTS, hooksOf, type HookSetting } from "../core/hooks/hooks";
 import { logger } from "../core/logging/logger";
 import { BUILT_IN_ACP_AGENTS, FEATURE_FLAGS, loadEngineSettings, readJson as readSettingsJson, type EngineSettings } from "../core/settings/engineSettings";
@@ -139,7 +139,7 @@ export async function settingsView(runningPort: number, inUse: ReadonlySet<strin
 
     } catch (error) {
 
-        return { ...base, problem: (error as Error).message, runtimes: [], providersListed: false, flags: [], hooks: [] };
+        return { ...base, problem: (error as Error).message, runtimes: [], providersListed: false, flags: [], hooks: [], env: [] };
     }
 
     const listed = settings.ai.providers;
@@ -157,8 +157,29 @@ export async function settingsView(runningPort: number, inUse: ReadonlySet<strin
         providersListed: listed !== undefined,
         ...(start ? { defaultRuntime: start } : {}),
         flags: PAGE_FLAGS.map(name => ({ name, text: FEATURE_FLAGS[name], on: settings.features[name] === true })),
-        hooks: settings.hooks.map(hook => ({ on: hook.on, run: hook.run, ...(hook.what ? { what: [...hook.what] } : {}), timeout: hook.timeout }))
+        hooks: settings.hooks.map(hook => ({ on: hook.on, run: hook.run, ...(hook.what ? { what: [...hook.what] } : {}), timeout: hook.timeout })),
+        env: envView(settings.env.denied)
     };
+}
+
+/**
+ * The Environment section's list (`SettingsView.env`): the server's own
+ * variables and any denied name it does not have, each once, sorted
+ * without regard to letter case. A name is allowed unless `denied` lists
+ * it, in any letter case. The names that always pass are left out.
+ */
+export function envView(denied: readonly string[], machine: Record<string, string> = EnvService.machine()): { name: string; allowed: boolean }[] {
+
+    const vetoed = vetoedNames(denied);
+    const byKey = new Map<string, string>();
+
+    for (const name of [...Object.keys(machine), ...denied])
+        if (!alwaysPasses(name) && !byKey.has(name.toUpperCase()))
+            byKey.set(name.toUpperCase(), name);
+
+    return [...byKey.values()]
+        .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }))
+        .map(name => ({ name, allowed: !vetoed.has(name.toUpperCase()) }));
 }
 
 /** The Evaluator is turned on (`features.evals`). Off when the settings cannot be read. */
@@ -403,7 +424,52 @@ export async function changeSettings(change: SettingsChange): Promise<{ problem:
         json.features = { ...section(json, "features"), [flag.name as string]: flag.on };
     }
 
+    if (change.env !== undefined) {
+
+        const problem = envChange(json, change.env);
+
+        if (problem)
+            return { problem };
+    }
+
     return saveSettingsText(JSON.stringify(json, undefined, 2) + "\n");
+}
+
+/**
+ * One environment variable allowed or denied, written into `json`:
+ * allowed takes the name out of `env.denied` in any letter case, denied
+ * adds it. The `env` section goes when nothing is left in it. A problem
+ * when the change cannot be made.
+ */
+function envChange(json: Record<string, unknown>, value: unknown): string | undefined {
+
+    const { name, allowed } = (value ?? {}) as { name?: unknown; allowed?: unknown };
+
+    if (typeof name !== "string" || !name.trim() || name !== name.trim() || name.includes("=") || name.includes("${{") || typeof allowed !== "boolean")
+        return "Send the environment variable's name, and whether it is allowed.";
+
+    if (alwaysPasses(name))
+        return `${name} always passes: commands cannot run without it.`;
+
+    const block = section(json, "env");
+
+    if (block.denied !== undefined && !Array.isArray(block.denied))
+        return "'env.denied' in settings.json is not a list. Fix it in the text box below first.";
+
+    const rest = ((block.denied ?? []) as unknown[]).filter(one => typeof one !== "string" || one.toUpperCase() !== name.toUpperCase());
+    const denied = allowed ? rest : [...rest, name];
+
+    if (denied.length)
+        block.denied = denied;
+    else
+        delete block.denied;
+
+    if (Object.keys(block).length)
+        json.env = block;
+    else
+        delete json.env;
+
+    return undefined;
 }
 
 /**

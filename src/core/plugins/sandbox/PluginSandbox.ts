@@ -315,7 +315,7 @@ export class PluginSandbox {
     private environment(): NodeJS.ProcessEnv {
 
         // Only the named-and-set variables survive.
-        const inherited = new EnvService({ allowed: RUNTIME_ENV, denied: [] }).allowedValues();
+        const inherited = EnvService.pick(RUNTIME_ENV);
 
         // If the runtime is an Electron program, without this it opens a
         // window instead of behaving as Node.

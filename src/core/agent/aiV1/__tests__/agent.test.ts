@@ -650,13 +650,13 @@ describe("the id carries the guarantee", () => {
 
     // Only what the engine does with a session. Everything a session
     // can be told is the provider's vocabulary and travels as `extra`.
-    // `allowedEnv` and `mcp` are the engine's own decisions: an env
-    // gate, and a selection among settings.json's servers.
+    // `mcp` is the engine's own decision: a selection among
+    // settings.json's servers.
     it("takes a provider, a prompt, documents inline or attached, a target and a title", () => {
 
         expect(Object.keys(agent(runtime().fake).args!).sort())
             .toEqual([
-                "allowedEnv", "attachments", "checkPlan", "cleanup", "context", "continueSession", "detach",
+                "attachments", "checkPlan", "cleanup", "context", "continueSession", "detach",
                 "files", "interactive", "keep", "mcp", "model", "plan", "prompt", "provider", "refuseWrites",
                 "systemInstructions", "target", "title", "verbatim"
             ]);

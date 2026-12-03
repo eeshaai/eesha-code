@@ -11,7 +11,7 @@ export interface AcpAgentConfig {
 
     args: string[];
 
-    /** `${{ env.NAME }}` already expanded under the gate - see {@link resolveAcpAgent}. */
+    /** `${{ env.NAME }}` already expanded - see {@link resolveAcpAgent}. */
     env: Record<string, string>;
 
     /** The vendor extensions this agent runs with, by id - see `acpExtensions.ts`. */
@@ -19,9 +19,8 @@ export interface AcpAgentConfig {
 }
 
 /**
- * Validates and resolves one declared agent, env-expanding under the
- * gate as `resolveMcpServers` does for `ai.mcpServers`: the values are
- * handed to a third-party process, which is what the gate is for.
+ * Validates and resolves one declared agent, env-expanding as
+ * `resolveMcpServers` does for `ai.mcpServers`.
  *
  * A malformed declaration throws, naming its file - the same contract
  * as every other settings.json shape.
@@ -66,7 +65,7 @@ export function resolveAcpAgent(id: string, declared: SourcedAcpAgent, envs: Env
     };
 }
 
-/** `${{ env.NAME }}` in every value, resolved under the gate - see `mcpConfig.ts`'s `expandEnv` for the same rule. */
+/** `${{ env.NAME }}` in every value, resolved - see `mcpConfig.ts`'s `expandEnv` for the same rule. */
 function expandEnv(
     env: Record<string, unknown>,
     what: string,
@@ -81,10 +80,10 @@ function expandEnv(
         if (typeof value !== "string")
             throw new Error(`'${source}': ${what}.${key} must be a string.`);
 
-        // Only a granted name: another tool's `${workspaceFolder}` has
-        // to pass through. See `mcpConfig`'s `refuseBare`.
+        // Only a name the environment sets: another tool's
+        // `${workspaceFolder}` has to pass through. See `mcpConfig`'s `refuseBare`.
         for (const [, name] of value.matchAll(new RegExp(BARE_ENV_EXPRESSION)))
-            if (envs.granted(name))
+            if (envs.isSet(name))
                 throw new Error(
                     `${source}: ${what}.${key} uses '\${${name}}', which reads nothing - it is passed `
                     + `through as literal text. Write it as '\${{ env.${name} }}' - the only form `

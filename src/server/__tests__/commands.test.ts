@@ -7,6 +7,7 @@ import * as path from "path";
 
 import { describe, expect, it } from "vitest";
 
+import { EnvService } from "../../core/env/envService";
 import { argsFor, CommandRuns, findShells, scriptFor, type RunEnd, type Shell } from "../commands";
 import { endText, shellFor, shownOutput } from "../../web/runOutput";
 
@@ -94,6 +95,58 @@ describe("a real run in the default shell", () => {
         expect(fs.readdirSync(scripts)).toEqual([]);
 
     }, 30_000);
+
+    it("starts with the environment it is given, without a denied name", async () => {
+
+        const shell = findShells()[0]!;
+        const folder = fs.mkdtempSync(path.join(os.tmpdir(), "eesha-run-"));
+
+        const code = shell.kind === "powershell"
+            ? "Write-Output \"given=$env:RUN_GIVEN kept=$env:RUN_KEPT\""
+            : shell.kind === "cmd" ? "echo given=%RUN_GIVEN% kept=%RUN_KEPT%" : "echo \"given=$RUN_GIVEN kept=$RUN_KEPT\"";
+
+        const env = (): Record<string, string> => new EnvService({
+            env: { ...EnvService.machine(), RUN_GIVEN: "yes", RUN_KEPT: "secret" },
+            denied: ["run_kept"]
+        }).spawnEnv();
+
+        let text = "";
+
+        const done = await new Promise<RunEnd>(resolve => {
+
+            new CommandRuns((_view, _id, part) => {
+
+                if ("text" in part)
+                    text += part.text;
+                else
+                    resolve(part.done);
+
+            }, undefined, env).start("view-1", shell, code, folder);
+        });
+
+        expect(done.code).toBe(0);
+        expect(text).toContain("given=yes");
+        expect(text).not.toContain("secret");
+
+    }, 30_000);
+
+    it("does not start when its environment cannot be read, and says why", async () => {
+
+        const scripts = fs.mkdtempSync(path.join(os.tmpdir(), "eesha-scripts-"));
+
+        const done = await new Promise<RunEnd>(resolve => {
+
+            new CommandRuns((_view, _id, part) => { if (!("text" in part)) resolve(part.done); }, scripts, () => {
+
+                throw new Error("settings.json is not valid JSON");
+
+            }).start("view-1", findShells()[0]!, "echo never", os.tmpdir());
+        });
+
+        expect(done.code).toBeNull();
+        expect(done.problem).toBe("settings.json is not valid JSON");
+        expect(fs.readdirSync(scripts)).toEqual([]);
+    });
 });
 
 describe("Stop", () => {

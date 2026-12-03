@@ -7,7 +7,7 @@ import { SourcedServer } from "../../settings/engineSettings";
 /**
  * MCP declarations through the per-server pipeline: the one engine key
  * (`disabled`), the task's own selection (`mcp.servers` / `mcp.tools`)
- * and the gated `${{ env.VAR }}` expansion. Reading and merging
+ * and the `${{ env.VAR }}` expansion. Reading and merging
  * settings.json belongs to `engineSettings` and is tested there; what
  * arrives here is the merged server map, each entry naming its source.
  */
@@ -20,10 +20,10 @@ function sourced(servers: Record<string, unknown>): Record<string, SourcedServer
         .map(([name, server]) => [name, { server, source: SOURCE }]));
 }
 
-/** A gate that allows nothing, unless a test opens it. */
+/** An empty environment that denies nothing, unless a test says otherwise. */
 function gate(overrides: Partial<EnvAccess> = {}): EnvService {
 
-    return new EnvService({ env: {}, allowed: [], denied: [], ...overrides });
+    return new EnvService({ env: {}, denied: [], ...overrides });
 }
 
 describe("resolveMcpServers", () => {
@@ -81,12 +81,7 @@ describe("resolveMcpServers", () => {
             .toBe("not a server");
     });
 
-    /*
-     * Gated, because a workspace settings.json arrives with the
-     * repository and must not read arbitrary secrets off the machine.
-     * Three grants (env.allowed, the task's own env, the allowedEnv
-     * arg), one veto (env.denied).
-     */
+    /* Any name passes, except what env.denied lists. */
     describe("${{ env.VAR }} expansion", () => {
 
         /*
@@ -99,7 +94,7 @@ describe("resolveMcpServers", () => {
 
             expect(() => resolveMcpServers(
                 sourced({ s: { command: "npx", env: { PAT: "${ADO_PAT}" } } }),
-                gate({ env: { ADO_PAT: "secret" }, allowed: ["ADO_PAT"] })))
+                gate({ env: { ADO_PAT: "secret" } })))
                 .toThrow(/reads nothing.*\$\{\{ env\.ADO_PAT \}\}/s);
         });
 
@@ -107,26 +102,26 @@ describe("resolveMcpServers", () => {
 
             expect(() => resolveMcpServers(
                 sourced({ s: { type: "http", url: "u", headers: { Authorization: "Bearer ${GITHUB_TOKEN}" } } }),
-                gate({ env: { GITHUB_TOKEN: "t" }, allowed: ["GITHUB_TOKEN"] })))
+                gate({ env: { GITHUB_TOKEN: "t" } })))
                 .toThrow(/reads nothing.*\$\{\{ env\.GITHUB_TOKEN \}\}/s);
         });
 
         /*
-         * The grant is what tells a mistake from another tool's dialect.
-         * Both are bare `${...}`; only the granted one was meant as an
-         * env read.
+         * Being set is what tells a mistake from another tool's dialect.
+         * Both are bare `${...}`; only the name the environment sets was
+         * meant as an env read.
          */
-        it("leaves an ungranted bare name alone while refusing a granted one", () => {
+        it("leaves a bare name the environment does not set alone while refusing one it sets", () => {
 
             const dialect = sourced({ s: { command: "npx", args: ["${workspaceFolder}"] } });
 
-            expect(resolveMcpServers(dialect, gate({ allowed: ["ADO_PAT"], env: { ADO_PAT: "x" } }))
+            expect(resolveMcpServers(dialect, gate({ env: { ADO_PAT: "x" } }))
                 ?.servers.s)
                 .toEqual({ command: "npx", args: ["${workspaceFolder}"] });
 
             expect(() => resolveMcpServers(
                 sourced({ s: { command: "npx", args: ["${ADO_PAT}"] } }),
-                gate({ allowed: ["ADO_PAT"], env: { ADO_PAT: "x" } })))
+                gate({ env: { ADO_PAT: "x" } })))
                 .toThrow(/reads nothing/);
         });
 
@@ -134,12 +129,12 @@ describe("resolveMcpServers", () => {
 
             const resolved = resolveMcpServers(
                 sourced({ s: { command: "npx", env: { PAT: "${{ env.ADO_PAT }}" } } }),
-                gate({ env: { ADO_PAT: "secret" }, allowed: ["ADO_PAT"] }));
+                gate({ env: { ADO_PAT: "secret" } }));
 
             expect(resolved?.servers.s).toEqual({ command: "npx", env: { PAT: "secret" } });
         });
 
-        it("expands a name granted by env.allowed, in any string value", () => {
+        it("expands any name the environment sets, in any string value", () => {
 
             const resolved = resolveMcpServers(sourced({
                 ado: {
@@ -153,8 +148,7 @@ describe("resolveMcpServers", () => {
                     headers: { Authorization: "Bearer ${{ env.ADO_PAT }}" }
                 }
             }), gate({
-                env: { ADO_ORG: "contoso", ADO_PAT: "secret", MCP_HOST: "example.com" },
-                allowed: ["ADO_ORG", "ADO_PAT", "MCP_HOST"]
+                env: { ADO_ORG: "contoso", ADO_PAT: "secret", MCP_HOST: "example.com" }
             }));
 
             expect(resolved?.servers).toEqual({
@@ -171,15 +165,6 @@ describe("resolveMcpServers", () => {
             });
         });
 
-        it("expands a name granted by the task's allowedEnv arg", () => {
-
-            const resolved = resolveMcpServers(
-                sourced({ s: { command: "npx", env: { PAT: "${{ env.ADO_PAT }}" } } }),
-                gate({ env: { ADO_PAT: "secret" }, allowedEnv: ["ADO_PAT"] }));
-
-            expect(resolved?.servers.s).toEqual({ command: "npx", env: { PAT: "secret" } });
-        });
-
         /* The task's value wins over the machine's, as it does for a spawned process. */
         it("expands a name the task's env declares, preferring the task's value", () => {
 
@@ -193,42 +178,32 @@ describe("resolveMcpServers", () => {
             expect(resolved?.servers.s).toEqual({ command: "npx", env: { PAT: "from-task" } });
         });
 
-        it("throws on a denied name even when everything else grants it", () => {
+        it("throws on a denied name, even when the task's env carries it", () => {
 
             expect(() => resolveMcpServers(
                 sourced({ s: { command: "npx", env: { PAT: "${{ env.ADO_PAT }}" } } }),
                 gate({
                     env: { ADO_PAT: "set" },
-                    allowed: ["ADO_PAT"],
-                    allowedEnv: ["ADO_PAT"],
                     taskEnv: { ADO_PAT: "also set" },
                     denied: ["ADO_PAT"]
                 })))
                 .toThrow(/'ADO_PAT' is denied by 'env\.denied'/);
         });
 
-        it("throws on a name nothing grants, saying how to grant it", () => {
+        it("throws on a name that is not set", () => {
 
             expect(() => resolveMcpServers(
                 sourced({ s: { command: "npx", env: { PAT: "${{ env.ADO_PAT }}" } } }),
-                gate({ env: { ADO_PAT: "set-but-not-granted" } })))
-                .toThrow(/env\.ADO_PAT.*env\.allowed.*'env:' block.*allowedEnv/s);
-        });
-
-        it("throws on a granted name that is not set", () => {
-
-            expect(() => resolveMcpServers(
-                sourced({ s: { command: "npx", env: { PAT: "${{ env.ADO_PAT }}" } } }),
-                gate({ allowed: ["ADO_PAT"] })))
+                gate()))
                 .toThrow(/'ADO_PAT' is not set/);
         });
 
         /* Empty is a value someone chose. Only absence is a mistake. */
-        it("accepts a granted name that is set but empty", () => {
+        it("accepts a name that is set but empty", () => {
 
             const resolved = resolveMcpServers(
                 sourced({ s: { command: "npx", args: ["${{ env.EMPTY }}"] } }),
-                gate({ env: { EMPTY: "" }, allowed: ["EMPTY"] }));
+                gate({ env: { EMPTY: "" } }));
 
             expect(resolved?.servers.s).toEqual({ command: "npx", args: [""] });
         });
@@ -237,7 +212,7 @@ describe("resolveMcpServers", () => {
 
             const resolved = resolveMcpServers(sourced({
                 s: { command: "npx", args: ["${VAR}", "${input:token}", "${workspaceFolder}"] }
-            }), gate({ env: { VAR: "never" } }));
+            }), gate());
 
             expect(resolved?.servers.s).toEqual({
                 command: "npx",

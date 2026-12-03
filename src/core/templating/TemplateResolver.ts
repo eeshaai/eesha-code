@@ -293,9 +293,9 @@ export class TemplateResolver {
      * as written, for a value that is resolved in more than one pass.
      *
      * Used for an MCP server declaration: its anchors are known when
-     * `settings.json` is read, but `${{ env.NAME }}` there goes through
-     * the env gate and cannot be answered until a task supplies its
-     * grants. What survives must be demanded by a later pass - the
+     * `settings.json` is read, but `${{ env.NAME }}` there is answered
+     * only when a session starts that MCP server, because the task's own
+     * env values win over the machine's. What survives must be demanded by a later pass - the
      * caller owns that.
      */
     public resolveKnown(value: unknown, scope: TemplateScope): unknown {

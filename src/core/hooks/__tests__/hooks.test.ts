@@ -4,6 +4,7 @@ import * as path from "path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { GateCall } from "../../agent/permissions/gate";
+import { EnvService } from "../../env/envService";
 import { afterTool, beforeTool, hooksOf, type HookPlace, type HookSetting, runHook, runLater, wakes } from "../hooks";
 
 /*
@@ -26,12 +27,15 @@ function nodeHook(name: string, code: string, extra: Partial<HookSetting> = {}):
 
 const COMMAND: GateCall = { tool: "Bash", what: "command", command: "git push --force" };
 
+/** The machine's whole environment - what a hook gets when nothing is denied. */
+const machine = (): Record<string, string> => EnvService.machine();
+
 let place: HookPlace;
 
 beforeAll(() => {
 
     folder = fs.mkdtempSync(path.join(os.tmpdir(), "eesha-hooks-"));
-    place = { chatId: "chat-1", title: "Fix login", folder, runtime: "claude" };
+    place = { chatId: "chat-1", title: "Fix login", folder, runtime: "claude", env: machine };
 });
 
 afterAll(() => {
@@ -99,26 +103,26 @@ describe("runHook", () => {
 
     it("goes on with exit code 0", async () => {
 
-        expect(await runHook(nodeHook("ok", "process.exit(0)"), {}, folder)).toEqual({ kind: "ok" });
+        expect(await runHook(nodeHook("ok", "process.exit(0)"), {}, folder, machine)).toEqual({ kind: "ok" });
     });
 
     it("blocks with exit code 2, its error output as the reason", async () => {
 
         const hook = nodeHook("no", "process.stderr.write('no force push'); process.exit(2)");
 
-        expect(await runHook(hook, {}, folder)).toEqual({ kind: "blocked", reason: "no force push" });
+        expect(await runHook(hook, {}, folder, machine)).toEqual({ kind: "blocked", reason: "no force push" });
     });
 
     it("fails with any other exit code", async () => {
 
-        const end = await runHook(nodeHook("one", "process.stderr.write('broken'); process.exit(1)"), {}, folder);
+        const end = await runHook(nodeHook("one", "process.stderr.write('broken'); process.exit(1)"), {}, folder, machine);
 
         expect(end).toEqual({ kind: "failed", why: "it ended with exit code 1: broken" });
     });
 
     it("fails when it takes longer than its timeout", async () => {
 
-        const end = await runHook(nodeHook("slow", "setTimeout(() => {}, 60000)", { timeout: 0.5 }), {}, folder);
+        const end = await runHook(nodeHook("slow", "setTimeout(() => {}, 60000)", { timeout: 0.5 }), {}, folder, machine);
 
         expect(end).toEqual({ kind: "failed", why: "it took longer than 0.5 seconds" });
     });
@@ -131,7 +135,7 @@ describe("runHook", () => {
             "process.stdin.on('end', () => { process.stderr.write(JSON.stringify({ text, cwd: process.cwd() })); process.exit(2); });"
         ].join("\n"));
 
-        const end = await runHook(hook, { on: "beforeTool", n: 1 }, folder);
+        const end = await runHook(hook, { on: "beforeTool", n: 1 }, folder, machine);
 
         expect(end.kind).toBe("blocked");
 
@@ -143,7 +147,28 @@ describe("runHook", () => {
 
     it("goes on when the hook never reads its input", async () => {
 
-        expect(await runHook(nodeHook("deaf", "process.exit(0)"), { big: "x".repeat(200_000) }, folder)).toEqual({ kind: "ok" });
+        expect(await runHook(nodeHook("deaf", "process.exit(0)"), { big: "x".repeat(200_000) }, folder, machine)).toEqual({ kind: "ok" });
+    });
+
+    it("starts with the environment it is given, and nothing else", async () => {
+
+        const hook = nodeHook("env", "process.stderr.write(JSON.stringify({ given: process.env.HOOK_GIVEN ?? null, kept: process.env.HOOK_KEPT ?? null })); process.exit(2);");
+
+        const env = (): Record<string, string> => new EnvService({
+            env: { ...EnvService.machine(), HOOK_GIVEN: "yes", HOOK_KEPT: "secret" },
+            denied: ["hook_kept"]
+        }).spawnEnv();
+
+        const end = await runHook(hook, {}, folder, env);
+
+        expect(JSON.parse((end as { reason: string }).reason)).toEqual({ given: "yes", kept: null });
+    });
+
+    it("fails without starting when its environment cannot be read", async () => {
+
+        const end = await runHook(nodeHook("never", "process.exit(0)"), {}, folder, () => { throw new Error("settings.json is not valid JSON"); });
+
+        expect(end).toEqual({ kind: "failed", why: "it could not start: settings.json is not valid JSON" });
     });
 });
 

@@ -93,7 +93,7 @@ function pageRoute(): PageRoute | undefined {
     return routeRead.route;
 }
 
-export const SETTINGS_SECTIONS = ["general", "connectors", "memory", "runtimes", "hooks", "features", "storage"] as const;
+export const SETTINGS_SECTIONS = ["general", "connectors", "memory", "runtimes", "hooks", "environment", "features", "storage"] as const;
 
 export type SettingsSection = typeof SETTINGS_SECTIONS[number];
 

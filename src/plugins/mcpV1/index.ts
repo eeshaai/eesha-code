@@ -9,7 +9,7 @@ import { resolveMcpServers } from "../../core/agent/providers/mcpConfig";
  * `mcp@1` - one tool call on one MCP server, with no model involved.
  *
  * It reads the servers `settings.json` declares, applies the same env
- * gate as an `ai@1` session, and calls one named tool once. Unlike a
+ * rule as an `ai@1` session, and calls one named tool once. Unlike a
  * model deciding to call the tool, this is deterministic and
  * reproducible.
  *
@@ -24,8 +24,6 @@ export interface McpArgs {
     tool: string;
 
     arguments?: Record<string, unknown>;
-
-    allowedEnv?: string[];
 
     timeoutMs?: number;
 
@@ -82,10 +80,8 @@ export function createExecute(deps: McpPluginDeps = {}) {
             // Built exactly as a provider builds it, so a server
             // declaration reads the same names here as in a session.
             const envs = new EnvService({
-                allowed: settings.env.allowed,
                 denied: settings.env.denied,
-                taskEnv: ctx.env,
-                allowedEnv: args.allowedEnv
+                taskEnv: ctx.env
             });
 
             // Selecting by name reuses the session path's own error for

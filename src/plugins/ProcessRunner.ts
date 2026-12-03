@@ -4,6 +4,7 @@ import * as os from "os";
 import * as path from "path";
 import { EnvService } from "../core/env/envService";
 import { EnvVars, Shell } from "../core/models/task";
+import { profileDenied } from "../core/settings/engineSettings";
 
 const IS_WINDOWS = process.platform === "win32";
 
@@ -68,10 +69,12 @@ export class ProcessRunner {
 
         this.requireDirectory(cwd);
 
-        // Merge on top of the machine's own environment so commands still
-        // see PATH. The snapshot comes through the EnvService, the one
-        // module that reads `process.env`.
-        const mergedEnv: NodeJS.ProcessEnv = { ...EnvService.machine(), ...env };
+        // The machine's own environment without the names `env.denied`
+        // lists, the task's env on top - the same rule the agents and the
+        // shells Eesha Code starts get. The deny list is the profile's
+        // settings.json, read fresh; a file that cannot be read throws,
+        // so the task fails to start rather than running with no deny.
+        const mergedEnv: NodeJS.ProcessEnv = new EnvService({ denied: profileDenied(), taskEnv: env }).spawnEnv();
 
         if (IS_WINDOWS)
             this.ensureWindowsAppsOnPath(mergedEnv);

@@ -126,12 +126,6 @@
             "default": false
         },
         {
-            "name": "allowedEnv",
-            "type": "array",
-            "label": "Allowed environment variables",
-            "description": "Environment variable names that ${{ env.NAME }} in an MCP declaration may read - names only, never values. One grant among three: env.allowed in settings.json and the workflow's own env: block also grant names, and env.denied vetoes them all. A name nothing grants fails the task with an error saying how to grant it."
-        },
-        {
             "name": "mcp",
             "type": "object",
             "label": "MCP servers and tools",
