@@ -118,10 +118,10 @@ describe("the page's layout", () => {
 
         expect(loadPanels("a")).toBeUndefined();
 
-        savePanels("a", { open: true, view: "git", drawer: "changes" });
+        savePanels("a", { open: true, view: "git", drawer: "jobs" });
         savePanels("b", { open: false, view: "files" });
 
-        expect(loadPanels("a")).toEqual({ open: true, view: "git", drawer: "changes" });
+        expect(loadPanels("a")).toEqual({ open: true, view: "git", drawer: "jobs" });
         expect(loadPanels("b")).toEqual({ open: false, view: "files" });
 
         // No session (the start page): nothing kept, nothing read.
@@ -138,13 +138,17 @@ describe("the page's layout", () => {
         expect(loadPanels("d")).toBeUndefined();
         expect(loadPanels("e")).toEqual({ open: true, view: "sessions" });
 
+        // The drawer's old Changes tab is the AI changes view now, shown.
+        kept.set("eesha.panels.f", JSON.stringify({ open: false, view: "git", drawer: "changes" }));
+        expect(loadPanels("f")).toEqual({ open: true, view: "changes" });
+
         vi.stubGlobal("sessionStorage", { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } });
 
         expect(loadPanels("a")).toBeUndefined();
         expect(() => savePanels("a", PANEL_ON_LOAD)).not.toThrow();
     });
 
-    it("reads what the old layout kept: its top open section becomes a view, or the drawer's Changes tab", () => {
+    it("reads what the old layout kept: its top open section becomes a view, and Changes the AI changes view", () => {
 
         const kept = new Map<string, string>();
 
@@ -160,7 +164,7 @@ describe("the page's layout", () => {
         kept.set("eesha.panels.many", JSON.stringify({ open: true, folds: ["specs", "git", "sessions"] }));
 
         expect(loadPanels("git")).toEqual({ open: true, view: "git" });
-        expect(loadPanels("changes")).toEqual({ open: true, view: "sessions", drawer: "changes" });
+        expect(loadPanels("changes")).toEqual({ open: true, view: "changes" });
         expect(loadPanels("session")).toEqual({ open: false, view: "sessions" });
         expect(loadPanels("none")).toEqual({ open: true, view: "sessions" });
         expect(loadPanels("many")).toEqual({ open: true, view: "sessions" });
@@ -203,15 +207,15 @@ describe("the page's layout", () => {
         expect(() => saveGitTree(true)).not.toThrow();
     });
 
-    it("keeps which of the Needs you, Specs and Chats groups are closed; every group open when nothing was saved or the browser keeps nothing", () => {
+    it("keeps which of the Needs you, Waiting and Chats groups are closed; every group open when nothing was saved or the browser keeps nothing", () => {
 
         const kept = storage();
 
         expect(loadClosedGroups()).toEqual([]);
 
         // Read back in the order the section lists them.
-        saveClosedGroups(["chats", "needs-you", "specs"]);
-        expect(loadClosedGroups()).toEqual(["needs-you", "specs", "chats"]);
+        saveClosedGroups(["chats", "needs-you", "waiting"]);
+        expect(loadClosedGroups()).toEqual(["needs-you", "waiting", "chats"]);
 
         saveClosedGroups([]);
         expect(loadClosedGroups()).toEqual([]);
@@ -220,7 +224,8 @@ describe("the page's layout", () => {
         kept.set("eesha.closedSessionGroups", "not json");
         expect(loadClosedGroups()).toEqual([]);
 
-        kept.set("eesha.closedSessionGroups", JSON.stringify(["pinned", "chats"]));
+        // "specs": the Sessions view had a Specs group before.
+        kept.set("eesha.closedSessionGroups", JSON.stringify(["pinned", "specs", "chats"]));
         expect(loadClosedGroups()).toEqual(["chats"]);
 
         vi.stubGlobal("localStorage", { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } });

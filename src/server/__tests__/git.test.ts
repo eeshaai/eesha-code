@@ -264,6 +264,10 @@ describe("in a real repository", () => {
         expect(lists.branches.map(one => one.name).sort()).toEqual(["feature-2", "main"]);
         expect(lists.branches.find(one => one.current)?.name).toBe("main");
 
+        // Each branch says when its last commit was made, in ms - the footer lists the newest first.
+        for (const one of lists.branches)
+            expect(one.at).toBeGreaterThan(Date.now() - 24 * 60 * 60_000);
+
         await runAction(repo, { kind: "deleteBranch", name: "feature-2" }, deps);
         expect((await repoLists(repo)).branches.map(one => one.name)).toEqual(["main"]);
     });

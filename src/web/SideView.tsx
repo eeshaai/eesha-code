@@ -4,12 +4,12 @@ import { PanelButton } from "../view/ui";
 
 /*
  * One view of the panel on the left (see sideState.ts): Sessions, Specs,
- * Files or Git. The icon bar beside it picks which one shows, and the one
+ * Files, Git or AI changes. The icon bar beside it picks which one shows, and the one
  * that shows takes the panel's whole height.
  *
  * A view whose pane draws its own head with its own buttons (Files, Git)
  * is put in the panel as it is. A view that has no such pane (Sessions,
- * Specs) is drawn in this one: a 32px head with the title in small grey
+ * Specs, AI changes) is drawn in this one: a 32px head with the title in small grey
  * capitals, a short fact after it, buttons on the right, and the body
  * under it, which scrolls.
  */

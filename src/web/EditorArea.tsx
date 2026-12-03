@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { AgentFile } from "../view/chat/pendingChanges";
-import { AskedNote, ChangeLetter, ChangeTag, DiffCounts, EditorAction, EditorDiff, EditorFile, EditorGap, EditorIconButton, EditorPath, EditorTabs, EditorView, type FileSelection, SegmentSwitch } from "../view/ui";
+import { AgentMark, AskedNote, ChangeLetter, DiffCounts, EditorDiff, EditorFile, EditorGap, EditorIconButton, EditorPath, EditorTabs, EditorView, type FileSelection, type IconName, SegmentSwitch } from "../view/ui";
 import { diffLineCounts, useDiffCounts, useEditorDiffText } from "../view/diff/editorDiff";
 import { changedLineMarks } from "../view/diff/lineDiff";
 import MarkdownPreview from "../view/MarkdownPreview";
@@ -19,13 +19,15 @@ import { type GitMark, pathKey, pathParts } from "./fileMarks";
  * library's Tabs draws the row: a close button on every tab, the preview tab in italics, a double-click keeps it. Only the tab
  * that shows is drawn, and read again each time it shows.
  *
- * A file tab has a path line with what changed it, a switch
- * between the file, its git change and what the agent changed, Find, Copy
- * path and Add to context. A Markdown file also has Preview: the file
- * rendered, with the spec words coloured when it sits in a `spec` or
- * `specs` folder (a switch turns that off). The file is coloured, its changed lines marked,
- * and picked lines can go to the message box. A diff tab shows its letter,
- * path, line counts and an Inline / Side by side switch; a turn's diff
+ * A file tab's head is all icons, each with its name as a tooltip: the
+ * path, git's letter and the AI's sparkle when they changed it, then a
+ * switch of the views the file has - File, Git diff, AI diff, and Preview
+ * for a Markdown file - then Find (or, in a diff, Side by side / Inline),
+ * Copy path and Add this file to the message. Preview colours the spec
+ * words when the file sits in a `spec` or `specs` folder; an icon turns
+ * that off. The file is coloured, its changed lines marked, and picked
+ * lines can go to the message box. A diff tab shows its letter, path,
+ * line counts and the Side by side / Inline icons; a turn's diff
  * also what was asked and a switch between the turn alone and the turn
  * against now.
  *
@@ -149,13 +151,17 @@ function useGitDiff(root: string | undefined, ask: GitDiffAsk | undefined): { di
     return { diff, problem };
 }
 
+/** Side by side or inline, as two icons. Their words are their names and tooltips. */
 function LayoutSwitch({ help }: { help: EditorHelp }) {
 
     return (
         <SegmentSwitch
             label="Diff layout"
             value={help.layout}
-            options={[{ value: "inline", text: "Inline" }, { value: "split", text: "Side by side" }]}
+            options={[
+                { value: "split", text: "Side by side", icon: "side-by-side" },
+                { value: "inline", text: "Inline", icon: "inline" }
+            ]}
             onChange={help.onLayout} />
     );
 }
@@ -291,31 +297,25 @@ function FileTab({ path, help }: { path: string; help: EditorHelp }) {
     const gitDiffText = useEditorDiffText(git.diff);
     const agentDiffText = useEditorDiffText(agentDiff);
     const turnKey = agent ? `${agent.root}|${agent.after}` : undefined;
+    const asked = turnKey ? help.turnMessages[turnKey] : undefined;
+
+    /** The view switch: an icon per view the file has. The File view is always there; a conflict has no git diff here. */
+    const views: { value: FileMode; text: string; icon: IconName; iconClassName?: string; title: string }[] = [
+        { value: "file", text: "File", icon: "file", title: "The file" },
+        ...(mark && mark.side !== "conflict" ? [{ value: "git" as const, text: "Git diff", icon: "diff" as const, iconClassName: "ee-editor-view__tone-git", title: "Git diff: what git sees changed in this file" }] : []),
+        ...(agent ? [{ value: "agent" as const, text: "AI diff", icon: "ai-changes" as const, iconClassName: "ee-editor-view__tone-ai", title: "AI diff: the file before the agent's first change in this chat, and now" }] : []),
+        ...(markdown ? [{ value: "preview" as const, text: "Preview", icon: "eye" as const, title: "Preview: the Markdown rendered" }] : [])
+    ];
 
     return (
         <EditorView
             head={(
                 <>
                     <PathLine path={path} folders={help.folders} />
-                    {mark ? <ChangeTag tone={mark.letter}>{markText(mark)}</ChangeTag> : null}
-                    {agent
-                        ? (
-                            <ChangeTag tone="agent" icon="sparkle" title={turnKey && help.turnMessages[turnKey] ? `First changed when you asked: ${help.turnMessages[turnKey]}` : undefined}>
-                                Changed by the agent
-                            </ChangeTag>
-                        )
-                        : null}
+                    {mark ? <ChangeLetter letter={mark.letter} title={markText(mark)} /> : null}
+                    {agent ? <AgentMark title={asked ? `Changed by the agent. First when you asked: ${asked}` : "Changed by the agent in this session"} /> : null}
                     <EditorGap />
-                    <SegmentSwitch<FileMode>
-                        label="Show"
-                        value={mode}
-                        options={[
-                            { value: "file", text: "File" },
-                            ...(markdown ? [{ value: "preview" as const, text: "Preview", title: "The Markdown rendered" }] : []),
-                            { value: "git", text: "Git changes", disabled: !mark || mark.side === "conflict", title: mark ? "What git sees changed in this file" : "Git has no change for this file" },
-                            { value: "agent", text: "AI changes", disabled: !agent, title: agent ? "The file before the agent's first change in this chat, and now" : "The agent did not change this file in this chat" }
-                        ]}
-                        onChange={setMode} />
+                    {views.length > 1 ? <SegmentSwitch<FileMode> label="Show" value={mode} options={views} onChange={setMode} /> : null}
                     {mode === "file"
                         ? <EditorIconButton icon="search" label="Find in file (Ctrl+F)" onClick={() => setFindRequest(value => value + 1)} />
                         : mode === "preview"
@@ -323,14 +323,11 @@ function FileTab({ path, help }: { path: string; help: EditorHelp }) {
                                 <>
                                     {specFolder
                                         ? (
-                                            <SegmentSwitch<"on" | "off">
-                                                label="Spec colours"
-                                                value={specMode ? "on" : "off"}
-                                                options={[
-                                                    { value: "on", text: "Spec colours", title: "Colour the EARS words (WHEN, IF, SHALL...) and MUST, as the SDD Doc tab does" },
-                                                    { value: "off", text: "Plain" }
-                                                ]}
-                                                onChange={value => setSpecMode(value === "on")} />
+                                            <EditorIconButton
+                                                icon="text-color"
+                                                label={specMode ? "Spec colours are on: the EARS words (WHEN, IF, SHALL...) and MUST are coloured. Click for plain text" : "Spec colours: colour the EARS words (WHEN, IF, SHALL...) and MUST, as the SDD Doc tab does"}
+                                                pressed={specMode}
+                                                onClick={() => setSpecMode(on => !on)} />
                                         )
                                         : null}
                                     <EditorIconButton icon="refresh" label="Read the file again" onClick={() => setReload(value => value + 1)} />
@@ -338,9 +335,7 @@ function FileTab({ path, help }: { path: string; help: EditorHelp }) {
                             )
                             : <LayoutSwitch help={help} />}
                     <EditorIconButton icon="copy" label="Copy path" onClick={() => copy(path)} />
-                    <EditorAction icon="add-circle" title="Add this file to the message's context" onClick={() => help.onAddFile(path)}>
-                        Add file to context
-                    </EditorAction>
+                    <EditorIconButton icon="ai-add" tone="ai" label="Add this file to the message" onClick={() => help.onAddFile(path)} />
                 </>
             )}>
 

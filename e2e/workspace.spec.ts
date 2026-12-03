@@ -2,7 +2,7 @@ import * as path from "path";
 
 import { expect, type Page, test } from "@playwright/test";
 
-import { addWorkspace, consoleErrors, type Eesha, headerPlace, newSpec, pickPlaceItem, pickRuntime, SESSION_ADDRESS, sessions, startEesha } from "./eesha";
+import { addWorkspace, consoleErrors, type Eesha, headerPlace, newSpec, openSection, pickPlaceItem, pickRuntime, SESSION_ADDRESS, sessions, specsView, startEesha } from "./eesha";
 
 /*
  * A workspace's own page: opened from the workspace picker in the
@@ -80,20 +80,23 @@ test("a spec made from the page opens beside it, and shows in the Sessions view"
     await expect(specBox(page)).toBeVisible();
     await expect(page.locator(".eesha-main").getByRole("button", { name: /^Next work item/ })).toHaveCount(0);
     await expect(page.locator(".eesha-main").getByRole("button", { name: /^New spec/ })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Show the page" })).toHaveCount(0);
     await expect(sessions(page)).toBeVisible();
 
-    // No chat has started yet: the Sessions view's link opens the spec
-    // as a tab on this workspace's page: `/<workspace>?spec=<name>`.
-    await expect(sessions(page).getByRole("link", { name: /^greeting/ }))
+    // No chat has started yet: the Specs view's card opens the spec as a
+    // tab on this workspace's page: `/<workspace>?spec=<name>`.
+    await openSection(page, "Specs");
+    await expect(specsView(page).getByRole("article", { name: "greeting" }).getByRole("link", { name: "Open", exact: true }))
         .toHaveAttribute("href", /^\/[^/?]+\?spec=greeting$/);
+    await openSection(page, "Sessions");
 
-    // Maximize: the page and the panel hide, until Show the page.
+    // Maximize: the page and the panel hide, until the same button gives
+    // them back. There is no row with a Show the page button.
     await page.getByRole("region", { name: "Editor" }).getByRole("button", { name: "Maximize the editor" }).click();
     await expect(specBox(page)).toBeHidden();
     await expect(sessions(page)).toBeHidden();
+    await expect(page.getByRole("button", { name: "Show the page" })).toHaveCount(0);
 
-    await page.getByRole("button", { name: "Show the page" }).click();
+    await page.getByRole("region", { name: "Editor" }).getByRole("button", { name: "Restore the editor" }).click();
     await expect(specBox(page)).toBeVisible();
     await expect(sessions(page)).toBeVisible();
 });

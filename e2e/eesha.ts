@@ -255,10 +255,20 @@ export async function pickPlaceItem(page: Page, item: string): Promise<void> {
     await page.getByRole("menuitem", { name: item, exact: true }).click();
 }
 
-/** Makes a spec with New spec on the Sessions view's title row, on the page shown now. The spec opens as a tab. */
+/** The Specs view of the panel on the left. */
+export function specsView(page: Page) {
+
+    return page.getByRole("region", { name: "Specs", exact: true });
+}
+
+/**
+ * Makes a spec with New spec on the Specs view's title row, on the page
+ * shown now, then shows the Sessions view again. The spec opens as a tab.
+ */
 export async function newSpec(page: Page, name: string, ask = "Add a greeting"): Promise<void> {
 
-    await sessions(page).getByRole("button", { name: "New spec" }).click();
+    await openSection(page, "Specs");
+    await specsView(page).getByRole("button", { name: "New spec" }).click();
 
     const dialog = page.getByRole("dialog");
 
@@ -269,4 +279,6 @@ export async function newSpec(page: Page, name: string, ask = "Add a greeting"):
     // The spec opens as a tab, and the address carries it: beside a
     // session in the path, on a workspace page in the query.
     await expect(page).toHaveURL(new RegExp(`/${name}/[^/?]+(\\?|$)|[?&]spec=${name}`));
+
+    await openSection(page, "Sessions");
 }

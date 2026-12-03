@@ -3,7 +3,7 @@ import * as path from "path";
 
 import { expect, type Page, test } from "@playwright/test";
 
-import { addWorkspace, consoleErrors, type Eesha, newSpec, openSection, sessions, sessionWithSpec, startEesha } from "./eesha";
+import { addWorkspace, consoleErrors, type Eesha, newSpec, openSection, sessions, sessionWithSpec, specsView, startEesha } from "./eesha";
 
 /*
  * A spec run end to end on the fake runtime: every drafting phase runs
@@ -137,12 +137,16 @@ test("a spec runs every phase on the fake runtime", async ({ page }) => {
 
     await expect(page.getByText("No tasks were handed over")).toBeVisible();
 
-    // The Sessions view has one row for the spec, linked to a phase
-    // chat with the spec as a tab; the phase chats have no rows of their own.
-    // A phase chat's address is `/<workspace>/<spec>/<session>`.
-    await expect(sessions(page).getByRole("link", { name: /^greeting/ }))
+    // The Specs view's card for the spec opens a phase chat with the spec
+    // as a tab. A phase chat's address is `/<workspace>/<spec>/<session>`.
+    await openSection(page, "Specs");
+    await expect(specsView(page).getByRole("article", { name: "greeting" }).getByRole("link", { name: "Open", exact: true }))
         .toHaveAttribute("href", /^\/[^/?]+\/greeting\/[^/?]+$/);
-    await expect(sessions(page).locator('a[href*="/greeting/"]')).toHaveCount(1);
+
+    // The Sessions view has no spec rows: it lists the phase chats as
+    // sessions, by their names - "greeting · <phase>".
+    await openSection(page, "Sessions");
+    await expect(sessions(page).getByRole("link", { name: /^greeting · / }).first()).toBeVisible();
 
     // The spec's ⋯ menu lists its other views and its chats.
     await specTab(page).getByRole("button", { name: "More of this spec" }).click();
@@ -151,8 +155,8 @@ test("a spec runs every phase on the fake runtime", async ({ page }) => {
     await page.keyboard.press("Escape");
 
     // Maximize: the spec takes the row - the chat and the panel on the left
-    // hide - until Show the chat (in the row that shows only then), or the same button,
-    // gives them back as they were.
+    // hide - until the same button gives them back as they were. There is
+    // no row with a button to show the chat: that button is enough.
     const panel = page.locator(".eesha-nav-panel");
 
     await expect(panel).toBeVisible();
@@ -162,14 +166,11 @@ test("a spec runs every phase on the fake runtime", async ({ page }) => {
     await expect(panel).toBeHidden();
     await page.screenshot({ path: test.info().outputPath("maximized.png") });
 
-    await page.getByRole("button", { name: "Show the chat" }).click();
-    await expect(reply).toBeVisible();
-    await expect(panel).toBeVisible();
+    await expect(page.getByRole("button", { name: "Show the chat" })).toHaveCount(0);
 
-    await specTab(page).getByRole("button", { name: "Maximize the editor" }).click();
     await specTab(page).getByRole("button", { name: "Restore the editor" }).click();
     await expect(reply).toBeVisible();
-    await expect(page.getByRole("button", { name: "Show the chat" })).toBeHidden();
+    await expect(panel).toBeVisible();
 
     // A section's key while maximized ends it and shows the panel with
     // that section open - here Files.

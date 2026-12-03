@@ -1,38 +1,40 @@
 /*
  * The page's layout. Left to right: the icon bar, the panel of the view
  * it picked, the editor, and the agent pane on the right. The footer
- * runs under all of them, and the drawer (changes, jobs and logs) opens
- * under the editor.
+ * runs under all of them, and the drawer (jobs and logs) opens under the
+ * editor.
  *
  * Each area has one job:
  * 1. Left: where you are - things that outlive one session. The icon bar
  *    picks ONE view at a time, at the panel's whole height: Sessions,
- *    Specs, Files or Git. Clicking the open view's icon again hides the
- *    panel; the icon bar stays.
+ *    Specs, Files, Git or AI changes (every turn's changed files - a list
+ *    of files you click for a diff, the same job as Git, so it sits under
+ *    it). Clicking the open view's icon again hides the panel; the icon
+ *    bar stays.
  * 2. Right: who is working - the agent of this session: one thread, with
  *    the plan or the last turn's changed files above the message box. No
  *    tabs.
  * 3. Footer: what is happening now. Each item opens a popup above it.
- *    Lists that grow - every turn's changes, jobs, logs - open the drawer.
+ *    Lists that grow while you watch - jobs, logs - open the drawer.
  *
  * The open view, whether the panel shows, and the open drawer tab are
  * kept per session in this browser tab, so a reload of a session shows
  * them again. The editor and its tabs are not kept.
  * The chat's dragged width, the drawer's dragged height, whether the Git
- * view shows its files as a tree, and whether the Needs you, Specs and
+ * view shows its files as a tree, and whether the Needs you, Waiting and
  * Chats groups of the Sessions view are closed, are kept in this browser.
  */
 
-/** A view of the panel on the left, picked on the icon bar. */
-export type View = "sessions" | "specs" | "files" | "git";
+/** A view of the panel on the left, picked on the icon bar. `changes`: AI changes. */
+export type View = "sessions" | "specs" | "files" | "git" | "changes";
 
 /** The views, top to bottom on the icon bar. */
-export const VIEWS: readonly View[] = ["sessions", "specs", "files", "git"];
+export const VIEWS: readonly View[] = ["sessions", "specs", "files", "git", "changes"];
 
-/** A tab of the drawer under the editor: every turn's changed files, the jobs and wakeups, the log. */
-export type DrawerTab = "changes" | "jobs" | "logs";
+/** A tab of the drawer under the editor: the jobs and wakeups, the log. */
+export type DrawerTab = "jobs" | "logs";
 
-export const DRAWER_TABS: readonly DrawerTab[] = ["changes", "jobs", "logs"];
+export const DRAWER_TABS: readonly DrawerTab[] = ["jobs", "logs"];
 
 /** What of the layout a session keeps for a reload of its browser tab. */
 export interface PanelState {
@@ -184,15 +186,15 @@ const PANELS_KEY = "eesha.panels";
 
 /**
  * The old layout's sections, as a reload kept them before the icon bar:
- * where each one is now. AI changes moved to the drawer's Changes tab;
- * This session to the agent's ⋯ menu, so the panel shows Sessions.
+ * where each one is now. AI changes is a view of its own; This session
+ * moved to the agent's ⋯ menu, so the panel shows Sessions.
  */
 const OLD_SECTIONS: Readonly<Record<string, { view?: View; drawer?: DrawerTab }>> = {
     // In the old order, top to bottom.
     sessions: { view: "sessions" },
     files: { view: "files" },
     git: { view: "git" },
-    changes: { drawer: "changes" },
+    changes: { view: "changes" },
     session: {}
 };
 
@@ -225,10 +227,11 @@ export function loadPanels(chatId: string | undefined): PanelState | undefined {
             return { open: saved.open, view: old?.view ?? PANEL_ON_LOAD.view, ...(old?.drawer ? { drawer: old.drawer } : {}) };
         }
 
-        const view = VIEWS.find(one => one === saved.view) ?? PANEL_ON_LOAD.view;
+        // The drawer's old Changes tab is the AI changes view now.
+        const view = saved.drawer === "changes" ? "changes" : VIEWS.find(one => one === saved.view) ?? PANEL_ON_LOAD.view;
         const drawer = DRAWER_TABS.find(one => one === saved.drawer);
 
-        return { open: saved.open, view, ...(drawer ? { drawer } : {}) };
+        return { open: saved.drawer === "changes" ? true : saved.open, view, ...(drawer ? { drawer } : {}) };
 
     } catch {
 
@@ -280,10 +283,10 @@ export function savePanelPlace(place: string): void {
 }
 
 /** A group of the Sessions view that can be closed and stays closed across page loads. */
-export type SessionGroupKey = "needs-you" | "waiting" | "specs" | "chats";
+export type SessionGroupKey = "needs-you" | "waiting" | "chats";
 
 /** In the order the Sessions view lists them. */
-const SESSION_GROUPS: readonly SessionGroupKey[] = ["needs-you", "waiting", "specs", "chats"];
+const SESSION_GROUPS: readonly SessionGroupKey[] = ["needs-you", "waiting", "chats"];
 
 const CLOSED_GROUPS_KEY = "eesha.closedSessionGroups";
 

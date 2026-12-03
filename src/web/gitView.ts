@@ -31,3 +31,44 @@ export function discardQuestion(rows: readonly DiscardRow[]): string {
 
     return `${what} ${parts.join(" ")}`;
 }
+
+/**
+ * A git step asked for outside the Git view - from the footer's branch
+ * popup. The Git view runs it (GitPane.tsx), so its windows, checks and
+ * messages are the same as for its own buttons.
+ */
+export type GitStep =
+    | { kind: "pull" | "push" | "sync" | "fetch" | "newBranch" | "stash" | "allBranches" }
+    | { kind: "switch"; branch: string };
+
+/** A step sent to the Git view for one repository. `id` is new each time, so the same step can be asked twice. */
+export interface GitAsk {
+
+    id: number;
+
+    root: string;
+
+    step: GitStep;
+}
+
+/** A branch, as the server lists it: only what the footer needs. */
+export interface ListedBranch {
+
+    name: string;
+
+    remote: boolean;
+
+    current?: true;
+
+    /** Its last commit, in ms. */
+    at?: number;
+}
+
+/** The branches the footer offers to switch to: local ones but the current, the newest commit first, at most `count`. */
+export function recentBranches(branches: readonly ListedBranch[], count: number): ListedBranch[] {
+
+    return branches
+        .filter(one => !one.remote && !one.current)
+        .sort((a, b) => (b.at ?? 0) - (a.at ?? 0))
+        .slice(0, count);
+}

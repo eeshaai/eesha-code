@@ -239,8 +239,16 @@
     font-size: var(--font-size-sm);
 }
 
-// The drawer's tabs: every turn's changes, the chat's jobs and wakeups,
-// and its log. Only the open one shows.
+// The AI changes view of the panel: the chat draws every turn's changed
+// files in it.
+.eesha-changes {
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+}
+
+// The drawer's tabs: the chat's jobs and wakeups, and its log. Only the
+// open one shows.
 .eesha-drawer__body {
     min-height: 100%;
     display: flex;
@@ -384,12 +392,12 @@
     font-size: var(--font-size-xs);
 }
 
-// The branch popup: who changed the files, then the files.
+// A small heading in a popup, in grey capitals: the branch popup's "Switch to".
 .eesha-foot-group {
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 8px 0 4px;
+    padding: 10px 0 4px;
     font-size: var(--font-size-xs);
     letter-spacing: 0.06em;
     text-transform: uppercase;
@@ -398,55 +406,145 @@
     &:first-child {
         padding-top: 0;
     }
+}
 
-    &--ai {
-        color: var(--color-ai);
+// The branch popup's git steps: one row of small icon buttons, a gap
+// between the remote steps and the branch steps.
+.eesha-foot-steps {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 8px;
+
+    &__gap {
+        width: 1px;
+        height: 16px;
+        margin: 0 4px;
+        background: var(--color-border-bar);
     }
 }
 
-.eesha-foot-files {
+.eesha-foot-step.ee-button {
+    gap: 3px;
+    min-width: 28px;
+    padding: 0 6px;
+}
+
+// How many commits wait, beside Pull's and Push's icon.
+.eesha-foot-step__count {
+    font-size: var(--font-size-xs);
+    font-variant-numeric: tabular-nums;
+}
+
+// The branch popup's last branches: one row each, a click switches.
+.eesha-foot-branches {
     margin: 0;
     padding: 0;
     list-style: none;
+}
 
-    > li {
-        display: flex;
-        gap: 8px;
-        padding: 2px 0;
-        font-size: var(--font-size-xs);
+.eesha-foot-branches__row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 4px 6px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--color-fg);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+
+    &:hover:not(:disabled),
+    &:focus-visible {
+        background: var(--color-bg-hover);
+    }
+
+    &:disabled {
+        opacity: 0.5;
+        cursor: default;
+    }
+
+    > .ui-icon {
+        flex: 0 0 auto;
+        color: var(--color-fg-muted);
     }
 }
 
-.eesha-foot-files__letter {
-    flex: 0 0 12px;
-    text-align: center;
-    font-family: var(--font-family-mono);
-    font-weight: 600;
-
-    &--changed {
-        color: var(--color-git-modified);
-    }
-
-    &--added {
-        color: var(--color-success);
-    }
-
-    &--deleted,
-    &--conflict {
-        color: var(--color-text-error);
-    }
-}
-
-.eesha-foot-files__path {
+.eesha-foot-branches__name {
+    flex: 1 1 auto;
     min-width: 0;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
     font-family: var(--font-family-mono);
+    font-size: var(--font-size-xs);
 }
 
-.eesha-foot-files__more {
+.eesha-foot-branches__at,
+.eesha-foot-recent__at {
+    flex: 0 0 auto;
     color: var(--color-fg-muted);
+    font-size: var(--font-size-xs);
+    font-variant-numeric: tabular-nums;
+}
+
+// Recent: the last sessions and specs opened, one link each - its icon,
+// its name, where it is (or, in red, what it waits on), and when.
+.eesha-foot-recent {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.eesha-foot-recent__row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 6px;
+    border-radius: 4px;
+    color: var(--color-fg);
+    text-decoration: none;
+
+    &:hover,
+    &:focus-visible {
+        background: var(--color-bg-hover);
+        outline: none;
+    }
+
+    > .ui-icon {
+        flex: 0 0 auto;
+        color: var(--color-fg-muted);
+    }
+}
+
+.eesha-foot-recent__main {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.eesha-foot-recent__title,
+.eesha-foot-recent__note {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.eesha-foot-recent__title {
+    color: var(--color-fg-strong);
+}
+
+.eesha-foot-recent__note {
+    color: var(--color-fg-muted);
+    font-size: var(--font-size-xs);
+
+    &.is-bad {
+        color: var(--color-text-error);
+    }
 }
 
 // The other sessions popup: one row per session, what it wants, and the

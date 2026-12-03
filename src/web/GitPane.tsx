@@ -14,7 +14,7 @@ import { bridge } from "./bridge";
 import "./gitPane.scss";
 import { PromptDialog } from "./Dialogs";
 import { pathKey } from "./fileMarks";
-import { discardQuestion } from "./gitView";
+import { discardQuestion, type GitAsk } from "./gitView";
 import { loadGitTree, saveGitTree } from "./sideState";
 
 /*
@@ -30,6 +30,10 @@ import { loadGitTree, saveGitTree } from "./sideState";
  * The server watches the repositories while the Git view or a git tab is
  * open (App.tsx turns the watch on) and says when one changed, so the
  * panel reads it again by itself.
+ *
+ * The footer's branch popup asks for git steps too (`ask`): this file runs
+ * them, with the same windows, and tells the page how each went
+ * (`onNote`), since the Git view may be closed.
  *
  * A click on a file opens its diff as a tab: one click in
  * the preview tab, a double-click keeps the tab.
@@ -66,7 +70,7 @@ function folderNames(folders: readonly string[]): string {
 
 const request = <T,>(route: string, body: Record<string, unknown>) => bridge.request<T>(route, { view: bridge.view, ...body });
 
-export default function GitPane({ chat, hidden, running, agentFiles, onRepos, onOpenDiff }: {
+export default function GitPane({ chat, hidden, running, agentFiles, onRepos, onOpenDiff, ask: footerAsk, onNote }: {
     chat: ChatInfo;
 
     /** Its section of the workspace panel is closed: this one stays on the page, hidden. */
@@ -87,6 +91,12 @@ export default function GitPane({ chat, hidden, running, agentFiles, onRepos, on
 
     /** A click on a file (`keep` false) or a double-click (`keep` true): its diff as a tab. */
     onOpenDiff(diff: DiffOpen, keep: boolean): void;
+
+    /** A git step from the footer's branch popup. Each new `id` runs once. */
+    ask?: GitAsk;
+
+    /** How a footer step went, for a toast: git's problem, or its words when it worked. */
+    onNote?(text: string, error: boolean): void;
 }) {
 
     const [repos, setRepos] = useState<GitStatus[] | undefined>();
@@ -308,8 +318,15 @@ export default function GitPane({ chat, hidden, running, agentFiles, onRepos, on
 
     const note = (root: string, value: GitPanelNote | undefined): void => setNotes(current => ({ ...current, [root]: value }));
 
-    /** Runs one action; git's words go under the repository's name. True when it worked. */
-    const act = async (root: string, action: GitAction): Promise<boolean> => {
+    const tellRef = useRef(onNote);
+    tellRef.current = onNote;
+
+    /**
+     * Runs one action; git's words go under the repository's name. True
+     * when it worked. `tell`: a step from the footer - the page is told
+     * too, since the Git view may be closed.
+     */
+    const act = async (root: string, action: GitAction, tell = false): Promise<boolean> => {
 
         setBusy(root);
         note(root, undefined);
@@ -320,19 +337,32 @@ export default function GitPane({ chat, hidden, running, agentFiles, onRepos, on
 
             if (!answer.ok) {
 
-                note(root, { text: answer.problem ?? "Git did not say what went wrong.", error: true });
+                const problem = answer.problem ?? "Git did not say what went wrong.";
+
+                note(root, { text: problem, error: true });
+
+                if (tell)
+                    tellRef.current?.(problem, true);
 
                 return false;
             }
 
-            if (answer.text)
+            if (answer.text) {
+
                 note(root, { text: answer.text });
+
+                if (tell)
+                    tellRef.current?.(answer.text, false);
+            }
 
             return true;
 
         } catch {
 
             note(root, { text: "Could not reach the server.", error: true });
+
+            if (tell)
+                tellRef.current?.("Could not reach the server.", true);
 
             return false;
 
@@ -359,6 +389,59 @@ export default function GitPane({ chat, hidden, running, agentFiles, onRepos, on
         setBranchText("");
         setDialog({ kind: "branch", title, root, remote, allowCreate, run });
     };
+
+    /** Switch branch: the branch window, with local and remote branches; a new name typed there makes that branch. */
+    const switchBranch = (root: string, tell = false): void => void pickBranch(root, "Switch to a branch", true, pick => {
+        setDialog(undefined);
+        void act(root, "create" in pick ? { kind: "createBranch", name: pick.create } : { kind: "switch", branch: pick.branch.name, remote: pick.branch.remote }, tell);
+    }, true);
+
+    /** Create branch: a new branch from the commit checked out now, then switch to it. */
+    const newBranch = (root: string, tell = false): void => setDialog({
+        kind: "form", title: "Create branch", text: "A new branch from the commit checked out now. The panel switches to it.",
+        fields: [{ key: "name", label: "Branch name", required: true }], submit: "Create",
+        run: values => { setDialog(undefined); void act(root, { kind: "createBranch", name: values.name.trim() }, tell); }
+    });
+
+    /** Stash all changes, with an optional message. */
+    const stashAll = (root: string, tell = false): void => setDialog({
+        kind: "form", title: "Stash all changes", text: "Puts every change aside - new files too - and leaves the files as in the last commit.",
+        fields: [{ key: "message", label: "Message" }], submit: "Stash",
+        run: values => { setDialog(undefined); void act(root, { kind: "stash", message: values.message }, tell); }
+    });
+
+    // A step from the footer's branch popup: each `id` runs once.
+    const askDone = useRef<number | undefined>(undefined);
+    const askRun = useRef<(next: GitAsk) => void>(() => undefined);
+
+    askRun.current = next => {
+
+        if (running || busy !== undefined)
+            return tellRef.current?.(running ? "The agent is working: git steps wait until it stops." : "Another git step is still running.", true);
+
+        const { root, step } = next;
+
+        switch (step.kind) {
+            case "pull": return void act(root, { kind: "pull" }, true);
+            case "push": return void act(root, { kind: "push" }, true);
+            case "sync": return void act(root, { kind: "sync" }, true);
+            case "fetch": return void act(root, { kind: "fetch" }, true);
+            case "switch": return void act(root, { kind: "switch", branch: step.branch }, true);
+            case "newBranch": return newBranch(root, true);
+            case "stash": return stashAll(root, true);
+            case "allBranches": return switchBranch(root, true);
+        }
+    };
+
+    useEffect(() => {
+
+        if (!footerAsk || askDone.current === footerAsk.id)
+            return;
+
+        askDone.current = footerAsk.id;
+        askRun.current(footerAsk);
+
+    }, [footerAsk]);
 
     const commit = (repo: GitStatus, how: "commit" | "all" | "amend"): void => {
 
@@ -447,28 +530,15 @@ export default function GitPane({ chat, hidden, running, agentFiles, onRepos, on
         const branch = repo.branch;
         const label = branchLabel(repo);
 
+        // Pull, Push and Sync are icons on the panel's head, so the menu has only their other forms.
         return [
-            { label: "Fetch", icon: "cloud-download", writes: true, onSelect: () => void act(root, { kind: "fetch" }) },
-            { label: "Pull", icon: "arrow-down", writes: true, onSelect: () => void act(root, { kind: "pull" }) },
-            { label: "Pull (rebase)", writes: true, onSelect: () => void act(root, { kind: "pull", rebase: true }) },
-            { label: "Push", icon: "arrow-up", writes: true, onSelect: () => void act(root, { kind: "push" }) },
-            { label: "Sync (pull, then push)", icon: "sync", writes: true, onSelect: () => void act(root, { kind: "sync" }) },
+            { label: tree ? "View as list" : "View as tree", icon: tree ? "list-bullet" : "tree", onSelect: () => changeTree(!tree) },
 
-            {
-                label: "Switch branch...", icon: "branch", writes: true, line: true,
-                onSelect: () => void pickBranch(root, "Switch to a branch", true, pick => {
-                    setDialog(undefined);
-                    void act(root, "create" in pick ? { kind: "createBranch", name: pick.create } : { kind: "switch", branch: pick.branch.name, remote: pick.branch.remote });
-                }, true)
-            },
-            {
-                label: "Create branch...", icon: "add", writes: true,
-                onSelect: () => setDialog({
-                    kind: "form", title: "Create branch", text: "A new branch from the commit checked out now. The panel switches to it.",
-                    fields: [{ key: "name", label: "Branch name", required: true }], submit: "Create",
-                    run: values => { setDialog(undefined); void act(root, { kind: "createBranch", name: values.name.trim() }); }
-                })
-            },
+            { label: "Fetch", icon: "cloud-download", writes: true, line: true, onSelect: () => void act(root, { kind: "fetch" }) },
+            { label: "Pull (rebase)", icon: "pull", writes: true, onSelect: () => void act(root, { kind: "pull", rebase: true }) },
+
+            { label: "Switch branch...", icon: "branch", writes: true, line: true, onSelect: () => switchBranch(root) },
+            { label: "Create branch...", icon: "branch-new", writes: true, onSelect: () => newBranch(root) },
             {
                 label: "Create branch from...", writes: true,
                 onSelect: () => void pickBranch(root, "Create a branch from", true, pick => {
@@ -529,14 +599,7 @@ export default function GitPane({ chat, hidden, running, agentFiles, onRepos, on
                 })
             },
 
-            {
-                label: "Stash all changes...", icon: "package", writes: true, line: true,
-                onSelect: () => setDialog({
-                    kind: "form", title: "Stash all changes", text: "Puts every change aside - new files too - and leaves the files as in the last commit.",
-                    fields: [{ key: "message", label: "Message" }], submit: "Stash",
-                    run: values => { setDialog(undefined); void act(root, { kind: "stash", message: values.message }); }
-                })
-            },
+            { label: "Stash all changes...", icon: "package", writes: true, line: true, onSelect: () => stashAll(root) },
             ...(repo.stashes
                 ? [{
                     label: `Stashes (${repo.stashes})...`, icon: "archive",
@@ -636,7 +699,7 @@ export default function GitPane({ chat, hidden, running, agentFiles, onRepos, on
                 onOpenChange={(key, isOpen) => setOpen(current => ({ ...current, [key]: isOpen }))}
                 onRefresh={() => void load()}
                 tree={tree}
-                onTreeChange={changeTree}
+                onSwitchBranch={repo => switchBranch(repo.root)}
                 repoMenu={repo => items(repoMenu(status(repo.root)!))}
                 commitMenu={repo => items([
                     { label: "Commit all (stage everything first)", icon: "check-all", writes: true, onSelect: () => commit(status(repo.root)!, "all") },

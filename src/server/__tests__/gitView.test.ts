@@ -3,12 +3,12 @@ import "./homeGuard";
 
 import { describe, expect, it } from "vitest";
 
-import { discardQuestion, type DiscardRow } from "../../web/gitView";
+import { discardQuestion, type DiscardRow, recentBranches } from "../../web/gitView";
 
 /*
- * The question Discard asks in the Git panel. What the panel shows for a
- * repository's files and branch is tested in
- * src/view/git/gitStatusView.test.ts.
+ * The question Discard asks in the Git panel, and the branches the
+ * footer's branch popup offers. What the panel shows for a repository's
+ * files and branch is tested in src/view/git/gitStatusView.test.ts.
  */
 
 describe("discardQuestion", () => {
@@ -27,5 +27,24 @@ describe("discardQuestion", () => {
     it("counts many files, saying which are lost and which go to the trash", () => {
 
         expect(discardQuestion(rows)).toBe("Discard the changes to 2 files? 1 file goes back to the staged copy, or the last commit - the edits on disk are lost. 1 new file is moved to ~/.eesha/trash.");
+    });
+});
+
+describe("the branches the footer offers to switch to", () => {
+
+    it("lists your other local branches, the newest commit first, no more than asked", () => {
+
+        const branches = [
+            { name: "main", remote: false, current: true as const, at: 500 },
+            { name: "old", remote: false, at: 100 },
+            { name: "origin/new", remote: true, at: 900 },
+            { name: "fix", remote: false, at: 400 },
+            { name: "no-date", remote: false },
+            { name: "feature", remote: false, at: 300 }
+        ];
+
+        expect(recentBranches(branches, 3).map(one => one.name)).toEqual(["fix", "feature", "old"]);
+        expect(recentBranches(branches, 10).map(one => one.name)).toEqual(["fix", "feature", "old", "no-date"]);
+        expect(recentBranches([{ name: "main", remote: false, current: true as const }], 3)).toEqual([]);
     });
 });

@@ -22,6 +22,9 @@ import FilesPane from "./FilesPane";
 import FindFileDialog from "./FindFileDialog";
 import FolderPicker from "./FolderPicker";
 import GitPane from "./GitPane";
+import type { GitAsk, GitStep } from "./gitView";
+import { loadRecent, noteRecent, type RecentPlace, recentKey } from "./recent";
+import SideView from "./SideView";
 import { chatAddress, evalAddress, FIRST_SECTION, goTo, onSettingsMove, pageInAddress, sddInAddress, setAddressBook, type SettingsSection, settingsAddress, showsFeatures, specInAddress, type SpecInAddress, workspaceAddress, workspaceInAddress } from "./pageRoute";
 import { CHAT_MAX, CHAT_MIN, DRAWER_MAX, DRAWER_MIN, type DrawerTab, editorFits, loadPanels, loadWidths, NAV_MAX, NAV_MIN, PAGE_MIN, PAGE_WIDTH, PANEL_ON_LOAD, pageWidth, type PanelState, pickDrawer, pickView, savePanels, saveWidths, type View, Widths } from "./sideState";
 import { noticeText, pageTitle, showNotice } from "./notices";
@@ -445,7 +448,7 @@ export default function App() {
     const [detailsOpen, setDetailsOpen] = useState(false);
     const [detailsBody, setDetailsBody] = useState<HTMLElement | null>(null);
 
-    /** Where the chat view draws the drawer's tabs Changes, Jobs and Logs, and its own footer items. */
+    /** Where the chat view draws every turn's changes (the AI changes view), the drawer's tabs Jobs and Logs, and its own footer items. */
     const [changesBody, setChangesBody] = useState<HTMLElement | null>(null);
     const [jobsBody, setJobsBody] = useState<HTMLElement | null>(null);
     const [logsBody, setLogsBody] = useState<HTMLElement | null>(null);
@@ -545,8 +548,18 @@ export default function App() {
     /** The drawer's Jobs tab: it opens, or the drawer closes when it already shows it. */
     const toggleJobs = useCallback(() => setPanelState(now => pickDrawer(now, "jobs")), []);
 
-    /** "See all changes": the drawer opens on every turn's changed files. Already there: it stays. */
-    const showChanges = useCallback(() => setPanelState(now => ({ ...now, drawer: "changes" })), []);
+    /** "See all changes": the panel shows the AI changes view - every turn's changed files. Already there: it stays. */
+    const showChanges = useCallback(() => {
+
+        setBesideHidden(false);
+        setPanelState(now => ({ ...now, open: true, view: "changes" }));
+    }, []);
+
+    /** The footer's Recent: the sessions and specs opened last in this browser (recent.ts). */
+    const [recent, setRecent] = useState<RecentPlace[]>(loadRecent);
+
+    /** A git step the footer's branch popup asked for: the Git view runs it (GitPane.tsx). */
+    const [gitAsk, setGitAsk] = useState<GitAsk | undefined>();
 
     /**
      * The page's workspace, for SDD: a workspace page's own; on a
@@ -1182,13 +1195,14 @@ export default function App() {
 
     /**
      * The views the icon bar offers now: Specs on a page with a workspace,
-     * Files with a session, Git with a session that has a folder.
+     * Files with a session, Git and AI changes with a session that has a
+     * folder - AI changes needs git, which records each turn.
      */
     const views: View[] = [
         "sessions",
         ...(!settings && sddShown ? ["specs" as const] : []),
         ...(chatOn ? ["files" as const] : []),
-        ...(chatOn && hasFolder ? ["git" as const] : [])
+        ...(chatOn && hasFolder ? ["git" as const, "changes" as const] : [])
     ];
 
     /** The view the panel shows: the one picked, or Sessions while the picked one is not offered here. */
@@ -1336,6 +1350,35 @@ export default function App() {
 
     }, [specPaneChat, specBesidePage]);
     const currentFile = activeTab?.what.kind === "file" ? activeTab.what.path : undefined;
+
+    // Recent: the session on screen, and a spec tab brought to the front.
+    useEffect(() => {
+
+        if (chatOn && chatId)
+            setRecent(noteRecent({ kind: "session", chatId }));
+
+    }, [chatOn, chatId]);
+
+    const frontSpec = activeTab?.what.kind === "spec" ? activeTab.what : undefined;
+    const frontSpecKey = frontSpec ? recentKey({ kind: "spec", workspace: frontSpec.workspace, spec: frontSpec.spec, ...(frontSpec.folder ? { folder: frontSpec.folder } : {}) }) : undefined;
+
+    useEffect(() => {
+
+        if (frontSpec)
+            setRecent(noteRecent({ kind: "spec", workspace: frontSpec.workspace, spec: frontSpec.spec, ...(frontSpec.folder ? { folder: frontSpec.folder } : {}) }));
+
+    }, [frontSpecKey]);
+
+    // Recent opens: read again, since another tab may have opened places since.
+    useEffect(() => {
+
+        if (footerPop === "recent")
+            setRecent(loadRecent());
+
+    }, [footerPop]);
+
+    /** The page on screen, not listed under Recent. */
+    const hereKeys = [...(chatOn && chatId ? [recentKey({ kind: "session", chatId })] : []), ...(frontSpecKey ? [frontSpecKey] : [])];
 
     /** The drawer is open on Logs. */
     const logsShown = chatOn && panelState.drawer === "logs";
@@ -1534,6 +1577,9 @@ export default function App() {
                     setPanelState(now => now.drawer ? pickDrawer(now, now.drawer) : pickDrawer(now, "jobs"));
 
                 return;
+
+            case "recent":
+                return setFooterPop(current => current === "recent" ? undefined : "recent");
 
             case "nextWaiting": {
 
@@ -1745,7 +1791,7 @@ export default function App() {
                         <ChatPane
                             emptyText="What should the agent work on?"
                             side={{
-                                ...(chatOn && panelState.drawer === "changes" && changesBody ? { changes: changesBody } : {}),
+                                ...(chatOn && viewShown("changes") && changesBody ? { changes: changesBody } : {}),
                                 ...(logsShown && logsBody ? { logs: logsBody } : {}),
                                 ...(sessionOpen && detailsBody ? { details: detailsBody } : {}),
                                 ...(jobsBody ? { jobs: jobsBody } : {}),
@@ -1809,28 +1855,16 @@ export default function App() {
     const branch = branchRepo?.branch;
 
     /**
-     * Over a session, only while something is hidden: the button that
-     * brings it back. No title - the browser tab, the panel's row and the
-     * message box already say the session's name and whether it works.
+     * Over a session, only while the editor is hidden with tabs open: the
+     * button that brings it back. A maximized editor has no such row: its
+     * own button in the tab bar ends the full screen.
      */
-    const crumb = chat && !settings && ((editorShown && besideHidden) || (editorHidden && tabs.tabs.length && chatOn))
+    const crumb = chat && !settings && chatOn && editorHidden && tabs.tabs.length
         ? (
             <div className="eesha-restore-row">
-                {editorShown && besideHidden
-                    ? (
-                        <Button type="button" size="sm" variant="secondary" fill="outline" title="Show the chat and the workspace panel beside the editor again" onClick={() => setBesideHidden(false)}>
-                            Show the chat
-                        </Button>
-                    )
-                    : null}
-
-                {editorHidden && tabs.tabs.length && chatOn
-                    ? (
-                        <Button type="button" size="sm" variant="secondary" fill="outline" title="Show the editor again" onClick={() => setEditorHidden(false)}>
-                            Editor · {tabs.tabs.length} {tabs.tabs.length === 1 ? "tab" : "tabs"}
-                        </Button>
-                    )
-                    : null}
+                <Button type="button" size="sm" variant="secondary" fill="outline" title="Show the editor again" onClick={() => setEditorHidden(false)}>
+                    Editor · {tabs.tabs.length} {tabs.tabs.length === 1 ? "tab" : "tabs"}
+                </Button>
             </div>
         )
         : null;
@@ -1969,34 +2003,16 @@ export default function App() {
         )
         : null;
 
-    /** Over a workspace page, only while the page is hidden behind the editor: the button that brings it back. No title - the header's workspace picker names it. */
-    const workspaceCrumb = workspacePage && !settings && workspaceEditorShown && besideHidden
-        ? (
-            <div className="eesha-restore-row">
-                <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    fill="outline"
-                    title="Show the workspace page and the workspace panel beside the editor again"
-                    onClick={() => setBesideHidden(false)}>
-                    Show the page
-                </Button>
-            </div>
-        )
-        : null;
-
     /**
-     * The drawer: every turn's changed files, the chat's background jobs
-     * and wakeups, and its log. Under the editor when one shows, else
-     * under the agent pane. Drawn (hidden) while closed, so the chat keeps
-     * drawing into it.
+     * The drawer: the chat's background jobs and wakeups, and its log.
+     * Under the editor when one shows, else under the agent pane. Drawn
+     * (hidden) while closed, so the chat keeps drawing into it. Every
+     * turn's changed files are the AI changes view of the panel.
      */
     const drawer = chatOn
         ? (
             <Drawer
                 tabs={[
-                    { key: "changes", label: "Changes", ...(progress.changed ? { count: progress.changed } : {}) },
                     { key: "jobs", label: "Jobs", ...(progress.background ? { count: progress.background } : {}) },
                     { key: "logs", label: "Logs" }
                 ]}
@@ -2011,7 +2027,6 @@ export default function App() {
                 label="Height of the drawer"
                 hidden={!panelState.drawer}
                 className="eesha-drawer">
-                <div className="eesha-drawer__body" hidden={panelState.drawer !== "changes"} ref={setChangesBody} />
                 <div className="eesha-drawer__body" hidden={panelState.drawer !== "jobs"} ref={setJobsBody} />
                 <div className="eesha-drawer__body eesha-logs" hidden={panelState.drawer !== "logs"} ref={setLogsBody} />
             </Drawer>
@@ -2097,21 +2112,32 @@ export default function App() {
         setPanelState(now => ({ ...now, open: true, view: "git" }));
     };
 
+    /** A git step from the footer's branch popup: the Git view runs it - drawn now if it never was, still hidden. */
+    const footerStep = (step: GitStep): void => {
+
+        if (!branchRepo)
+            return;
+
+        setVisited(current => current.has("git") ? current : new Set([...current, "git"]));
+        setGitAsk({ id: Date.now(), root: branchRepo.root, step });
+    };
+
     const footer = (
         <PageFooter
             {...(chat && !settings ? { chat } : {})}
             aliases={aliases}
             folderLabel={folderLabel}
             {...(chatOn && branchRepo ? { repo: branchRepo } : {})}
-            agentFiles={agentFiles}
             chats={chats}
             {...(chatId ? { chatId } : {})}
             onOpenChat={openChat}
             {...(footerSpec ? { spec: footerSpec } : {})}
             {...(specsAt && lineTab ? { onOpenSpec: () => openSpecTab(specsAt, lineTab, link?.phase) } : {})}
             {...(chatOn ? { onEditFolders: () => setEditing(true), chatSlot: setFooterBody, logs: { shown: logsShown, onClick: toggleLogs } } : {})}
-            {...(chatOn && hasFolder ? { onOpenGit: showGit } : {})}
-            {...(chatOn ? { onAllChanges: showChanges } : {})}
+            {...(chatOn && hasFolder ? { onOpenGit: showGit, git: { off: running, onStep: footerStep } } : {})}
+            recent={recent}
+            workspaces={workspaces}
+            hereKeys={hereKeys}
             onNote={addToast}
             version={version}
             install={install}
@@ -2148,6 +2174,15 @@ export default function App() {
 
             case "git":
                 return { key: one, label: "Git", title: `Git (${mod}+Shift+G)`, icon: "git", ...(changedCount ? { count: changedCount, countTone: "git" as const } : {}) };
+
+            case "changes":
+                return {
+                    key: one,
+                    label: "AI changes",
+                    title: `AI changes: every file the agent changed in this session, turn by turn${progress.changed ? ` - ${progress.changed} file${progress.changed === 1 ? "" : "s"}` : ""}`,
+                    icon: "ai-changes",
+                    ...(progress.changed ? { count: progress.changed, countTone: "ai" as const } : {})
+                };
         }
     });
 
@@ -2195,13 +2230,11 @@ export default function App() {
                                         onRenameKiro={row => void changeKiro(API.renameKiro, row)}
                                         onDeleteKiro={row => void changeKiro(API.deleteKiro, row)}
                                         onNew={(folder, key) => void newChat(folder, "", undefined, key)}
-                                        onNewSpec={workspace => setNewSpecIn({ place: sddPlace(workspace) })}
                                         workspaces={workspaces}
                                         onRename={id => bridge.toChat({ type: "renameChat", chatId: id })}
                                         onDelete={id => void deleteRow(id)}
                                         onMark={(id, mark) => void markChat(id, mark)}
-                                        aliases={aliases}
-                                        onNote={addToast} />
+                                        aliases={aliases} />
                                 </div>
 
                                 {views.includes("specs") && visited.has("specs")
@@ -2249,7 +2282,20 @@ export default function App() {
                                             running={running}
                                             agentFiles={agentFiles}
                                             onRepos={setRepos}
-                                            onOpenDiff={(diff, keep) => open({ kind: "git", root: diff.root, ask: diff.ask }, diff.title, diff.tip, keep)} />
+                                            onOpenDiff={(diff, keep) => open({ kind: "git", root: diff.root, ask: diff.ask }, diff.title, diff.tip, keep)}
+                                            {...(gitAsk ? { ask: gitAsk } : {})}
+                                            onNote={text => addToast(text)} />
+                                    )
+                                    : null}
+
+                                {chatOn && hasFolder
+                                    ? (
+                                        <div className="eesha-views__one" hidden={view !== "changes"}>
+                                            {/* No fact on its head: the chat's first line in it says how many files changed. */}
+                                            <SideView name="changes" title="AI changes">
+                                                <div className="eesha-changes" ref={setChangesBody} />
+                                            </SideView>
+                                        </div>
                                     )
                                     : null}
                             </div>
@@ -2270,8 +2316,6 @@ export default function App() {
                         : workspacePage
                             ? (
                                 <>
-                                    {workspaceCrumb}
-
                                     {/* The editor in the middle, the workspace page on the right at the chat's width. */}
                                     <div className="eesha-stage">
 

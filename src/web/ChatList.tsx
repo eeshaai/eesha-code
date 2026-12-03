@@ -1,14 +1,14 @@
 import React, { useEffect, useState } from "react";
 
 import { type MenuEntry, SessionDot, type SessionGroup, SessionList, type SessionRow } from "../view/ui";
-import { API, type ChatMark, type ChatRow, folderKey, type KiroRow, newestAt, type SpecExplorerView, type Workspace, workspaceKey } from "../server/protocol";
+import { API, type ChatMark, type ChatRow, type KiroRow, newestAt, type SpecExplorerView, type Workspace, workspaceKey } from "../server/protocol";
 import { bridge } from "./bridge";
-import { type Aliases, chatsIn, folded, specHref } from "./chatGroups";
+import { type Aliases, chatsIn, folded } from "./chatGroups";
 import { chatAddress } from "./pageRoute";
 import { isMac, modName } from "./shortcuts";
 import { loadClosedGroups, saveClosedGroups, type SessionGroupKey } from "./sideState";
 import SideView, { type SideViewAction } from "./SideView";
-import { askText, chatsOfSpec, countsLine, type ListedSpec, specPhase, specWaits, workItemFacts } from "./sideViewFacts";
+import { askText, countsLine, type ListedSpec, workItemFacts } from "./sideViewFacts";
 import { useShownPlace } from "./WorkspacePicker";
 import { dueText } from "../view/chat/BackgroundStrip";
 
@@ -23,21 +23,22 @@ import { dueText } from "../view/chat/BackgroundStrip";
  * lives, and how many sessions and specs the workspace has. Then a box
  * that narrows every group to the names that hold what is typed.
  *
+ * Only sessions are listed here. The specs have their own view (the
+ * Specs view, SpecsPane.tsx). A spec's phase chats are sessions, so they
+ * are listed, with the checklist icon in front of their name
+ * ("spec · Phase").
+ *
  * Then the groups, each hidden while it has nothing in it:
  * 1. Pinned - the pinned sessions of every workspace.
- * 2. Needs you - the specs and the chats of this workspace whose agent
- *    waits for an answer.
- * 3. Specs - one row per spec of this workspace, with the phase it is at
- *    ("done" once every phase is) on a line under its name. Its phase
- *    chats are not listed: the spec's row opens them. Its "⋯" menu has
- *    Archive.
- * 4. Chats - every other session here, newest first, then Kiro's own
- *    sessions in its folder.
- *    Needs you, Specs and Chats close on their heading and stay closed
+ * 2. Needs you - the sessions of this workspace whose agent waits for an
+ *    answer.
+ * 3. Waiting - the sessions with a wakeup or a background job out.
+ * 4. Chats - every session here, newest first, then Kiro's own sessions
+ *    in its folder.
+ *    Needs you, Waiting and Chats close on their heading and stay closed
  *    across page loads in this browser (sideState.ts). A closed one still
  *    shows the dot of its most urgent row.
- * 5. Done - the archived specs and sessions here. Closed until clicked.
- *    An archived spec's menu has Unarchive.
+ * 5. Done - the archived sessions here. Closed until clicked.
  *
  * Each row is a plain link: a click loads the page for it - a real page
  * load. A chat's "⋯" menu has Rename, Pin or Unpin, Archive or Unarchive
@@ -100,9 +101,6 @@ export interface ChatListProps {
     /** A new session. `folder`: in that folder, with the workspace's key when it is one. */
     onNew(folder?: string, workspace?: string): void;
 
-    /** New spec in a workspace. */
-    onNewSpec(workspace: Workspace): void;
-
     /** The workspaces. */
     workspaces: readonly Workspace[];
 
@@ -116,8 +114,6 @@ export interface ChatListProps {
     /** The names given to folders. */
     aliases: Aliases;
 
-    /** Says a problem - an archive the server refused. */
-    onNote(text: string): void;
 }
 
 /** The New spec button on the head of the Sessions view and of the Specs view (SpecsPane.tsx). `place`: the workspace's name. */
@@ -189,7 +185,7 @@ export function useSpecs(workspace: Workspace | undefined): { specs?: ListedSpec
     return read && read.key === key ? read : {};
 }
 
-export default function ChatList({ chats, loaded, current, place, kiro, onOpenKiro, onRenameKiro, onDeleteKiro, onNew, onNewSpec, workspaces, onRename, onDelete, onMark, aliases, onNote }: ChatListProps) {
+export default function ChatList({ chats, loaded, current, place, kiro, onOpenKiro, onRenameKiro, onDeleteKiro, onNew, workspaces, onRename, onDelete, onMark }: ChatListProps) {
 
     const mod = modName(isMac());
 
@@ -202,7 +198,7 @@ export default function ChatList({ chats, loaded, current, place, kiro, onOpenKi
     /** The groups closed on their heading. Kept in this browser, since a row click loads a new page. */
     const [closed, setClosed] = useState<SessionGroupKey[]>(loadClosedGroups);
 
-    /** A Needs you, Specs or Chats heading clicked: the group closes, or opens when it is closed. */
+    /** A Needs you, Waiting or Chats heading clicked: the group closes, or opens when it is closed. */
     const toggleGroup = (group: SessionGroupKey): void => {
 
         const next = closed.includes(group) ? closed.filter(one => one !== group) : [...closed, group];
@@ -215,10 +211,8 @@ export default function ChatList({ chats, loaded, current, place, kiro, onOpenKi
     const { shownKey, shown } = useShownPlace(chats, workspaces, place);
     const workspace = shown.workspace;
 
-    const { specs, problem } = useSpecs(workspace);
-
-    /** The current chat is one of a spec's phase chats: that spec's row is marked. */
-    const currentSpec = chats.find(chat => chat.chatId === current)?.spec;
+    // Only for the work item card's count of specs.
+    const { specs } = useSpecs(workspace);
 
     const needle = folded(search.trim());
     const matches = (text: string): boolean => !needle || folded(text).includes(needle);
@@ -247,6 +241,8 @@ export default function ChatList({ chats, loaded, current, place, kiro, onOpenKi
         return {
             id: chat.chatId,
             title: chat.title,
+            // A spec's phase chat: the spec's checklist icon in front of its name.
+            ...(chat.spec ? { icon: "checklist" as const } : {}),
             href: chatAddress(chat.chatId),
             tip: `${chat.title}${phase}${later}\n${chat.folders.join("\n") || "No workspace - works in its own scratch folder"}`,
             // What the agent waits on, as one short red line under the
@@ -260,61 +256,12 @@ export default function ChatList({ chats, loaded, current, place, kiro, onOpenKi
         };
     };
 
-    /** Archives a spec, or brings it back. The list is read again when the server says the specs changed. */
-    const archiveSpec = (spec: ListedSpec, archived: boolean): void => {
-
-        void bridge.request(API.sddArchive, { workspace: shownKey, spec: spec.row.name, ...(spec.folder ? { folder: spec.folder } : {}), archived })
-            .then(answer => { if (answer.problem) onNote(answer.problem); })
-            .catch((error: Error) => onNote(`Could not reach the server: ${error.message}`));
-    };
-
-    /** A spec waits for you: the server says so, or one of its phase chats waits. */
-    const waits = (spec: ListedSpec): boolean => specWaits(chats, shownKey, spec);
-
-    /**
-     * One spec's row: a link to the spec, and Archive or Unarchive on its
-     * menu. Under its name, the phase it is at - or, while it waits for
-     * you, what its phase chat wants, in red.
-     */
-    const specRow = (spec: ListedSpec): SessionRow => {
-
-        const { row: one, folder } = spec;
-        const phase = specPhase(one);
-        const waiting = waits(spec);
-        const asking = waiting ? chatsOfSpec(chats, shownKey, spec).find(chat => chat.waiting !== undefined) : undefined;
-        const note = asking?.waiting !== undefined ? folded(askText(asking.ask, asking.waiting)) : phase;
-        const progress = one.total !== undefined ? ` · ${one.done ?? 0} of ${one.total} phases done` : "";
-        const menu: MenuEntry[] = [one.archived
-            ? { label: "Unarchive", icon: "unarchive", onSelect: () => archiveSpec(spec, false) }
-            : { label: "Archive", icon: "archive", onSelect: () => archiveSpec(spec, true) }];
-
-        return {
-            menu,
-            menuTitle: one.archived ? "Unarchive: back under Specs" : "Archive: move it under Done. Its folder and chats stay.",
-            id: `spec:${folder ?? ""}:${one.name}`,
-            title: one.name,
-            ...(note ? { note, noteTone: waiting ? "waiting" as const : "muted" as const } : {}),
-            href: specHref(chats, shownKey, one.name, folder),
-            tip: `Spec ${one.name}${folder ? ` in ${folder}` : ""}${one.style ? `\n${one.style}${progress}` : "\nNo style could place it."}`,
-            state: { working: one.working, ...(waiting ? { waiting: "spec" } : {}) },
-            active: currentSpec !== undefined && currentSpec.spec === one.name && (currentSpec.folder ? folderKey(currentSpec.folder) : "") === (folder ? folderKey(folder) : "")
-        };
-    };
-
     // The sessions of the shown workspace: pinned ones are under Pinned, archived ones under Done.
     const here = chatsIn(chats, shownKey);
     const pinned = chats.filter(chat => chat.mark === "pinned" && matches(chat.title));
     const done = here.filter(chat => chat.mark === "archived" && matches(chat.title));
-    const live = here.filter(chat => !chat.mark);
-    const listedSpecs = (specs ?? []).filter(spec => !spec.row.archived && matches(spec.row.name));
-    const archivedSpecs = (specs ?? []).filter(spec => spec.row.archived && matches(spec.row.name));
-
-    // Waiting: the specs, and the chats that are no phase chat of a listed spec.
-    const specNames = new Set((specs ?? []).map(spec => `${spec.folder ? folderKey(spec.folder) : ""}|${spec.row.name}`));
-    const ofListedSpec = (chat: Row) => chat.spec !== undefined && specNames.has(`${chat.spec.folder ? folderKey(chat.spec.folder) : ""}|${chat.spec.spec}`);
-    const waitingSpecs = listedSpecs.filter(waits);
-    const waitingChats = live.filter(chat => chat.waiting !== undefined && !ofListedSpec(chat) && matches(chat.title));
-    const otherChats = live.filter(chat => !chat.spec && matches(chat.title));
+    const live = here.filter(chat => !chat.mark && matches(chat.title));
+    const waitingChats = live.filter(chat => chat.waiting !== undefined);
 
     // Waiting: a wakeup or a background job is out in it.
     const laterChats = here.filter(chat => chat.later !== undefined && chat.mark !== "archived" && matches(chat.title));
@@ -329,11 +276,10 @@ export default function ChatList({ chats, loaded, current, place, kiro, onOpenKi
     };
     const kiroRows = shown.hidden ? [] : kiro.filter(one => kiroPlace(one.cwd) === shownKey && matches(one.title));
 
-    const needCount = waitingSpecs.length + waitingChats.length;
+    const needCount = waitingChats.length;
 
     // No new session in an archived workspace.
     const canChat = !workspace?.archived;
-    const canSpec = workspace !== undefined && !workspace.archived;
 
     const list: SessionGroup[] = [
         ...(pinned.length ? [{ key: "pinned", label: "Pinned", icon: "pin" as const, rows: pinned.map(row) }] : []),
@@ -345,7 +291,7 @@ export default function ChatList({ chats, loaded, current, place, kiro, onOpenKi
                 open: !closed.includes("needs-you"),
                 onToggle: () => toggleGroup("needs-you"),
                 toggleTitle: closed.includes("needs-you") ? "Show what waits for you" : "Hide what waits for you",
-                rows: [...waitingSpecs.map(specRow), ...waitingChats.map(row)]
+                rows: waitingChats.map(row)
             }]
             : []),
         ...(laterChats.length
@@ -360,25 +306,13 @@ export default function ChatList({ chats, loaded, current, place, kiro, onOpenKi
                 rows: laterChats.map(row)
             }]
             : []),
-        ...(workspace && !workspace.archived
-            ? [{
-                key: "specs",
-                label: "Specs",
-                tip: `The specs of ${shown.label}, each in one row. A spec's row opens it with its phase chat.`,
-                open: !closed.includes("specs"),
-                onToggle: () => toggleGroup("specs"),
-                toggleTitle: closed.includes("specs") ? "Show the specs" : "Hide the specs",
-                rows: listedSpecs.map(specRow),
-                emptyText: problem ? `The specs could not be read: ${problem}` : specs === undefined ? "Reading the specs..." : needle ? "No spec has that name." : "No specs here yet."
-            }]
-            : []),
         {
             key: "chats",
             label: "Chats",
             open: !closed.includes("chats"),
             onToggle: () => toggleGroup("chats"),
             toggleTitle: closed.includes("chats") ? "Show the chats" : "Hide the chats",
-            rows: otherChats.map(row),
+            rows: live.map(row),
             // On a first run (no sessions, no workspaces) one line says what the list is for.
             emptyText: needle ? "No session has that name." : !loaded ? "Reading the sessions..." : !chats.length && !workspaces.length ? "No sessions yet. Sessions you write in show up here." : "No sessions here yet.",
             extra: kiroRows.length
@@ -404,15 +338,15 @@ export default function ChatList({ chats, loaded, current, place, kiro, onOpenKi
                 }
                 : undefined
         },
-        ...(done.length + archivedSpecs.length
+        ...(done.length
             ? [{
                 key: "done",
-                label: `Done (${done.length + archivedSpecs.length})`,
-                tip: "The archived specs and sessions of this workspace.",
+                label: `Done (${done.length})`,
+                tip: "The archived sessions of this workspace.",
                 open: doneOpen || done.some(chat => chat.chatId === current),
                 onToggle: () => setDoneOpen(!doneOpen),
-                toggleTitle: doneOpen ? "Hide the archived specs and sessions" : "Show the archived specs and sessions",
-                rows: [...archivedSpecs.map(specRow), ...done.map(row)]
+                toggleTitle: doneOpen ? "Hide the archived sessions" : "Show the archived sessions",
+                rows: done.map(row)
             }]
             : [])
     ];
@@ -427,7 +361,6 @@ export default function ChatList({ chats, loaded, current, place, kiro, onOpenKi
             title="Sessions"
             fact={needCount ? `${needCount} need${needCount === 1 ? "s" : ""} you` : undefined}
             actions={[
-                ...(canSpec ? [newSpecAction(shown.label, () => onNewSpec(workspace!))] : []),
                 ...(canChat ? [{ icon: "edit-draft" as const, label: "New session", title: `New session in ${shown.label} (${mod}+Shift+O)`, onClick: () => onNew(shown.path, workspace ? shownKey : undefined) }] : [])
             ]}>
             {link && item
@@ -447,7 +380,7 @@ export default function ChatList({ chats, loaded, current, place, kiro, onOpenKi
                     type="search"
                     className="eesha-place__search"
                     placeholder="Filter by name"
-                    aria-label="Filter the sessions and specs by name"
+                    aria-label="Filter the sessions by name"
                     value={search}
                     onChange={event => setSearch(event.target.value)} />
             </div>

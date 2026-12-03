@@ -367,14 +367,14 @@ export async function repoLists(repo: GitRepo): Promise<GitLists> {
 
     const refs = await git(repo.root, [
         "for-each-ref",
-        `--format=%(refname)${UNIT}%(refname:short)${UNIT}%(objectname:short)${UNIT}%(upstream:short)${UNIT}%(HEAD)${UNIT}%(symref)${RECORD}`,
+        `--format=%(refname)${UNIT}%(refname:short)${UNIT}%(objectname:short)${UNIT}%(upstream:short)${UNIT}%(HEAD)${UNIT}%(symref)${UNIT}%(committerdate:unix)${RECORD}`,
         "refs/heads", "refs/remotes", "refs/tags"
     ], {});
 
     const branches: GitBranch[] = [];
     const tags: string[] = [];
 
-    for (const [full, short, commit, upstream, head, symref] of records(refs)) {
+    for (const [full, short, commit, upstream, head, symref, date] of records(refs)) {
 
         if (full.startsWith("refs/tags/")) {
 
@@ -392,7 +392,8 @@ export async function repoLists(repo: GitRepo): Promise<GitLists> {
             remote: full.startsWith("refs/remotes/"),
             commit,
             ...(upstream ? { upstream } : {}),
-            ...(head === "*" ? { current: true } : {})
+            ...(head === "*" ? { current: true } : {}),
+            ...(Number(date) > 0 ? { at: Number(date) * 1000 } : {})
         });
     }
 

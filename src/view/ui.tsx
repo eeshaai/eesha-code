@@ -53,7 +53,7 @@ export { SessionList, SessionDot, mostUrgent, type SessionGroup, type SessionRow
 export { CommandBlock as CommandBlockView, type CommandRun, type CommandFolder } from "../../SubModules/ui-lib/src/components/agent/CommandBlock/CommandBlock";
 export { SegmentSwitch } from "../../SubModules/ui-lib/src/components/primitives/SegmentSwitch/SegmentSwitch";
 export { EditorTabs } from "../../SubModules/ui-lib/src/components/primitives/EditorTabs/EditorTabs";
-export { EditorView, EditorGap, EditorPath, ChangeLetter, ChangeTag, DiffCounts, EditorIconButton, EditorAction, EditorNote, EditorFile, EditorDiff, AskedNote, type EditorDiffText } from "../../SubModules/ui-lib/src/components/primitives/EditorView/EditorView";
+export { EditorView, EditorGap, EditorPath, ChangeLetter, AgentMark, ChangeTag, DiffCounts, EditorIconButton, EditorAction, EditorNote, EditorFile, EditorDiff, AskedNote, type EditorDiffText } from "../../SubModules/ui-lib/src/components/primitives/EditorView/EditorView";
 export { StartPage, StartCardView, type StartSession, type StartCard, type StartSpec } from "../../SubModules/ui-lib/src/components/agent/StartPage/StartPage";
 export { SettingsFrame, ChoiceButtons, ConfirmModal } from "../../SubModules/ui-lib/src/components/primitives/SettingsFrame/SettingsFrame";
 export { FeatureSettings, GeneralSettings, type HookDraft, type HookMomentChoice, HooksSettings, RuntimeSettings, SettingsIntro, StorageSettings } from "../../SubModules/ui-lib/src/components/agent/SettingsSections/SettingsSections";

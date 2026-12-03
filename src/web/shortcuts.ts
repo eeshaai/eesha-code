@@ -10,13 +10,14 @@
  * while the page has the focus: Ctrl+Shift+O (the bookmarks or
  * favourites page), Ctrl+K (search from the address bar), Ctrl+B (the
  * bookmarks list in Firefox), Ctrl+P (print), Ctrl+Shift+G (find the
- * one before), Ctrl+J (the downloads list) and, in Firefox, Ctrl+Shift+E
+ * one before), Ctrl+J (the downloads list), Ctrl+E (search from the
+ * address bar, or Firefox's search box) and, in Firefox, Ctrl+Shift+E
  * (the developer tools' Network tab). Ctrl+1 to Ctrl+9 and Ctrl+Shift+N
  * are the browser's own (switch tab, new private window), so no view or
  * session is on them.
  */
 
-export type Shortcut = "newChat" | "previousChat" | "nextChat" | "nextWaiting" | "search" | "list" | "files" | "git" | "logs" | "drawer" | "findFile" | "stop" | "help";
+export type Shortcut = "newChat" | "previousChat" | "nextChat" | "nextWaiting" | "recent" | "search" | "list" | "files" | "git" | "logs" | "drawer" | "findFile" | "stop" | "help";
 
 /** The parts of a key press read here - a browser KeyboardEvent has them all. */
 export interface KeyPress {
@@ -81,6 +82,9 @@ export function shortcutOf(press: KeyPress, mac: boolean): Shortcut | undefined 
         if (!press.shiftKey && press.code === "KeyJ")
             return "drawer";
 
+        if (!press.shiftKey && press.code === "KeyE")
+            return "recent";
+
         // Shift is allowed: some keyboards need it to type "/".
         if (press.key === "/" || press.code === "Slash")
             return "help";
@@ -135,6 +139,7 @@ export function shortcutList(mac: boolean): ShortcutGroup[] {
                 { keys: `${mod}+Shift+O`, does: "New session" },
                 { keys: `${alt}+↑ / ${alt}+↓`, does: "The session above or below in the list" },
                 { keys: `${alt}+Shift+↓`, does: "The next other session that waits for you" },
+                { keys: `${mod}+E`, does: "Recent: the last sessions and specs you opened, to go back to one" },
                 { keys: `${mod}+K`, does: "Search sessions" },
                 { keys: `${mod}+B`, does: "Show or hide the panel on the left" }
             ]
@@ -144,7 +149,7 @@ export function shortcutList(mac: boolean): ShortcutGroup[] {
             rows: [
                 { keys: `${mod}+Shift+E`, does: "Show the Files view in the panel, or hide the panel when it shows it" },
                 { keys: `${mod}+Shift+G`, does: "Show the Git view in the panel, or hide the panel when it shows it (needs a folder)" },
-                { keys: `${mod}+J`, does: "Open or close the drawer under the editor: changes, background jobs and logs" },
+                { keys: `${mod}+J`, does: "Open or close the drawer under the editor: background jobs and logs" },
                 { keys: `${mod}+Shift+U`, does: "Show or hide the logs in the drawer" },
                 { keys: `${mod}+P`, does: "Find a file in this session's workspace and open it (needs a workspace)" }
             ]

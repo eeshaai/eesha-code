@@ -253,6 +253,9 @@ export interface GitBranch {
     upstream?: string;
 
     current?: true;
+
+    /** When its last commit was made, in ms - for the newest branches first. */
+    at?: number;
 }
 
 export interface GitLists {

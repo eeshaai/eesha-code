@@ -1,19 +1,22 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
-import { ALREADY_ANSWERED, type ChatInfo, type ChatRow, folderKey, type GitStatus, type Workspace, workspaceKey } from "../server/protocol";
-import type { AgentFile } from "../view/chat/pendingChanges";
-import { letterText } from "../view/git/gitStatusView";
-import { AppFooter, Button, FooterItem, FooterSep, UiIcon } from "../view/ui";
-import { answerAsk } from "./bridge";
-import { type Aliases, folderName } from "./chatGroups";
+import { ALREADY_ANSWERED, API, type ChatInfo, type ChatRow, folderKey, type GitLists, type GitStatus, type Workspace, workspaceKey } from "../server/protocol";
+import { startAgo } from "../view/start/startText";
+import { AppFooter, Button, FooterItem, FooterSep, type IconName, UiIcon } from "../view/ui";
+import { answerAsk, bridge } from "./bridge";
+import { type Aliases, folderName, specHref } from "./chatGroups";
 import { useSpecs } from "./ChatList";
-import { pathKey } from "./fileMarks";
+import { type GitStep, type ListedBranch, recentBranches } from "./gitView";
+import { chatAddress } from "./pageRoute";
+import { RECENT_SHOWN, type RecentPlace, recentKey } from "./recent";
 import { askText, chatsOfSpec, phaseIdOf, phaseLines } from "./sideViewFacts";
 import { PHASE_LOOK } from "./SpecsPane";
 
 /*
  * The page's footer: what is happening now. Three parts:
- * 1. Left - where you are: the session's folders and its branch.
+ * 1. Left - where you are: Recent (a clock: the last sessions and specs
+ *    you opened, to go back to one), the session's folders and its
+ *    branch. The branch popup has the git steps used most.
  * 2. Middle - what needs you: the other sessions that wait or work, and
  *    the spec this session works on.
  * 3. Right - health and cost: the chat's own items (context, usage, MCP,
@@ -39,9 +42,6 @@ export interface PageFooterProps {
     /** The repository the branch item is of. None: no branch to show. */
     repo?: GitStatus;
 
-    /** The files the agent changed in this session. */
-    agentFiles: readonly AgentFile[];
-
     /** Every chat: the other sessions item, and the spec's phase chats. */
     chats: readonly ChatRow[];
 
@@ -59,8 +59,17 @@ export interface PageFooterProps {
 
     onOpenGit?(): void;
 
-    /** The branch popup's See all changes: the drawer shows every turn's changed files. Shown once the agent changed a file. */
-    onAllChanges?(): void;
+    /** The branch popup's git steps: the Git view runs them. `off`: the agent works, so none can run. */
+    git?: { off: boolean; onStep(step: GitStep): void };
+
+    /** The clock's list: the sessions and specs opened last in this browser, newest first (recent.ts). */
+    recent: readonly RecentPlace[];
+
+    /** Every workspace: each Recent row says which one it is in. */
+    workspaces: readonly Workspace[];
+
+    /** The page on screen, by `recentKey`: not listed under Recent. */
+    hereKeys: readonly string[];
 
     onNote(text: string): void;
 
@@ -105,54 +114,23 @@ export interface FooterSpec {
     phaseLabel?: string;
 }
 
-/** The git letter of a changed file, as the Git view shows it. */
-function letterOf(file: GitStatus["files"][number]): string {
+/** How many of your other branches the branch popup offers to switch to. The Git view's branch window has them all. */
+const BRANCHES_SHOWN = 3;
 
-    if (file.conflict)
-        return "!";
-
-    if (file.index === "?")
-        return "U";
-
-    return file.work !== "." ? file.work : file.index;
-}
-
-/** At most this many files of each part in the branch popup; the Git view has the rest. */
-const FILES_SHOWN = 8;
-
-/** One part of the branch popup: its heading, then its files. */
-function FilePart({ title, ai, files }: { title: string; ai?: boolean; files: readonly GitStatus["files"][number][] }) {
-
-    if (!files.length)
-        return null;
+/** One small icon button of the branch popup's row of git steps. Its words are its name and its tooltip. */
+function StepButton({ icon, label, count, disabled, onClick }: { icon: IconName; label: string; count?: number; disabled?: boolean; onClick(): void }) {
 
     return (
-        <>
-            <div className={`eesha-foot-group${ai ? " eesha-foot-group--ai" : ""}`}>
-                {ai ? <UiIcon name="sparkle" size="sm" /> : null}
-                <span>{title} · {files.length}</span>
-            </div>
-            <ul className="eesha-foot-files">
-                {files.slice(0, FILES_SHOWN).map(file => {
-
-                    const letter = letterOf(file);
-
-                    return (
-                        <li key={file.path} title={`${file.path} - ${letterText(letter)}`}>
-                            <span className={`eesha-foot-files__letter eesha-foot-files__letter--${letter === "!" ? "conflict" : letter === "D" ? "deleted" : letter === "A" || letter === "U" ? "added" : "changed"}`}>{letter}</span>
-                            <span className="eesha-foot-files__path">{file.path}</span>
-                        </li>
-                    );
-                })}
-                {files.length > FILES_SHOWN ? <li className="eesha-foot-files__more">and {files.length - FILES_SHOWN} more - Open Git shows them all</li> : null}
-            </ul>
-        </>
+        <Button type="button" size="sm" variant="secondary" fill="outline" className="eesha-foot-step" aria-label={label} title={label} disabled={disabled} onClick={onClick}>
+            <UiIcon name={icon} size="sm" />
+            {count ? <span className="eesha-foot-step__count">{count}</span> : null}
+        </Button>
     );
 }
 
 export default function PageFooter(props: PageFooterProps) {
 
-    const { chat, aliases, folderLabel, repo, agentFiles, chats, chatId, onOpenChat, spec, onOpenSpec, onEditFolders, onOpenGit, onAllChanges, onNote, chatSlot, logs, version, install, building, onUpdate, onBuild, repoUrl, open, onOpen } = props;
+    const { chat, aliases, folderLabel, repo, chats, chatId, onOpenChat, spec, onOpenSpec, onEditFolders, onOpenGit, git, recent, workspaces, hereKeys, onNote, chatSlot, logs, version, install, building, onUpdate, onBuild, repoUrl, open, onOpen } = props;
 
     /** The card being answered from the other sessions popup: its buttons wait. */
     const [answering, setAnswering] = useState<string | undefined>();
@@ -163,7 +141,112 @@ export default function PageFooter(props: PageFooterProps) {
     // The spec's phases are read only while its popup is open.
     const { specs } = useSpecs(open === "spec" ? spec?.workspace : undefined);
 
-    // 1. Left: the folders and the branch.
+    // 1. Left: Recent, the folders and the branch.
+
+    const now = Date.now();
+
+    /** A workspace's name, by its key. */
+    const placeName = (key: string | undefined): string => (key ? workspaces.find(one => workspaceKey(one) === key)?.name : undefined) ?? "No workspace";
+
+    /**
+     * Recent's rows: the newest first, not the page on screen, and only
+     * places still there - a deleted session, or a spec of a workspace that
+     * is gone, drops out.
+     */
+    const recentRows = recent
+        .filter(one => !hereKeys.includes(recentKey(one)))
+        .flatMap(one => {
+
+            if (one.kind === "session") {
+
+                const row = chats.find(each => each.chatId === one.chatId);
+
+                return row
+                    ? [{
+                        key: recentKey(one),
+                        icon: (row.spec ? "checklist" : "chat") as IconName,
+                        title: row.title,
+                        href: chatAddress(row.chatId),
+                        at: one.at,
+                        waiting: row.waiting !== undefined,
+                        note: row.waiting !== undefined ? askText(row.ask, row.waiting) : `Session · ${placeName(row.workspace)}`
+                    }]
+                    : [];
+            }
+
+            return workspaces.some(each => workspaceKey(each) === one.workspace)
+                ? [{
+                    key: recentKey(one),
+                    icon: "checklist" as IconName,
+                    title: one.spec,
+                    href: specHref(chats, one.workspace, one.spec, one.folder),
+                    at: one.at,
+                    waiting: false,
+                    note: `Spec · ${placeName(one.workspace)}`
+                }]
+                : [];
+        })
+        .slice(0, RECENT_SHOWN);
+
+    /** When Recent opens (Ctrl+E too), its first row takes the focus, so the arrow keys and Enter work at once. */
+    const recentList = useRef<HTMLUListElement | null>(null);
+
+    useEffect(() => {
+
+        if (open !== "recent")
+            return;
+
+        const timer = window.setTimeout(() => recentList.current?.querySelector<HTMLAnchorElement>("a")?.focus(), 0);
+
+        return () => window.clearTimeout(timer);
+
+    }, [open]);
+
+    /** Up and down move between Recent's rows. */
+    const moveInRecent = (event: React.KeyboardEvent<HTMLUListElement>): void => {
+
+        if (event.key !== "ArrowDown" && event.key !== "ArrowUp")
+            return;
+
+        const links = [...event.currentTarget.querySelectorAll<HTMLAnchorElement>("a")];
+        const at = links.indexOf(document.activeElement as HTMLAnchorElement);
+        const next = links[(at + (event.key === "ArrowDown" ? 1 : links.length - 1)) % links.length];
+
+        event.preventDefault();
+        next?.focus();
+    };
+
+    const recentItem = (
+        <FooterItem
+            label="Recent sessions and specs"
+            title="Recent sessions and specs (Ctrl+E)"
+            {...popupOf("recent")}
+            popup={{
+                title: "Recent",
+                fact: "Ctrl+E",
+                width: 380,
+                body: recentRows.length
+                    ? (
+                        <ul className="eesha-foot-recent" ref={recentList} onKeyDown={moveInRecent}>
+                            {recentRows.map(row => (
+                                <li key={row.key}>
+                                    <a className="eesha-foot-recent__row" href={row.href} title={row.title} onClick={() => onOpen(undefined)}>
+                                        <UiIcon name={row.icon} size="sm" />
+                                        <span className="eesha-foot-recent__main">
+                                            <span className="eesha-foot-recent__title">{row.title}</span>
+                                            <span className={`eesha-foot-recent__note${row.waiting ? " is-bad" : ""}`}>{row.note}</span>
+                                        </span>
+                                        <span className="eesha-foot-recent__at">{startAgo(row.at, now)}</span>
+                                    </a>
+                                </li>
+                            ))}
+                        </ul>
+                    )
+                    : <p className="eesha-foot-note">Sessions and specs you open show here, the newest first, so you can go back to one.</p>
+            }}>
+            <UiIcon name="history" size="sm" />
+        </FooterItem>
+    );
 
     const folders = chat?.folders ?? [];
 
@@ -199,52 +282,105 @@ export default function PageFooter(props: PageFooterProps) {
         )
         : null;
 
-    const agentKeys = new Set(agentFiles.map(file => pathKey(file.path)));
-    const byAi = repo ? repo.files.filter(file => agentKeys.has(pathKey(`${repo.root}/${file.path}`))) : [];
-    const byYou = repo ? repo.files.filter(file => !agentKeys.has(pathKey(`${repo.root}/${file.path}`))) : [];
-    const changed = byAi.length + byYou.length;
+    /** The branches read for the branch popup, with the repository they are of. Read again each time it opens. */
+    const [branches, setBranches] = useState<{ root: string; list?: ListedBranch[]; problem?: string } | undefined>();
+
+    const repoRoot = repo?.root;
+
+    useEffect(() => {
+
+        if (open !== "branch" || !repoRoot)
+            return;
+
+        let gone = false;
+
+        setBranches({ root: repoRoot });
+
+        void bridge.request<Partial<GitLists>>(API.gitLists, { view: bridge.view, root: repoRoot })
+            .then(answer => { if (!gone) setBranches({ root: repoRoot, ...(answer.branches ? { list: answer.branches } : { problem: answer.problem ?? "Could not read the branches." }) }); })
+            .catch(() => { if (!gone) setBranches({ root: repoRoot, problem: "Could not reach the server." }); });
+
+        return () => { gone = true; };
+
+    }, [open, repoRoot]);
+
+    /** A git step of the branch popup: the popup closes and the Git view runs it. */
+    const step = (one: GitStep): void => {
+
+        onOpen(undefined);
+        git?.onStep(one);
+    };
+
+    const off = git?.off ?? true;
+    const ours = branches && branches.root === repoRoot ? branches : undefined;
+    const shownBranches = ours?.list ? recentBranches(ours.list, BRANCHES_SHOWN) : undefined;
+
+    /** Where the branch is against its upstream, in words. */
+    const syncText = repo
+        ? repo.upstream
+            ? [`Tracks ${repo.upstream}`, repo.behind ? `${repo.behind} to pull` : "", repo.ahead ? `${repo.ahead} to push` : "", !repo.behind && !repo.ahead ? "up to date" : ""].filter(Boolean).join(" · ")
+            : "Not on the remote yet. Push publishes it."
+        : "";
 
     const branchItem = chat && repo?.branch
         ? (
             <FooterItem
                 label={`Branch ${repo.branch}`}
-                title={`${repo.name}: branch ${repo.branch}${repo.ahead ? `, ${repo.ahead} to push` : ""}${repo.behind ? `, ${repo.behind} to pull` : ""}`}
+                title={`${repo.name}: branch ${repo.branch}${repo.behind ? `, ${repo.behind} to pull` : ""}${repo.ahead ? `, ${repo.ahead} to push` : ""}`}
                 {...popupOf("branch")}
                 popup={{
                     title: repo.branch,
-                    fact: [repo.ahead ? `↑${repo.ahead}` : "", repo.behind ? `↓${repo.behind}` : ""].filter(Boolean).join(" ") || undefined,
                     width: 380,
-                    body: changed
-                        ? (
-                            <>
-                                <FilePart title="By the AI, this session" ai files={byAi} />
-                                <FilePart title="By you" files={byYou} />
-                            </>
-                        )
-                        : <p className="eesha-foot-note">Nothing changed since the last commit.</p>,
-                    actions: (
+                    body: (
                         <>
-                            {onAllChanges && agentFiles.length
+                            <p className="eesha-foot-note">{syncText}</p>
+                            {git
                                 ? (
-                                    <Button
-                                        type="button"
-                                        size="sm"
-                                        variant="secondary"
-                                        fill="ghost"
-                                        title="Every turn's changed files, in the drawer"
-                                        onClick={() => { onOpen(undefined); onAllChanges(); }}>
-                                        See all changes
-                                    </Button>
+                                    <>
+                                        <div className="eesha-foot-steps" role="group" aria-label="Git steps">
+                                            <StepButton icon="pull" label={repo.behind ? `Pull ${repo.behind} commit${repo.behind === 1 ? "" : "s"}` : "Pull"} count={repo.behind} disabled={off} onClick={() => step({ kind: "pull" })} />
+                                            <StepButton
+                                                icon={repo.upstream ? "push" : "cloud-upload"}
+                                                label={repo.upstream ? repo.ahead ? `Push ${repo.ahead} commit${repo.ahead === 1 ? "" : "s"}` : "Push" : "Publish the branch: push it and make it track the remote"}
+                                                count={repo.ahead}
+                                                disabled={off}
+                                                onClick={() => step({ kind: "push" })} />
+                                            {repo.upstream ? <StepButton icon="sync" label="Sync: pull, then push" disabled={off} onClick={() => step({ kind: "sync" })} /> : null}
+                                            <StepButton icon="cloud-download" label="Fetch: see what is new on the remote" disabled={off} onClick={() => step({ kind: "fetch" })} />
+                                            <span className="eesha-foot-steps__gap" aria-hidden="true" />
+                                            <StepButton icon="branch-new" label="New branch from here" disabled={off} onClick={() => step({ kind: "newBranch" })} />
+                                            <StepButton icon="package" label="Stash all changes" disabled={off || !repo.files.length} onClick={() => step({ kind: "stash" })} />
+                                            <StepButton
+                                                icon="copy"
+                                                label="Copy the branch name"
+                                                onClick={() => void navigator.clipboard.writeText(repo.branch ?? "").then(() => onNote(`Copied the branch name ${repo.branch}.`), () => onNote("The browser did not let the page copy."))} />
+                                        </div>
+                                        <div className="eesha-foot-group">Switch to</div>
+                                        {shownBranches
+                                            ? shownBranches.length
+                                                ? (
+                                                    <ul className="eesha-foot-branches">
+                                                        {shownBranches.map(one => (
+                                                            <li key={one.name}>
+                                                                <button type="button" className="eesha-foot-branches__row" disabled={off} title={`Switch to ${one.name}`} onClick={() => step({ kind: "switch", branch: one.name })}>
+                                                                    <UiIcon name="branch" size="sm" />
+                                                                    <span className="eesha-foot-branches__name">{one.name}</span>
+                                                                    {one.at ? <span className="eesha-foot-branches__at">{startAgo(one.at, now)}</span> : null}
+                                                                </button>
+                                                            </li>
+                                                        ))}
+                                                    </ul>
+                                                )
+                                                : <p className="eesha-foot-note">No other branch here.</p>
+                                            : <p className="eesha-foot-note">{ours?.problem ?? "Reading the branches..."}</p>}
+                                    </>
                                 )
                                 : null}
-                            <Button
-                                type="button"
-                                size="sm"
-                                variant="secondary"
-                                fill="outline"
-                                onClick={() => void navigator.clipboard.writeText(repo.branch ?? "").then(() => onNote(`Copied the branch name ${repo.branch}.`), () => onNote("The browser did not let the page copy."))}>
-                                Copy name
-                            </Button>
+                        </>
+                    ),
+                    actions: (
+                        <>
+                            {git ? <Button type="button" size="sm" variant="secondary" fill="ghost" disabled={off} onClick={() => step({ kind: "allBranches" })}>All branches</Button> : null}
                             {onOpenGit
                                 ? <Button type="button" size="sm" variant="primary" onClick={() => { onOpen(undefined); onOpenGit(); }}>Open Git</Button>
                                 : null}
@@ -253,9 +389,8 @@ export default function PageFooter(props: PageFooterProps) {
                 }}>
                 <UiIcon name="branch" size="sm" />
                 <span className="eesha-foot-text">{repo.branch}</span>
-                {repo.ahead ? <span>↑{repo.ahead}</span> : null}
                 {repo.behind ? <span>↓{repo.behind}</span> : null}
-                {changed ? <span className="eesha-foot-muted">{changed} changed</span> : null}
+                {repo.ahead ? <span>↑{repo.ahead}</span> : null}
             </FooterItem>
         )
         : null;
@@ -412,7 +547,7 @@ export default function PageFooter(props: PageFooterProps) {
         )
         : null;
 
-    const start = foldersItem || branchItem ? <>{foldersItem}{branchItem}</> : undefined;
+    const start = <>{recentItem}{foldersItem || branchItem ? <FooterSep /> : null}{foldersItem}{branchItem}</>;
     const middle = othersItem || specItem ? <>{othersItem}{othersItem && specItem ? <FooterSep /> : null}{specItem}</> : undefined;
 
     return (
