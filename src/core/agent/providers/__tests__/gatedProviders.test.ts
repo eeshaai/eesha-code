@@ -4,7 +4,7 @@ import * as path from "path";
 
 import { describe, expect, it } from "vitest";
 
-import type { PermissionLevel } from "../../../models/permissionCard";
+import { answerText, type PermissionLevel } from "../../../models/permissionCard";
 import type { AskPermission } from "../../../models/run";
 import type { AgentSessionConfig, AskRequest } from "../../AgentSession";
 import { AnswerBook, copilotToolCall, createPermissionGate, type GateCall, PermissionGate, UNANSWERED_NOTE } from "../../permissions";
@@ -253,5 +253,40 @@ describe("an ACP agent's request with our own permission check", () => {
         expect(asked).toHaveLength(0);
         expect(outcome).toEqual({ outcome: { outcome: "selected", optionId: "a1" } });
         expect(told[0].note).toBe("auto-allowed (Semi Auto)");
+    });
+
+    it("Kiro's Review changes accepts a file in a folder added from a card this turn, and still refuses one outside", async () => {
+
+        const { gate, root } = gateFor("kiro", true, "semi");
+        const jail = createJail(root);
+
+        const other = temporaryFolder("eesha-gated-other-");
+
+        fs.mkdirSync(path.join(other, ".git"));
+
+        // The write's card, answered with Add folder.
+        const write: GateCall = { tool: "Write file", what: "edit", paths: [path.join(other, "bla.ts")], writes: true };
+        const decision = gate.decide(write, jail);
+
+        if (decision.verdict !== "ask")
+            throw new Error("expected a card");
+
+        expect(gate.answer(write, decision.card, answerText({ choice: "addFolder", folder: other })).allow).toBe(true);
+
+        // The jail still holds only the folder the session started with.
+        const review = async (file: string) => gatedAcpAnswer({
+            gate,
+            jail,
+            toolCall: { toolCallId: "turn_approval_1", title: "Review changes" } as never,
+            requested: undefined,
+            options: OPTIONS,
+            answer: { optionId: "a1", paths: [file], line: "accepted" },
+            params: {},
+            session: undefined,
+            ask: undefined
+        });
+
+        expect(await review(path.join(other, "bla.ts"))).toEqual({ outcome: { outcome: "selected", optionId: "a1" } });
+        expect(await review(path.join(temporaryFolder("eesha-gated-far-"), "x.ts"))).toEqual({ outcome: { outcome: "selected", optionId: "r1" } });
     });
 });

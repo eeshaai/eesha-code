@@ -98,6 +98,16 @@ export interface PermissionGate {
     /** The decision for one call. `jail` is the session's own folder boundary. */
     decide(call: GateCall, jail: PathJail): GateDecision;
 
+    /**
+     * The first path the call names outside the chat's folders, resolved.
+     * Undefined when every path is inside. The chat's folders are the
+     * jail's and every folder added from a card in this session. Any
+     * check that refuses a path for being outside must ask here, not the
+     * jail: the jail does not know a folder added during the turn until
+     * the session starts again after it.
+     */
+    outside(call: GateCall, jail: PathJail): string | undefined;
+
     /** The person's answer to a card for this call: what it means, saved first when it says to. */
     answer(call: GateCall, card: PermissionCard, text: string): GateAnswer;
 
@@ -548,6 +558,8 @@ export function createPermissionGate(options: GateOptions): PermissionGate {
     return {
 
         level: () => options.level(),
+
+        outside,
 
         ...(options.beforeTool ? { beforeTool: options.beforeTool } : {}),
 

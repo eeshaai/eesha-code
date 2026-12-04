@@ -1919,15 +1919,16 @@ export async function gatedAcpAnswer(input: {
 
     // The runtime's extension answers this one itself (Kiro v3's review
     // of the files it changed). Its files are still held to the folders.
+    // The gate checks them, not the jail: a folder added from a card
+    // during this turn is not in the jail yet, and refusing the review
+    // makes Kiro throw that folder's new files away.
     if (answer && options.some(one => one.optionId === answer.optionId)) {
 
-        const escape = answer.paths.length
-            ? jail.escape({ locations: answer.paths.map(one => ({ path: one })) }, undefined, true)
-            : undefined;
+        const far = gate.outside({ tool: title, what: "edit", paths: answer.paths, writes: true }, jail);
 
-        if (escape) {
+        if (far) {
 
-            log?.(`Denied ${title}: ${escape.asked} is outside ${jail.roots.join(", ")}`, "system");
+            log?.(`Denied ${title}: ${far} is outside this chat's folders (${jail.roots.join(", ")}, and any added from a card)`, "system");
 
             return no();
         }

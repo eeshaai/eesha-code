@@ -178,6 +178,9 @@ export function readOnlyGate(root: string): PermissionGate {
             }
         },
 
+        // No card, so no folder is ever added: the jail's folders are all of them.
+        outside: (call: GateCall, jail: PathJail) => jail.escape({ paths: call.paths ?? [] }, undefined, call.writes !== false)?.resolved,
+
         // Never asked: `decide` never answers "ask".
         answer: () => ({ allow: false, note: "refused" })
     };

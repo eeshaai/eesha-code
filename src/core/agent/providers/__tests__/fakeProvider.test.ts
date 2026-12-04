@@ -239,7 +239,8 @@ function gateSaying(verdict: GateDecision["verdict"], calls: GateCall[] = []): P
                 ? { verdict, card: { type: "edit", title: "fake wants to write a file", shown: call.paths?.[0] ?? "" } as unknown as PermissionCard }
                 : verdict === "deny" ? { verdict, reason: "no", note: "no" } : { verdict };
         },
-        answer: (_call, _card, text) => text === "Allow" ? { allow: true, note: "allowed" } : { allow: false, note: "refused" }
+        answer: (_call, _card, text) => text === "Allow" ? { allow: true, note: "allowed" } : { allow: false, note: "refused" },
+        outside: () => undefined
     };
 }
 
