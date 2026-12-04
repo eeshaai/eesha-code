@@ -244,9 +244,6 @@ export interface ToolBodyProps {
 
     /** Opens one whole text of the call in the editor. Absent: the whole text was not kept, so there is no Open button. */
     onOpen?(ask: ToolTextAsk): void;
-
-    /** Shows a running command's output in the drawer, where it has room. */
-    onWatch?(): void;
 }
 
 export type { ToolTextAsk };
@@ -386,7 +383,7 @@ export function ToolBody(props: ToolBodyProps) {
  * 3 and last 3 lines, how many are left out, and a button that opens all
  * of it in the editor.
  */
-function KeptBody({ name, args = [], returned, output, running, live, liveCut, noLiveOutput, onOpen, onWatch }: ToolBodyProps) {
+function KeptBody({ name, args = [], returned, output, running, live, liveCut, noLiveOutput, onOpen }: ToolBodyProps) {
 
     const verb = labelVerb(name);
     const arg = (...names: string[]): ToolArg | undefined => args.find(one => names.includes(one.name));
@@ -417,7 +414,7 @@ function KeptBody({ name, args = [], returned, output, running, live, liveCut, n
                     </>
                 )}
                 {running
-                    ? <LiveText text={live} cut={liveCut} prefix={shell} noLiveOutput={noLiveOutput} onWatch={onWatch} />
+                    ? <LiveText text={live} cut={liveCut} prefix={shell} noLiveOutput={noLiveOutput} />
                     : <KeptText text={finished ?? EMPTY} prefix={shell} open={openOutput} label="Open full output" />}
                 <KeptArgs args={args} skip={[command.name]} open={openInput} />
             </>
@@ -530,7 +527,7 @@ function KeptText({ text, prefix, open, label }: { text: ToolText; prefix?: stri
  * how many lines were cut from the front of `text`, so the last lines show
  * their real numbers; not known, they count from 1.
  */
-function LiveText({ text, cut, prefix, noLiveOutput, onWatch }: { text?: string; cut?: number; prefix?: string; noLiveOutput?: boolean; onWatch?(): void }) {
+function LiveText({ text, cut, prefix, noLiveOutput }: { text?: string; cut?: number; prefix?: string; noLiveOutput?: boolean }) {
 
     const lines = linesOf(text ?? "");
     const long = lines.length > WHOLE_LINES || (cut ?? 0) > 0;
@@ -550,12 +547,6 @@ function LiveText({ text, cut, prefix, noLiveOutput, onWatch }: { text?: string;
                 </>
             )}
             {noLiveOutput && !lines.length && <div className="chat-tool-note">{NO_LIVE_OUTPUT_NOTE}</div>}
-            {onWatch && !noLiveOutput && (
-                <div className="chat-tool-kept__foot">
-                    <span>{long ? `The last ${EDGE_LINES} lines` : ""}</span>
-                    <OpenButton onClick={onWatch}>Watch in drawer</OpenButton>
-                </div>
-            )}
         </div>
     );
 }
@@ -600,8 +591,7 @@ export interface WatchedCommandProps {
 
     /**
      * What it printed while it ran: the newest part the runtime sends.
-     * Kept after it ends, so the drawer does not shrink to the six lines
-     * the chat keeps.
+     * Once it ends, shown only when it returned nothing.
      */
     printed?: string;
 
@@ -624,7 +614,10 @@ export interface WatchedCommandProps {
 /**
  * One command in the drawer, where it has room: what it prints as it
  * prints it, kept scrolled to the end unless you scroll up. Once it ends,
- * the button that opens all of what it returned.
+ * what it returned, as its row in the chat shows it: a short one whole, a
+ * long one as its first and last lines and Open full output. Not what it
+ * printed while it ran: that is only the newest part of a long output, so
+ * it would not match the whole text in the editor.
  */
 export function WatchedCommand({ subject, running, failed, printed, printedCut, returned, noLiveOutput, onOpen, onStop }: WatchedCommandProps) {
 
@@ -642,7 +635,10 @@ export function WatchedCommand({ subject, running, failed, printed, printedCut, 
 
     }, [printed]);
 
-    const text = printed ?? (returned && returned.tail === undefined ? returned.head : undefined);
+    // What it returned, once it has ended and returned something.
+    const ended = !running && returned ? returned : undefined;
+
+    const text = ended ? (ended.tail === undefined ? ended.head : undefined) : printed;
 
     return (
         <div className="chat-run">
@@ -650,7 +646,6 @@ export function WatchedCommand({ subject, running, failed, printed, printedCut, 
                 <span className="chat-run__title">{subject}</span>
                 <span className="chat-run__state">{running ? "Running" : failed ? "Failed" : "Finished"}</span>
                 {running && onStop && <Button type="button" size="sm" variant="danger" fill="outline" onClick={onStop}>Stop</Button>}
-                {!running && onOpen && returned?.tail !== undefined && <OpenButton onClick={onOpen}>Open full output</OpenButton>}
             </div>
             <div
                 className="chat-run__out"
@@ -661,14 +656,11 @@ export function WatchedCommand({ subject, running, failed, printed, printedCut, 
 
                     atEnd.current = element.scrollHeight - element.scrollTop - element.clientHeight < 24;
                 }}>
-                {text
-                    ? <CodeBlock code={text} language="text" firstLine={printed !== undefined && printedCut ? printedCut + 1 : undefined} />
-                    : !running && returned?.tail !== undefined
-                        ? <KeptText text={returned} open={onOpen} label="Open full output" />
+                {ended && ended.tail !== undefined
+                    ? <KeptText text={ended} open={onOpen} label="Open full output" />
+                    : text
+                        ? <CodeBlock code={text} language="text" firstLine={!ended && printedCut ? printedCut + 1 : undefined} />
                         : <div className="chat-tool-note">{running ? noLiveOutput ? NO_LIVE_OUTPUT_NOTE : "Nothing printed yet." : "It printed nothing."}</div>}
-                {printed && !running && returned?.tail !== undefined && (
-                    <div className="chat-tool-note">What it printed while it ran - a long output shows only its newest part. Open full output has all {returned.lines} lines.</div>
-                )}
             </div>
         </div>
     );

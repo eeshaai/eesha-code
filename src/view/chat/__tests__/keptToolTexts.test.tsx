@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { toolText } from "../../../core/events/shortText";
 import type { ToolArg } from "../../../core/models/run";
-import { firstDrawn, turnsFrom, TURN_STEP } from "../../ChatView";
+import { firstDrawn, newestWatchable, turnsFrom, TURN_STEP, watchable } from "../../ChatView";
 import type { LogEntry } from "../../templates/logEntry";
 import { ToolBody, WatchedCommand } from "../toolKinds";
 
@@ -115,20 +115,20 @@ describe("an opened call's input", () => {
 
 describe("a running command", () => {
 
-    it("shows only the last 3 lines of a long output, and Watch in drawer", () => {
+    it("shows only the last 3 lines of a long output, and no drawer button inside it - that is on the row", () => {
 
         const html = renderToStaticMarkup(
-            <ToolBody name="Executing 'npm run build'" args={[arg("command", "npm run build")]} running live={numbered(50)} onWatch={open} />);
+            <ToolBody name="Executing 'npm run build'" args={[arg("command", "npm run build")]} running live={numbered(50)} />);
 
         expect(codeLines(html)).toEqual(["$ npm run build", "line 48", "line 49", "line 50"]);
         expect(html).toContain("Earlier lines are not shown here");
-        expect(html).toContain("Watch in drawer");
+        expect(html).not.toContain("Watch in drawer");
     });
 
     it("shows a short output whole", () => {
 
         const html = renderToStaticMarkup(
-            <ToolBody name="Executing 'npm test'" args={[arg("command", "npm test")]} running live={numbered(4)} onWatch={open} />);
+            <ToolBody name="Executing 'npm test'" args={[arg("command", "npm test")]} running live={numbered(4)} />);
 
         expect(codeLines(html)).toEqual(["$ npm test", "line 1", "line 2", "line 3", "line 4"]);
         expect(html).not.toContain("not shown here");
@@ -137,14 +137,14 @@ describe("a running command", () => {
     it("numbers the last lines by where they sit in all it printed, when the front was cut", () => {
 
         const long = renderToStaticMarkup(
-            <ToolBody name="Executing 'npm run build'" args={[arg("command", "npm run build")]} running live={part(101, 150)} liveCut={100} onWatch={open} />);
+            <ToolBody name="Executing 'npm run build'" args={[arg("command", "npm run build")]} running live={part(101, 150)} liveCut={100} />);
 
         expect(codeLines(long)).toEqual(["$ npm run build", "line 148", "line 149", "line 150"]);
         expect(lineNumbers(long)).toEqual([148, 149, 150]);
 
         // A few long lines are all that is left: still only the last ones, numbered.
         const few = renderToStaticMarkup(
-            <ToolBody name="Executing 'npm run build'" args={[arg("command", "npm run build")]} running live={part(96, 100)} liveCut={95} onWatch={open} />);
+            <ToolBody name="Executing 'npm run build'" args={[arg("command", "npm run build")]} running live={part(96, 100)} liveCut={95} />);
 
         expect(codeLines(few)).toEqual(["$ npm run build", "line 98", "line 99", "line 100"]);
         expect(lineNumbers(few)).toEqual([98, 99, 100]);
@@ -159,18 +159,43 @@ describe("a running command", () => {
         expect(lineNumbers(html).at(-1)).toBe(150);
     });
 
-    it("in the drawer: all it printed while it runs, and Open full output once a long one ends", () => {
+    it("in the drawer: all it printed while it runs", () => {
 
         const running = renderToStaticMarkup(<WatchedCommand subject="Run npm run build" running printed={numbered(50)} onStop={open} />);
 
         expect(codeLines(running)).toHaveLength(50);
         expect(running).toContain("Stop");
+    });
 
-        const ended = renderToStaticMarkup(<WatchedCommand subject="Run npm run build" running={false} printed={numbered(50)} returned={toolText(numbered(900))} onOpen={open} />);
+    it("in the drawer: once a long one ends, its first and last lines and Open full output, not what it printed", () => {
+
+        const ended = renderToStaticMarkup(
+            <WatchedCommand subject="Run npm run build" running={false} printed={part(851, 900)} printedCut={850} returned={toolText(numbered(900))} onOpen={open} />);
 
         expect(ended).toContain("Finished");
-        expect(ended).toContain("Open full output");
-        expect(ended).toContain("all 900 lines");
+        expect(ended).not.toContain("Stop");
+        expect(codeLines(ended)).toEqual(["line 1", "line 2", "line 3", "line 898", "line 899", "line 900"]);
+        expect(lineNumbers(ended)).toEqual([1, 2, 3, 898, 899, 900]);
+        expect(ended).toContain("894 lines not shown here");
+        expect(ended.match(/Open full output/g)).toHaveLength(1);
+    });
+
+    it("in the drawer: once a short one ends, what it returned, whole, with no button", () => {
+
+        const ended = renderToStaticMarkup(
+            <WatchedCommand subject="Run npm test" running={false} failed printed="still printing" returned={toolText(numbered(4))} onOpen={open} />);
+
+        expect(ended).toContain("Failed");
+        expect(codeLines(ended)).toEqual(["line 1", "line 2", "line 3", "line 4"]);
+        expect(ended).not.toContain("Open full output");
+    });
+
+    it("in the drawer: once it ends with nothing returned, still what it printed", () => {
+
+        const ended = renderToStaticMarkup(<WatchedCommand subject="Run npm run build" running={false} printed={part(101, 150)} printedCut={100} />);
+
+        expect(lineNumbers(ended).slice(0, 2)).toEqual([101, 102]);
+        expect(lineNumbers(ended).at(-1)).toBe(150);
     });
 });
 
@@ -243,5 +268,58 @@ describe("the thread's rows", () => {
 
         expect(turns[firstDrawn(turns, TURN_STEP * 2)]).toMatchObject({ text: "ask 11" });
         expect(firstDrawn(turns, TURN_STEP * 3)).toBe(0);
+    });
+});
+
+describe("the drawer button on a row", () => {
+
+    const start = (callId: string, tool: string, at: number, more: Partial<LogEntry> = {}) =>
+        entry({ category: "tool.start", message: "", tool, callId, ...more }, at);
+
+    const end = (callId: string, tool: string, at: number) =>
+        entry({ category: "tool.end", message: "", tool, callId, ok: true }, at);
+
+    it("is on a running command whose runtime sends what it prints", () => {
+
+        const [running] = turnsFrom([start("c1", "Executing 'npm test'", 0)]);
+        const [silent] = turnsFrom([start("c1", "Executing 'npm test'", 0, { liveOutput: false })]);
+        const [read] = turnsFrom([start("c1", "Reading /a/app.js", 0)]);
+        const [ended] = turnsFrom([start("c1", "Executing 'npm test'", 0), end("c1", "Executing 'npm test'", 1)]);
+
+        const first = (turn: (typeof running)) => turn.shape === "tools" ? turn.calls[0] : undefined;
+
+        expect(watchable(first(running)!)).toBe(true);
+        expect(watchable(first(silent)!)).toBe(false);
+        expect(watchable(first(read)!)).toBe(false);
+        expect(watchable(first(ended)!)).toBe(false);
+    });
+
+    it("follow: the newest running command after your last message takes the drawer", () => {
+
+        const turns = turnsFrom([
+            entry({ category: "prompt", message: "run the tests" }, 0),
+            start("c1", "Executing 'npm test'", 1),
+            end("c1", "Executing 'npm test'", 2),
+            start("c2", "Executing 'npm run build'", 3),
+            start("c3", "Reading /a/app.js", 4)
+        ]);
+
+        expect(newestWatchable(turns)).toBe("c2");
+    });
+
+    it("follow: nothing to take over once the commands ended, or before your last message", () => {
+
+        const ended = turnsFrom([
+            start("c1", "Executing 'npm test'", 0),
+            end("c1", "Executing 'npm test'", 1)
+        ]);
+
+        const older = turnsFrom([
+            start("c1", "Executing 'npm test'", 0),
+            entry({ category: "prompt", message: "now the build" }, 1)
+        ]);
+
+        expect(newestWatchable(ended)).toBeUndefined();
+        expect(newestWatchable(older)).toBeUndefined();
     });
 });

@@ -126,11 +126,14 @@ export function promptIndexOf(lines: readonly LogLine[], entryIds: readonly stri
  *                    editor - see `ChatViewProps.onOpenToolText`.
  * @param onWatch     A command was picked to watch in `side.run`, or
  *                    the watched one is gone - see `ChatViewProps.onWatch`.
+ * @param runShown    The drawer is open on `side.run` - see
+ *                    `ChatViewProps.runShown`.
  */
-export default function ChatPane({ emptyText, side, footer, onProgress, onAllChanges, sessionExtras, onAgentFiles, onTurnMessages, variant, takeSend, composeTop, onOpenToolText, onWatch }: {
+export default function ChatPane({ emptyText, side, footer, onProgress, onAllChanges, sessionExtras, onAgentFiles, onTurnMessages, variant, takeSend, composeTop, onOpenToolText, onWatch, runShown }: {
     emptyText: string;
     onOpenToolText?(callId: string, ask: ToolTextAsk, subject: string): void;
     onWatch?(watching: boolean): void;
+    runShown?: boolean;
 
     /** Drawn first above the message box, always - the work item line of a workspace with its own worktree. */
     composeTop?: React.ReactNode;
@@ -486,6 +489,7 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
                 onOpenToolText={onOpenToolText}
                 runHost={side.run}
                 onWatch={onWatch}
+                runShown={runShown}
                 stopTitle="Stop the agent"
                 composeDraft={draft}
                 onComposeDraftChange={setDraft}

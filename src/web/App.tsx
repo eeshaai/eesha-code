@@ -1878,6 +1878,7 @@ export default function App() {
                             }}
                             onOpenToolText={openToolText}
                             onWatch={watchCommand}
+                            runShown={panelState.drawer === "run"}
                             footer={{
                                 ...(footerPop ? { open: footerPop } : {}),
                                 onOpen: setFooterPop,

@@ -264,9 +264,18 @@ export interface ChatViewProps {
     /**
      * `true`: a command was picked to watch - the page shows the Run tab
      * and opens the drawer on it. `false`: the watched command is gone
-     * from the thread (another chat shows) - the page hides the tab.
+     * from the thread (another chat shows), or the drawer button of the
+     * command the drawer shows was clicked again - the page hides the tab
+     * and closes the drawer.
      */
     onWatch?(watching: boolean): void;
+
+    /**
+     * The drawer is open on its Run tab. While it is, the drawer button of
+     * the command it shows looks pressed, and each command that starts
+     * later in this chat takes the tab over.
+     */
+    runShown?: boolean;
 
     /**
      * The Permissions dropdown - see {@link ComposeLevels}. Absent, no
@@ -932,6 +941,40 @@ function callById(turns: readonly Turn[], callId: string): ToolCall | undefined 
             if (call)
                 return call;
         }
+
+    return undefined;
+}
+
+/**
+ * A running command whose runtime sends what it prints while it runs: it
+ * can be watched in the drawer.
+ */
+export function watchable(call: ToolCall): boolean {
+
+    return !call.outcome && call.callId !== undefined && labelVerb(call.name) === "Executing" && call.liveOutput !== false;
+}
+
+/**
+ * The newest command that can be watched - see {@link watchable}. Looks
+ * back only to the last message of the person: a running command belongs
+ * to the turn after it.
+ */
+export function newestWatchable(turns: readonly Turn[]): string | undefined {
+
+    for (let index = turns.length - 1; index >= 0; index--) {
+
+        const turn = turns[index];
+
+        if (turn.shape === "user")
+            return undefined;
+
+        if (turn.shape !== "tools")
+            continue;
+
+        for (let at = turn.calls.length - 1; at >= 0; at--)
+            if (watchable(turn.calls[at]))
+                return turn.calls[at].callId;
+    }
 
     return undefined;
 }
@@ -1742,7 +1785,7 @@ export function jumpTargets(tops: readonly number[], room: number): { up?: numbe
  * call drawn by its kind (see `ToolBody`): a command as a terminal, an
  * edit as old text over new, anything else as its arguments.
  */
-function ToolRow({ call, onOpenFile, onStop, onOpenToolText, onWatch }: {
+function ToolRow({ call, onOpenFile, onStop, onOpenToolText, onWatch, watching }: {
     call: ToolCall;
 
     /** Opens a file a read was about, from the link on its row. */
@@ -1754,8 +1797,11 @@ function ToolRow({ call, onOpenFile, onStop, onOpenToolText, onWatch }: {
     /** See `ChatViewProps.onOpenToolText`. */
     onOpenToolText?(callId: string, ask: ToolTextAsk, subject: string): void;
 
-    /** Shows a running command's output in the drawer - see `ChatViewProps.runHost`. */
+    /** The drawer button on a running command's row - see `ChatViewProps.runHost`. */
     onWatch?(callId: string): void;
+
+    /** The drawer shows this command now: its drawer button looks pressed. */
+    watching?: boolean;
 }) {
 
     const failed = call.outcome?.ok === false;
@@ -1816,6 +1862,8 @@ function ToolRow({ call, onOpenFile, onStop, onOpenToolText, onWatch }: {
             refused={call.refused}
             // Only a call with an id: it is how the runtime finds it.
             onStop={onStop && call.callId && !call.outcome ? () => onStop(call.callId!) : undefined}
+            onWatch={onWatch && callId && watchable(call) ? () => onWatch(callId) : undefined}
+            watching={watching}
             body={
                 <ToolBody
                     name={call.name}
@@ -1830,8 +1878,7 @@ function ToolRow({ call, onOpenFile, onStop, onOpenToolText, onWatch }: {
                     returned={keptShown}
                     onOpen={onOpenToolText && callId
                         ? ask => onOpenToolText(callId, ask, callSubject(call.name))
-                        : undefined}
-                    onWatch={onWatch && callId && !call.outcome ? () => onWatch(callId) : undefined} />
+                        : undefined} />
             } />
     );
 }
@@ -3817,7 +3864,7 @@ function reuseTurns(previous: readonly Turn[], next: Turn[]): Turn[] {
  * kept stable (see `ChatView`), a streamed chunk re-draws only the row
  * that is being written, not the whole conversation above it.
  */
-const TurnRow = memo(function TurnRow({ turn, named, stamped, askLive, canAnswer, onRerun, onGoBack, onOpenFile, onRetry, retryAgain, onStopCall, onOpenToolText, onWatch }: {
+const TurnRow = memo(function TurnRow({ turn, named, stamped, askLive, canAnswer, onRerun, onGoBack, onOpenFile, onRetry, retryAgain, onStopCall, onOpenToolText, onWatch, watched }: {
     turn: Turn;
 
     /** Whether to show which sub-agent spoke - it changed from the row before. */
@@ -3849,8 +3896,11 @@ const TurnRow = memo(function TurnRow({ turn, named, stamped, askLive, canAnswer
     /** See `ChatViewProps.onOpenToolText`. */
     onOpenToolText?(callId: string, ask: ToolTextAsk, subject: string): void;
 
-    /** Watch in drawer on a running command's row. Given only while a turn runs and there is a drawer to show it in. */
+    /** The drawer button on a running command's row. Given only while a turn runs and there is a drawer to show it in. */
     onWatch?(callId: string): void;
+
+    /** The call id of the command the drawer shows now, while it is open on it. */
+    watched?: string;
 }) {
 
     // Where the chat moved runtime: a line across, and the saved
@@ -3890,7 +3940,7 @@ const TurnRow = memo(function TurnRow({ turn, named, stamped, askLive, canAnswer
                             return {
                                 key: call.id,
                                 status: !call.outcome ? "pending" as const : call.outcome.ok === false ? "danger" as const : "success" as const,
-                                content: <ToolRow call={call} onOpenFile={onOpenFile} onStop={onStopCall} onOpenToolText={onOpenToolText} onWatch={onWatch} />,
+                                content: <ToolRow call={call} onOpenFile={onOpenFile} onStop={onStopCall} onOpenToolText={onOpenToolText} onWatch={onWatch} watching={call.callId !== undefined && call.callId === watched} />,
                                 ...(why ? { failureReason: failureLine(call.name, why) } : {})
                             };
                         })}
@@ -3963,7 +4013,7 @@ const TurnRow = memo(function TurnRow({ turn, named, stamped, askLive, canAnswer
 export default function ChatView({
     entries, emptyText, onAnswer, onRerun, onGoBack, onSend, searchFiles, searchPaths, onStop, stopTitle, onOpenFile, onOpenContextFile, running, resumable, composeDraft, onComposeDraftChange, composePresets,
     composeAi, composeAiInToolbar, composeCapitalNames, showMeters = true, onRefreshModels, composeLevels, savedAnswers, composeTools, composeHeader, composeAddFiles, onComposeFilesAdded, composeCommands, composeSendOff, composePlaceholder,
-    spentBefore, modelsBefore, phaseUsage, showCost, onCompact, onStopCommand, onOpenToolText, runHost, onWatch
+    spentBefore, modelsBefore, phaseUsage, showCost, onCompact, onStopCommand, onOpenToolText, runHost, onWatch, runShown
 }: ChatViewProps) {
 
     // What the session has cost so far, what its last turn cost, which
@@ -4014,11 +4064,37 @@ export default function ChatView({
     // The command shown in the drawer's Run tab, by its call id.
     const [watched, setWatched] = useState<string>();
 
+    // The one the drawer shows now: open, and on the Run tab.
+    const shownRun = runShown ? watched : undefined;
+    const shownRunNow = useRef(shownRun);
+    shownRunNow.current = shownRun;
+
+    // The drawer button on a row. On the command the drawer shows now, it
+    // closes the drawer, and new commands stop taking it over.
     const watch = useCallback((callId: string) => {
+
+        if (callId === shownRunNow.current) {
+
+            setWatched(undefined);
+            latest.current.onWatch?.(false);
+            return;
+        }
 
         setWatched(callId);
         latest.current.onWatch?.(true);
     }, []);
+
+    // Follow: while the drawer is open on the Run tab, a command that
+    // starts later in this chat takes it over. Only when a new one starts,
+    // so an older one you picked stays until then.
+    const newestRun = running === true ? newestWatchable(turns) : undefined;
+
+    useEffect(() => {
+
+        if (newestRun && shownRunNow.current !== undefined && newestRun !== shownRunNow.current)
+            setWatched(newestRun);
+
+    }, [newestRun]);
 
     // The call whose Stop was pressed: the "Stop this command?" dialog is
     // open for it - see `StopCommandModal`.
@@ -4432,7 +4508,8 @@ export default function ChatView({
                                 // A call runs only inside a running turn.
                                 onStopCall={turn.shape === "tools" && onStopCommand && running === true ? askStop : undefined}
                                 onOpenToolText={turn.shape === "tools" && onOpenToolText ? openToolText : undefined}
-                                onWatch={turn.shape === "tools" && runHost && running === true ? watch : undefined} />
+                                onWatch={turn.shape === "tools" && runHost && running === true ? watch : undefined}
+                                watched={turn.shape === "tools" ? shownRun : undefined} />
                 ))}
 
                 {/* The watched command, in the drawer's Run tab. */}
