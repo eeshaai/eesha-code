@@ -1,11 +1,12 @@
 import { runtimeName, runtimeNote } from "../shared/runtimeNames";
 import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { AccountUsage, AskOption, AskPermission, ContextItem, ContextPart, ContextUsage, LogAttachment, ModelSpend, RuntimeCommand, Spend, addModelSpend, addSpend, isQuota } from "../core/models/run";
+import { createPortal } from "react-dom";
+import { AccountUsage, AskOption, AskPermission, ContextItem, ContextPart, ContextUsage, LogAttachment, ModelSpend, RuntimeCommand, Spend, ToolArg, ToolText, addModelSpend, addSpend, isQuota } from "../core/models/run";
 import { sumCells, totalCells, usageCell, usageCells, usageColumns, type UsageColumn, type UsageLine } from "./usageTable";
 import { labelVerb } from "../core/agent/providers/describe";
 import { latestPlan } from "./chat/PlanStrip";
 import { Button, ChatResume, SavedAnswersModal, UsageButton, ChatAnswered, ChatHandoverLine, ChatIntro, ChatProse, ChatRetry, ChatToolCall, ChatToolRun, ChatTurn, ChatTurnNote, ChatTurnText, ChatMessage, ContextWindowButton, CopyButton, UsageCard, UsageRow, UsageSection, UsageTable, ModelRefreshButton, PlanStrip, StatusIndicator, ThinkingBlock, Chip, ClickAwayListener, ContextWindowMeter, ElapsedTimer, Input, MessageJumpButtons, Modal, PermissionPanel, PermissionCard as UiPermissionCard, PermissionLevelPicker, QuestionsPanel, QuestionType, SavedPermissionsList, Select, ShortTime, Progress, PromptInput, PromptInputProvider, Textarea, Toggle, ToolGroup, ToolPanel, UiIcon, UsageBar, usePromptInputContext } from "./ui";
-import { ToolBody, failureLine, readFile, readRange, toolHeading, toolIcon, toolSummary } from "./chat/toolKinds";
+import { ToolBody, type ToolTextAsk, WatchedCommand, failureLine, readFile, readRange, toolHeading, toolIcon, toolSummary } from "./chat/toolKinds";
 import Markdown from "./Markdown";
 import { fileToBase64 } from "./files/attachments";
 import { commandItems, fileItems, pathItems, toolItems } from "./mentions/mentionItems";
@@ -247,6 +248,27 @@ export interface ChatViewProps {
     onStopCommand?(callId: string, reason?: string): void;
 
     /**
+     * Opens one whole text of a tool call in the editor - the Open full
+     * output, input and diff buttons of an opened call. `subject` is the
+     * call as its row names it ("Run npm test"), for the tab's name.
+     * Absent, no such buttons: the row shows only what the chat keeps.
+     */
+    onOpenToolText?(callId: string, ask: ToolTextAsk, subject: string): void;
+
+    /**
+     * Where a watched command is drawn - the drawer's Run tab. Absent,
+     * no Watch in drawer button.
+     */
+    runHost?: HTMLElement;
+
+    /**
+     * `true`: a command was picked to watch - the page shows the Run tab
+     * and opens the drawer on it. `false`: the watched command is gone
+     * from the thread (another chat shows) - the page hides the tab.
+     */
+    onWatch?(watching: boolean): void;
+
+    /**
      * The Permissions dropdown - see {@link ComposeLevels}. Absent, no
      * dropdown is drawn.
      */
@@ -427,8 +449,23 @@ interface ToolCall {
      */
     output?: string;
 
-    /** Absent while it is still running. */
-    outcome?: { ok?: boolean; ms?: number; detail?: string };
+    /**
+     * How many lines were cut from the front of `output`, so the lines
+     * shown carry their real numbers. Absent when not known.
+     */
+    outputCut?: number;
+
+    /**
+     * False when the runtime sends no output while the call runs. A
+     * running command then says so, instead of looking stuck.
+     */
+    liveOutput?: boolean;
+
+    /** Each argument the call was given, as the chat keeps it - see `ToolBodyProps.args`. Absent on an older chat. */
+    args?: readonly ToolArg[];
+
+    /** Absent while it is still running. `returned`: what it gave back, kept like `args`. */
+    outcome?: { ok?: boolean; ms?: number; detail?: string; returned?: ToolText };
 }
 
 /**
@@ -861,6 +898,58 @@ const ALLOWED_PREFIX = "Allowed without asking: ";
 /** The mark on a call's row when the engine allowed it by itself. */
 const ALLOWED_MARK = "auto-allowed";
 
+/**
+ * How many of your messages, each with what came after it, the thread
+ * draws at first - and how many more each "Show earlier turns" adds. Only
+ * the drawing is cut: usage, changed files and Go back still read every line.
+ */
+export const TURN_STEP = 20;
+
+/**
+ * The first row drawn when only the newest `count` turns show: the
+ * `count`-th last of your messages. 0 - draw all - when there are not
+ * that many, or when none of yours is above it to hide.
+ */
+export function firstDrawn(rows: readonly Turn[], count: number): number {
+
+    let seen = 0;
+
+    for (let index = rows.length - 1; index >= 0; index--)
+        if (rows[index].shape === "user" && ++seen === count)
+            return rows.slice(0, index).some(turn => turn.shape === "user") ? index : 0;
+
+    return 0;
+}
+
+/** A call's row by its call id, in any turn. */
+function callById(turns: readonly Turn[], callId: string): ToolCall | undefined {
+
+    for (const turn of turns)
+        if (turn.shape === "tools") {
+
+            const call = turn.calls.find(one => one.callId === callId);
+
+            if (call)
+                return call;
+        }
+
+    return undefined;
+}
+
+/** A call as its row names it: "Run npm test", or the bare tool name. */
+function callSubject(name: string): string {
+
+    const heading = toolHeading(name);
+
+    return heading ? `${heading.verb} ${heading.target}` : name;
+}
+
+/** How a call ended, from its `tool.end` entry. */
+function outcomeOf(entry: LogEntry): NonNullable<ToolCall["outcome"]> {
+
+    return { ok: entry.ok, ms: entry.ms, detail: entry.detail, ...(entry.returned ? { returned: entry.returned } : {}) };
+}
+
 export function turnsFrom(entries: readonly LogEntry[]): Turn[] {
 
     const turns: Turn[] = [];
@@ -941,7 +1030,7 @@ export function turnsFrom(entries: readonly LogEntry[]): Turn[] {
 
             if (call) {
 
-                call.outcome = { ok: entry.ok, ms: entry.ms, detail: entry.detail };
+                call.outcome = outcomeOf(entry);
 
                 return true;
             }
@@ -966,6 +1055,7 @@ export function turnsFrom(entries: readonly LogEntry[]): Turn[] {
             if (call) {
 
                 call.output = entry.message;
+                call.outputCut = entry.linesCut;
 
                 return;
             }
@@ -1002,7 +1092,8 @@ export function turnsFrom(entries: readonly LogEntry[]): Turn[] {
                     calls: [{
                         id: entry.id,
                         name: entry.tool,
-                        outcome: { ok: entry.ok, ms: entry.ms, detail: entry.detail }
+                        callId: entry.callId,
+                        outcome: outcomeOf(entry)
                     }]
                 });
 
@@ -1090,7 +1181,14 @@ export function turnsFrom(entries: readonly LogEntry[]): Turn[] {
 
         if (entry.category === "tool.start" && entry.tool) {
 
-            const call: ToolCall = { id: entry.id, name: entry.tool, callId: entry.callId, detail: entry.detail };
+            const call: ToolCall = {
+                id: entry.id,
+                name: entry.tool,
+                callId: entry.callId,
+                detail: entry.detail,
+                ...(entry.liveOutput === false ? { liveOutput: false } : {}),
+                ...(entry.args ? { args: entry.args } : {})
+            };
 
             const ahead = entry.callId ? allowedAhead.get(entry.callId) : undefined;
 
@@ -1644,7 +1742,7 @@ export function jumpTargets(tops: readonly number[], room: number): { up?: numbe
  * call drawn by its kind (see `ToolBody`): a command as a terminal, an
  * edit as old text over new, anything else as its arguments.
  */
-function ToolRow({ call, onOpenFile, onStop }: {
+function ToolRow({ call, onOpenFile, onStop, onOpenToolText, onWatch }: {
     call: ToolCall;
 
     /** Opens a file a read was about, from the link on its row. */
@@ -1652,6 +1750,12 @@ function ToolRow({ call, onOpenFile, onStop }: {
 
     /** The Stop button on the row while the call runs. Absent, no button. */
     onStop?(callId: string): void;
+
+    /** See `ChatViewProps.onOpenToolText`. */
+    onOpenToolText?(callId: string, ask: ToolTextAsk, subject: string): void;
+
+    /** Shows a running command's output in the drawer - see `ChatViewProps.runHost`. */
+    onWatch?(callId: string): void;
 }) {
 
     const failed = call.outcome?.ok === false;
@@ -1664,13 +1768,22 @@ function ToolRow({ call, onOpenFile, onStop }: {
     const range = readRange(call.name, call.detail);
 
     // What came back, on a call that worked. A failed call's `detail` is
-    // why it failed, and is already shown under its row. The providers
-    // keep only the start of a result and end a cut one with "...", so
-    // the card says so rather than pass it off as all of it.
+    // why it failed, and is already shown under its row. On an older
+    // chat the providers kept only the start of a result and ended a cut
+    // one with "...", so the card says so rather than pass it off as all
+    // of it.
+    const kept = call.outcome?.returned;
     const returned = call.outcome && !failed ? call.outcome.detail ?? "" : "";
-    const output = returned.endsWith("...")
+    const output = !kept && returned.endsWith("...")
         ? `${returned}\n\n(Cut short - only the start of what the tool returned is kept.)`
         : returned;
+
+    // A failed call's error is under its row already. Its whole text is
+    // shown when opened only when it is more than that one line - a
+    // failed test run's output, say.
+    const keptShown = kept && (!failed || kept.lines > 1) ? kept : undefined;
+
+    const callId = call.callId;
 
     return (
         <ChatToolCall
@@ -1708,8 +1821,17 @@ function ToolRow({ call, onOpenFile, onStop }: {
                     name={call.name}
                     detail={call.detail}
                     asked={call.asked}
+                    running={!call.outcome}
                     live={call.outcome ? undefined : call.output}
-                    output={output || undefined} />
+                    liveCut={call.outcome ? undefined : call.outputCut}
+                    noLiveOutput={!call.outcome && call.liveOutput === false}
+                    output={output || undefined}
+                    args={call.args}
+                    returned={keptShown}
+                    onOpen={onOpenToolText && callId
+                        ? ask => onOpenToolText(callId, ask, callSubject(call.name))
+                        : undefined}
+                    onWatch={onWatch && callId && !call.outcome ? () => onWatch(callId) : undefined} />
             } />
     );
 }
@@ -3624,6 +3746,12 @@ function PresetMenu({ presets }: { presets: readonly { id: string; label: string
  * objects - so this is what decides whether a drawn row can be left
  * alone. Field by field rather than by identity for that reason.
  */
+/** Two kept texts (or lists of kept arguments) say the same. Small: a kept text is at most ten lines. */
+function sameKept(a: unknown, b: unknown): boolean {
+
+    return a === b || JSON.stringify(a) === JSON.stringify(b);
+}
+
 function sameTurn(a: Turn, b: Turn): boolean {
 
     if (a === b)
@@ -3640,8 +3768,11 @@ function sameTurn(a: Turn, b: Turn): boolean {
             return call.id === other.id && call.name === other.name && call.callId === other.callId
                 && call.detail === other.detail && call.allowed === other.allowed && call.asked === other.asked
                 && call.note === other.note && call.refused === other.refused
+                && call.output === other.output && call.outputCut === other.outputCut && call.liveOutput === other.liveOutput
+                && sameKept(call.args, other.args)
                 && call.outcome?.ok === other.outcome?.ok && call.outcome?.ms === other.outcome?.ms
-                && call.outcome?.detail === other.outcome?.detail;
+                && call.outcome?.detail === other.outcome?.detail
+                && sameKept(call.outcome?.returned, other.outcome?.returned);
         });
 
     if (a.shape === "ask" && b.shape === "ask")
@@ -3686,7 +3817,7 @@ function reuseTurns(previous: readonly Turn[], next: Turn[]): Turn[] {
  * kept stable (see `ChatView`), a streamed chunk re-draws only the row
  * that is being written, not the whole conversation above it.
  */
-const TurnRow = memo(function TurnRow({ turn, named, stamped, askLive, canAnswer, onRerun, onGoBack, onOpenFile, onRetry, retryAgain, onStopCall }: {
+const TurnRow = memo(function TurnRow({ turn, named, stamped, askLive, canAnswer, onRerun, onGoBack, onOpenFile, onRetry, retryAgain, onStopCall, onOpenToolText, onWatch }: {
     turn: Turn;
 
     /** Whether to show which sub-agent spoke - it changed from the row before. */
@@ -3714,6 +3845,12 @@ const TurnRow = memo(function TurnRow({ turn, named, stamped, askLive, canAnswer
 
     /** The Stop button on a running call's row: opens the "Stop this command?" dialog. Given only while a turn runs. */
     onStopCall?(callId: string): void;
+
+    /** See `ChatViewProps.onOpenToolText`. */
+    onOpenToolText?(callId: string, ask: ToolTextAsk, subject: string): void;
+
+    /** Watch in drawer on a running command's row. Given only while a turn runs and there is a drawer to show it in. */
+    onWatch?(callId: string): void;
 }) {
 
     // Where the chat moved runtime: a line across, and the saved
@@ -3753,7 +3890,7 @@ const TurnRow = memo(function TurnRow({ turn, named, stamped, askLive, canAnswer
                             return {
                                 key: call.id,
                                 status: !call.outcome ? "pending" as const : call.outcome.ok === false ? "danger" as const : "success" as const,
-                                content: <ToolRow call={call} onOpenFile={onOpenFile} onStop={onStopCall} />,
+                                content: <ToolRow call={call} onOpenFile={onOpenFile} onStop={onStopCall} onOpenToolText={onOpenToolText} onWatch={onWatch} />,
                                 ...(why ? { failureReason: failureLine(call.name, why) } : {})
                             };
                         })}
@@ -3826,7 +3963,7 @@ const TurnRow = memo(function TurnRow({ turn, named, stamped, askLive, canAnswer
 export default function ChatView({
     entries, emptyText, onAnswer, onRerun, onGoBack, onSend, searchFiles, searchPaths, onStop, stopTitle, onOpenFile, onOpenContextFile, running, resumable, composeDraft, onComposeDraftChange, composePresets,
     composeAi, composeAiInToolbar, composeCapitalNames, showMeters = true, onRefreshModels, composeLevels, savedAnswers, composeTools, composeHeader, composeAddFiles, onComposeFilesAdded, composeCommands, composeSendOff, composePlaceholder,
-    spentBefore, modelsBefore, phaseUsage, showCost, onCompact, onStopCommand
+    spentBefore, modelsBefore, phaseUsage, showCost, onCompact, onStopCommand, onOpenToolText, runHost, onWatch
 }: ChatViewProps) {
 
     // What the session has cost so far, what its last turn cost, which
@@ -3866,12 +4003,22 @@ export default function ChatView({
     // The callers' own change every render (they close over the run
     // view's state), and a fresh callback would re-draw every row.
     // These read the newest ones at call time instead.
-    const latest = useRef({ onRerun, onGoBack, onOpenFile, onSend });
-    latest.current = { onRerun, onGoBack, onOpenFile, onSend };
+    const latest = useRef({ onRerun, onGoBack, onOpenFile, onSend, onOpenToolText, onWatch });
+    latest.current = { onRerun, onGoBack, onOpenFile, onSend, onOpenToolText, onWatch };
 
     const rerun = useCallback((prompt: string) => latest.current.onRerun?.(prompt), []);
     const goBack = useCallback((turnId: string, text: string, edited?: string) => latest.current.onGoBack?.(turnId, text, edited), []);
     const openFile = useCallback((path: string) => latest.current.onOpenFile?.(path), []);
+    const openToolText = useCallback((callId: string, ask: ToolTextAsk, subject: string) => latest.current.onOpenToolText?.(callId, ask, subject), []);
+
+    // The command shown in the drawer's Run tab, by its call id.
+    const [watched, setWatched] = useState<string>();
+
+    const watch = useCallback((callId: string) => {
+
+        setWatched(callId);
+        latest.current.onWatch?.(true);
+    }, []);
 
     // The call whose Stop was pressed: the "Stop this command?" dialog is
     // open for it - see `StopCommandModal`.
@@ -3921,6 +4068,39 @@ export default function ChatView({
     const rows = reuseTurns(drawnRows.current, threadRows(turns, askLive, onAnswer !== undefined));
 
     drawnRows.current = rows;
+
+    // Only the newest turns are drawn, so a long chat opens fast - see
+    // {@link TURN_STEP}. Back to that many when another chat shows.
+    const [turnsShown, setTurnsShown] = useState(TURN_STEP);
+    const firstEntryId = entries[0]?.id;
+
+    useEffect(() => setTurnsShown(TURN_STEP), [firstEntryId]);
+
+    const drawFrom = firstDrawn(rows, turnsShown);
+    const hiddenTurns = rows.slice(0, drawFrom).filter(turn => turn.shape === "user").length;
+
+    // The watched command, and what it printed - kept after it ends,
+    // since the row drops its live output then.
+    const watchedCall = watched ? callById(turns, watched) : undefined;
+    const printedSeen = useRef<{ callId?: string; text?: string; cut?: number }>({});
+
+    if (watched && watchedCall?.output)
+        printedSeen.current = { callId: watched, text: watchedCall.output, cut: watchedCall.outputCut };
+
+    const seen = watched && printedSeen.current.callId === watched ? printedSeen.current : undefined;
+
+    // Another chat shows: what was watched is not in this one.
+    const watchGone = watched !== undefined && !watchedCall;
+
+    useEffect(() => {
+
+        if (!watchGone)
+            return;
+
+        setWatched(undefined);
+        latest.current.onWatch?.(false);
+
+    }, [watchGone]);
 
     // The batch `waiting` belongs to, whole - answered members included,
     // so the card can number against what was asked ("Question 2 of 3"),
@@ -4217,12 +4397,21 @@ export default function ChatView({
                     </ChatIntro>
                 )}
 
-                {rows.map((turn, index) => (
+                {drawFrom > 0 && (
+                    <div className="chat-view__earlier">
+                        <Button type="button" size="sm" variant="secondary" fill="outline" onClick={() => setTurnsShown(now => now + TURN_STEP)}>
+                            {`Show ${Math.min(TURN_STEP, hiddenTurns)} earlier ${Math.min(TURN_STEP, hiddenTurns) === 1 ? "turn" : "turns"}`}
+                        </Button>
+                        <span className="chat-view__earlier-count">{hiddenTurns} not shown</span>
+                    </div>
+                )}
+
+                {rows.slice(drawFrom).map((turn, at) => (
 
                             <TurnRow
                                 key={turn.id}
                                 turn={turn}
-                                named={namesSpeaker(rows, index)}
+                                named={namesSpeaker(rows, drawFrom + at)}
                                 stamped={turn.id === stampedId}
                                 askLive={askLive}
                                 canAnswer={onAnswer !== undefined}
@@ -4241,8 +4430,24 @@ export default function ChatView({
                                 retryAgain={turn.id === retryId && retryWith?.again}
 
                                 // A call runs only inside a running turn.
-                                onStopCall={turn.shape === "tools" && onStopCommand && running === true ? askStop : undefined} />
+                                onStopCall={turn.shape === "tools" && onStopCommand && running === true ? askStop : undefined}
+                                onOpenToolText={turn.shape === "tools" && onOpenToolText ? openToolText : undefined}
+                                onWatch={turn.shape === "tools" && runHost && running === true ? watch : undefined} />
                 ))}
+
+                {/* The watched command, in the drawer's Run tab. */}
+                {runHost && watched && watchedCall && createPortal(
+                    <WatchedCommand
+                        subject={callSubject(watchedCall.name)}
+                        running={!watchedCall.outcome}
+                        failed={watchedCall.outcome?.ok === false}
+                        printed={seen?.text}
+                        printedCut={seen?.cut}
+                        returned={watchedCall.outcome?.returned}
+                        noLiveOutput={watchedCall.liveOutput === false}
+                        onOpen={onOpenToolText ? () => openToolText(watched, { part: "output" }, callSubject(watchedCall.name)) : undefined}
+                        onStop={onStopCommand && running === true && !watchedCall.outcome ? () => askStop(watched) : undefined} />,
+                    runHost)}
 
                 {onStopCommand && (
                     <StopCommandModal

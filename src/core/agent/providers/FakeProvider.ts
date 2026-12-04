@@ -3,6 +3,7 @@ import * as path from "path";
 
 import type { AgentProvider, ModelChoice, ProviderDeps } from "../AgentProvider";
 import { AskDesk, type AgentEvent, type AgentMessage, type AgentSession, type AgentSessionConfig, type AgentSessionStatus } from "../AgentSession";
+import { LiveOutput } from "../liveOutput";
 import { askCard, type GateCall } from "../permissions";
 import { createJail } from "./pathJail";
 import { checkPlan, markTaskDone } from "./planTools";
@@ -30,6 +31,12 @@ import { checkPlan, markTaskDone } from "./planTools";
  *      fake-note.txt in the working folder.
  *   5. A chat message with the words "fake slow" keeps working for about
  *      a minute, step by step, so a test can press Stop while it works.
+ *   6. A chat message with the words "fake run" runs a pretend command
+ *      for about ten seconds: it prints 200 lines as it goes - more than
+ *      a running command's live output keeps, so near the end the front
+ *      of it is cut, as with a real runtime - then shows an Edit call
+ *      with long old and new texts. Nothing runs and no file
+ *      changes - it is for checking how long tool texts are shown.
  *
  * Every file it writes goes through the host's permission check first,
  * like a real runtime's edit. At a level that asks, the person gets a
@@ -55,6 +62,12 @@ export const FAKE_SLOW_WORDS = "fake slow";
 
 /** How many steps a "fake slow" turn waits: a minute at the normal step. */
 const SLOW_STEPS = 240;
+
+/** The words in a chat message that make the fake run its pretend command - see {@link FakeSession.runCommand}. */
+export const FAKE_RUN_WORDS = "fake run";
+
+/** How many lines the pretend command prints, five each step. */
+export const FAKE_RUN_LINES = 200;
 
 /** The one question the fake asks, and its two answers. */
 export const FAKE_QUESTION = "Fake runtime question: which answer should go into the document?";
@@ -194,6 +207,12 @@ class FakeSession implements AgentSession {
                     return;
                 }
 
+                if (message.prompt.toLowerCase().includes(FAKE_RUN_WORDS)) {
+
+                    await this.runCommand(live);
+                    return;
+                }
+
                 if (message.prompt.toLowerCase().includes(FAKE_SLOW_WORDS)) {
 
                     for (let step = 0; step < SLOW_STEPS && live(); step++)
@@ -275,6 +294,70 @@ class FakeSession implements AgentSession {
         this.wrote(note, FAKE_NOTE);
 
         this.say(`Wrote ${FAKE_NOTE}.`);
+    }
+
+    /**
+     * A pretend command, as a real runtime's long command looks: what it
+     * prints so far, five lines a step, then all of it at the end. Then
+     * an Edit call with long old and new texts. Nothing runs and no file
+     * changes. Each call has an id, as a real runtime's does.
+     */
+    private async runCommand(live: () => boolean): Promise<void> {
+
+        const command = "npm run build";
+        const tool = `Executing '${command}'`;
+        const callId = `fake-run-${globalThis.crypto.randomUUID()}`;
+
+        this.emit({ kind: "tool.start", name: "fake.tool", raw: undefined, tool, callId, detail: `command=${command}`, wholeInput: { command, description: "Build the project" } });
+
+        // Cut and slowed down the same way as a real runtime's. The 200
+        // lines are longer than what it keeps, so the end of the run shows
+        // a cut output.
+        const output = new LiveOutput();
+        let printed = "";
+        let step = "";
+
+        output.start(callId);
+
+        for (let line = 1; line <= FAKE_RUN_LINES; line++) {
+
+            step += `build step ${line} of ${FAKE_RUN_LINES} - compiled src/part${line}.ts\n`;
+
+            if (line % 5 !== 0)
+                continue;
+
+            if (!live())
+                return;
+
+            printed += step;
+
+            const text = output.print(callId, step, "append");
+            const linesCut = output.linesCut(callId);
+
+            step = "";
+
+            if (text)
+                this.emit({ kind: "tool.output", name: "fake.output", raw: undefined, tool, callId, text, ...(linesCut !== undefined ? { linesCut } : {}) });
+
+            await this.wait();
+        }
+
+        output.end(callId);
+
+        this.emit({ kind: "tool.end", name: "fake.tool", raw: undefined, tool, callId, success: true, detail: `build step 1 of ${FAKE_RUN_LINES}...`, wholeOutput: printed });
+
+        const file = path.resolve(this.config.workingDirectory, "app.js");
+        const lines = (word: string) => Array.from({ length: 15 }, (_, index) => `const ${word}${index + 1} = ${index + 1};`).join("\n");
+        const editId = `fake-edit-${globalThis.crypto.randomUUID()}`;
+
+        this.emit({
+            kind: "tool.start", name: "fake.tool", raw: undefined, tool: `Editing ${file}`, callId: editId,
+            detail: `file_path=${file}`,
+            wholeInput: { file_path: file, old_string: lines("old"), new_string: lines("new") }
+        });
+        this.emit({ kind: "tool.end", name: "fake.tool", raw: undefined, tool: `Editing ${file}`, callId: editId, success: true, wholeOutput: "Pretend edit - no file was changed." });
+
+        this.say("Fake answer, after a pretend command and a pretend edit.");
     }
 
     /** The Write call of `file`, as our permission check and the person's hooks see it. */

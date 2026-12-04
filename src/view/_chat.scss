@@ -395,6 +395,85 @@
     color: var(--color-text-muted);
 }
 
+// A long text in an opened call: its first lines, how many are left out,
+// its last lines, and the button that opens all of it (toolKinds.tsx).
+.chat-tool-kept {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-xs);
+    min-width: 0;
+}
+
+.chat-tool-kept__gap {
+    padding: 2px var(--spacing-sm);
+    border-left: 2px dashed var(--color-border);
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+}
+
+.chat-tool-kept__foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacing-sm);
+    margin-top: var(--spacing-xs);
+    font-family: var(--font-family-sans, inherit);
+    font-size: var(--font-size-xs);
+    color: var(--color-text-secondary);
+}
+
+// A watched command in the drawer's Run tab: its name and state on top,
+// what it prints under it, scrolled to the end as it comes.
+.chat-run {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.chat-run__head {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-sm);
+    padding: var(--spacing-xs) var(--spacing-sm);
+    border-bottom: 1px solid var(--color-border);
+    font-size: var(--font-size-sm);
+}
+
+.chat-run__title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--font-family-mono);
+}
+
+.chat-run__state {
+    color: var(--color-text-secondary);
+}
+
+.chat-run__out {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: var(--spacing-xs) var(--spacing-sm);
+}
+
+// Above the oldest turn drawn: the button that draws earlier ones.
+.chat-view__earlier {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--spacing-sm);
+    margin-bottom: var(--spacing-md);
+}
+
+.chat-view__earlier-count {
+    font-size: var(--font-size-xs);
+    color: var(--color-text-muted);
+}
+
 // A short word from the compose box under it - a file refused as too
 // large. Gone after a few seconds (see ComposeBox).
 .chat-compose__notice {

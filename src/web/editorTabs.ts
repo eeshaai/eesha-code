@@ -1,4 +1,4 @@
-import type { GitDiffAsk, ToPage } from "../server/protocol";
+import type { GitDiffAsk, ToolTextAsk, ToPage } from "../server/protocol";
 
 /*
  * The editor tabs: what is open, in what order, and which tab shows; the
@@ -30,7 +30,15 @@ export type TabWhat =
      * tab per spec. `folder`: the workspace folder it is in, when that is
      * not the main one.
      */
-    | { kind: "spec"; workspace: string; spec: string; folder?: string };
+    | { kind: "spec"; workspace: string; spec: string; folder?: string }
+
+    /**
+     * One whole text of a chat's tool call - what it returned, one
+     * argument it was given, or an edit's old text against its new one -
+     * read from the file kept beside the chat. `subject`: the call as its
+     * row names it ("Run npm test").
+     */
+    | { kind: "tool"; chatId: string; callId: string; ask: ToolTextAsk; subject: string };
 
 export interface EditorTab {
 
@@ -75,7 +83,57 @@ export function tabId(what: TabWhat): string {
 
         case "spec":
             return `spec:${what.workspace}|${what.folder ?? ""}|${what.spec}`;
+
+        case "tool":
+            return `tool:${what.chatId}|${what.callId}|${toolTextKey(what.ask)}`;
     }
+}
+
+/** Which text of a call a tool tab shows, as one string. */
+function toolTextKey(ask: ToolTextAsk): string {
+
+    switch (ask.part) {
+
+        case "output":
+            return "output";
+
+        case "input":
+            return `input|${ask.arg}`;
+
+        case "diff":
+            return `diff|${ask.before}|${ask.after}`;
+    }
+}
+
+/**
+ * A tool tab's name: what it shows, then the call - "Output: Run npm
+ * test". A call on a file names only the file, as a file's own tab does:
+ * "Diff: Edit app.js". `whole`: the call as its row names it, path and
+ * all - for the tab's hover text.
+ */
+export function toolTabTitle(ask: ToolTextAsk, subject: string, whole = false): string {
+
+    const call = whole ? subject : shortSubject(subject);
+
+    switch (ask.part) {
+
+        case "output":
+            return `Output: ${call}`;
+
+        case "input":
+            return `${ask.arg}: ${call}`;
+
+        case "diff":
+            return `Diff: ${call}`;
+    }
+}
+
+/** "Edit C:\work\src\app.js" as "Edit app.js". Any other call - a command - as it is. */
+function shortSubject(subject: string): string {
+
+    const file = /^(Read|Write|Edit|List) (.+)$/.exec(subject);
+
+    return file ? `${file[1]} ${file[2].split(/[\\/]/).filter(Boolean).pop() ?? file[2]}` : subject;
 }
 
 /**

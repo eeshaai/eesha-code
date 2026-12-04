@@ -4,6 +4,7 @@ import { LogLine, RuntimeCommand, TurnChanges } from "../../core/models/run";
 import type { BackgroundItem, PromptRef, SavedAnswerRow, SentToolSelection, ToChatHost, ToChatView, ToolsetChoice } from "../../shared/chatMessages";
 import type { SentFile } from "../../shared/composeFiles";
 import type { ComposeHandover, ComposeTools } from "../ChatView";
+import type { ToolTextAsk } from "./toolKinds";
 import { HandoverModal, runtimeLabel, turnStatus, usageFrom } from "../ChatView";
 import SessionPanel, { type SessionExtras } from "./SessionPanel";
 import BackgroundStrip from "./BackgroundStrip";
@@ -121,15 +122,21 @@ export function promptIndexOf(lines: readonly LogLine[], entryIds: readonly stri
  *                    the page took it for itself (a page command such
  *                    as `>spec>new`), so nothing is drawn and nothing
  *                    goes to the agent.
+ * @param onOpenToolText Opens one whole text of a tool call in the
+ *                    editor - see `ChatViewProps.onOpenToolText`.
+ * @param onWatch     A command was picked to watch in `side.run`, or
+ *                    the watched one is gone - see `ChatViewProps.onWatch`.
  */
-export default function ChatPane({ emptyText, side, footer, onProgress, onAllChanges, sessionExtras, onAgentFiles, onTurnMessages, variant, takeSend, composeTop }: {
+export default function ChatPane({ emptyText, side, footer, onProgress, onAllChanges, sessionExtras, onAgentFiles, onTurnMessages, variant, takeSend, composeTop, onOpenToolText, onWatch }: {
     emptyText: string;
+    onOpenToolText?(callId: string, ask: ToolTextAsk, subject: string): void;
+    onWatch?(watching: boolean): void;
 
     /** Drawn first above the message box, always - the work item line of a workspace with its own worktree. */
     composeTop?: React.ReactNode;
     takeSend?(text: string): boolean;
     variant?: boolean;
-    side: { logs?: HTMLElement; changes?: HTMLElement; details?: HTMLElement; jobs?: HTMLElement; footer?: HTMLElement };
+    side: { logs?: HTMLElement; changes?: HTMLElement; details?: HTMLElement; jobs?: HTMLElement; footer?: HTMLElement; run?: HTMLElement };
     footer?: { open?: string; onOpen(key: string | undefined): void; jobsShown: boolean; onJobs(): void };
     onProgress?(progress: ChatProgress): void;
     onAllChanges?(): void;
@@ -476,6 +483,9 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
                 onStop={() => post({ type: "cancel" })}
                 onCompact={variant ? undefined : () => post({ type: "compact" })}
                 onStopCommand={(callId, reason) => post({ type: "stopCommand", callId, ...(reason ? { reason } : {}) })}
+                onOpenToolText={onOpenToolText}
+                runHost={side.run}
+                onWatch={onWatch}
                 stopTitle="Stop the agent"
                 composeDraft={draft}
                 onComposeDraftChange={setDraft}

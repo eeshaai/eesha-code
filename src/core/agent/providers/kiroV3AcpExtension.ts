@@ -1,5 +1,5 @@
 import type { ContextPart, McpServerState } from "../../models/run";
-import { DELTA_INTERVAL_MS, type AgentEvent } from "../AgentSession";
+import type { AgentEvent } from "../AgentSession";
 import type { AcpPermissionToolCall } from "./acpApproval";
 import type { AcpExtension, AcpExtensionSession, AcpExtensionTurn, AcpSessionSetup } from "./acpExtensions";
 import { isWebAddress } from "../../process/openInBrowser";
@@ -76,8 +76,6 @@ export const KIRO_V3_JOB_MOVE = "_kiro/job/moveToBackground";
 
 export const KIRO_V3_JOB_CANCEL = "_kiro/job/cancel";
 
-const TOOL_CALL_UPDATE = "tool_call_update";
-
 /** Session notes this file keeps - see `AcpExtensionTurn.note`. */
 const HELD = "kiro.v3.held";
 const PARTS = "kiro.v3.parts";
@@ -91,16 +89,13 @@ const STARTED = "kiro.v3.started";
 const STEERING = "kiro.v3.steering";
 const SIGN_IN_ASKED = "kiro.v3.signIn.asked";
 const SIGN_IN_OPENED = "kiro.v3.signIn.opened";
-const SHELL_OUTPUT = "kiro.v3.shell.output";
-const SHELL_ENDED = "kiro.v3.shell.ended";
 
 export const kiroV3Extension: AcpExtension = {
 
     vendor: "Kiro (v3 engine)",
 
     updates: {
-        [KIRO_V3_INFO]: (update, turn) => readKiroV3Info(update, turn),
-        [TOOL_CALL_UPDATE]: (update, turn) => endKiroV3ShellOutput(update, turn)
+        [KIRO_V3_INFO]: (update, turn) => readKiroV3Info(update, turn)
     },
 
     notifications: {
@@ -118,6 +113,8 @@ export const kiroV3Extension: AcpExtension = {
     // while it runs only to a client that says `streamingShellContent` -
     // see {@link readKiroV3ShellOutput}.
     clientMeta: { kiro: { openExternalUrl: true, streamingShellContent: true } },
+
+    liveOutput: true,
 
     requests: {
         [KIRO_V3_OPEN_URL]: (params, session) => openKiroV3SignInPage(params, session)
@@ -1158,15 +1155,6 @@ export async function askKiroV3Usage(session: AcpExtensionSession): Promise<Agen
     return account ? accountNotice(KIRO_V3_USAGE, result, account) : undefined;
 }
 
-/** How much of one command's output is kept and shown - the newest part. Same as Copilot's. */
-const SHELL_OUTPUT_LIMIT = 8000;
-
-/** One running command's output so far, and when it was last shown. */
-interface ShellOutput {
-    text: string;
-    shown: number;
-}
-
 /**
  * `_kiro/tools/content_chunk` - a running command's output, piece by
  * piece: `{ sessionId, toolCallId, content: { type: "content", content:
@@ -1181,89 +1169,27 @@ interface ShellOutput {
  * with a note saying so. `toolCallId` is the same id the `tool_call`
  * had, so the output goes on that row.
  *
- * Shown as the call's live output: everything so far, the newest
- * {@link SHELL_OUTPUT_LIMIT} characters, at most once each
- * {@link DELTA_INTERVAL_MS} - like Copilot's. A piece that comes after
- * the call ended (Kiro also uses this for a command moved to the
- * background) is dropped.
+ * Joined, cut and slowed down by the session (`AcpExtensionTurn.print`),
+ * the same as every runtime's live output. A piece that comes after the
+ * call ended (Kiro also uses this for a command moved to the background)
+ * is dropped there.
  *
  * Exported for tests.
  */
-export function readKiroV3ShellOutput(params: unknown, turn: AcpExtensionTurn, now = Date.now()): AgentEvent | undefined {
+export function readKiroV3ShellOutput(params: unknown, turn: AcpExtensionTurn): AgentEvent | undefined {
 
     const { toolCallId, content } = (params ?? {}) as { toolCallId?: unknown; content?: { content?: { type?: unknown; text?: unknown } } };
 
     const callId = textOf(toolCallId);
     const piece = content?.content?.type === "text" ? content.content.text : undefined;
 
-    if (!callId || typeof piece !== "string" || !piece || shellEnded(turn).has(callId))
+    if (!callId || typeof piece !== "string")
         return undefined;
 
-    const outputs = shellOutputs(turn);
-    const before = outputs.get(callId);
-    const grown = (before?.text ?? "") + piece;
-    const text = grown.length > SHELL_OUTPUT_LIMIT ? grown.slice(-SHELL_OUTPUT_LIMIT) : grown;
+    const text = turn.print(callId, piece, "append");
+    const linesCut = turn.linesCut(callId);
 
-    if (before && now - before.shown < DELTA_INTERVAL_MS) {
-
-        before.text = text;
-
-        return undefined;
-    }
-
-    outputs.set(callId, { text, shown: now });
-
-    return { name: KIRO_V3_SHELL_OUTPUT, raw: params, kind: "tool.output", callId, text };
-}
-
-/**
- * A `tool_call_update` that ends a call: its output so far is dropped,
- * and any piece that still comes for it is ignored. The engine's own
- * handling of the update shows the end. Never an event of its own.
- *
- * Exported for tests.
- */
-export function endKiroV3ShellOutput(update: unknown, turn: AcpExtensionTurn): undefined {
-
-    const { toolCallId, status } = (update ?? {}) as { toolCallId?: unknown; status?: unknown };
-
-    const callId = textOf(toolCallId);
-
-    if (callId && (status === "completed" || status === "failed" || status === "cancelled")) {
-
-        shellOutputs(turn).delete(callId);
-        shellEnded(turn).add(callId);
-    }
-
-    return undefined;
-}
-
-/** This session's running commands' output, by call id. */
-function shellOutputs(turn: AcpExtensionTurn): Map<string, ShellOutput> {
-
-    const kept = turn.noted(SHELL_OUTPUT);
-
-    if (kept instanceof Map)
-        return kept as Map<string, ShellOutput>;
-
-    const made = new Map<string, ShellOutput>();
-
-    turn.note(SHELL_OUTPUT, made);
-
-    return made;
-}
-
-/** This session's ended calls' ids. */
-function shellEnded(turn: AcpExtensionTurn): Set<string> {
-
-    const kept = turn.noted(SHELL_ENDED);
-
-    if (kept instanceof Set)
-        return kept as Set<string>;
-
-    const made = new Set<string>();
-
-    turn.note(SHELL_ENDED, made);
-
-    return made;
+    return text
+        ? { name: KIRO_V3_SHELL_OUTPUT, raw: params, kind: "tool.output", callId, text, ...(linesCut !== undefined ? { linesCut } : {}) }
+        : undefined;
 }

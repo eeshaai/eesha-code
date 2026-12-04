@@ -447,11 +447,42 @@ export interface LogMeta {
     /** What the call was given (`tool.start`), or why it failed and what came back (`tool.end`). */
     detail?: string;
 
+    /**
+     * On a `tool.start` line: the call's arguments, whole, as the runtime
+     * sent them. Only on the line's way to the file: `keepToolTexts`
+     * turns them into `args`, puts a long one in a file of its own, and
+     * leaves this out. The chat's file and the page never hold it.
+     */
+    wholeInput?: unknown;
+
+    /** On a `tool.end` line: everything the call returned, as text. Kept as `returned`, the same way as `wholeInput`. */
+    wholeOutput?: string;
+
+    /** On a `tool.start` line: each argument the call was given - see {@link ToolText}. */
+    args?: ToolArg[];
+
+    /** On a `tool.end` line: what the call returned - see {@link ToolText}. */
+    returned?: ToolText;
+
     /** The vendor's own verdict on a finished call. */
     ok?: boolean;
 
     /** How long a finished call took, in milliseconds. */
     ms?: number;
+
+    /**
+     * On a `tool.start` line: false when the runtime sends no output
+     * while the call runs, so the page notes it on a running command.
+     * Left out otherwise.
+     */
+    liveOutput?: boolean;
+
+    /**
+     * On a `tool.output` line: how many lines were cut from the front of
+     * its text, so the page numbers the lines it shows by where they sit
+     * in all the call printed. Left out when that is not known.
+     */
+    linesCut?: number;
 
     /**
      * This line replaces the last one like it rather than joining the
@@ -532,6 +563,33 @@ export interface TurnChanges {
      * the counts were kept.
      */
     files: { path: string; status: "added" | "modified" | "deleted"; added?: number; removed?: number }[];
+}
+
+/**
+ * Some text of a tool call - one argument it was given, or what it
+ * returned - as a chat keeps it. A short text is kept whole. A long one
+ * keeps only its first and last lines here; the whole text is in a file
+ * of its own beside the chat's file (see `core/events/toolTexts.ts`),
+ * which the chat opens in the editor.
+ */
+export interface ToolText {
+
+    /** The whole text when it has 10 lines or fewer. Otherwise its first 3 lines. */
+    head: string;
+
+    /** Its last 3 lines - only on a text that was cut. */
+    tail?: string;
+
+    /** How many lines the whole text has. */
+    lines: number;
+}
+
+/** One argument a tool call was given. */
+export interface ToolArg {
+
+    name: string;
+
+    text: ToolText;
 }
 
 /** One choice the agent offered with a question. */

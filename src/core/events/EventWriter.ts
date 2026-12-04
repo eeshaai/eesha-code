@@ -3,6 +3,7 @@ import * as path from "path";
 
 import { LogLine } from "../models/run";
 import { ControlKind, EVENTS_VERSION, RunEvent, parseEvents } from "./runEvents";
+import { keepToolTexts } from "./toolTexts";
 
 /**
  * Appends a run's events to its file, and reads one back.
@@ -37,15 +38,33 @@ export class EventWriter {
         private readonly failed?: (error: unknown) => void
     ) { }
 
-    /** One log line, as the run produced it. Ephemeral lines are dropped here rather than at every caller. */
-    public log(line: LogLine): void {
+    /**
+     * One log line, as the run produced it. Ephemeral lines are dropped
+     * here rather than at every caller.
+     *
+     * Returns the line as it was written down: a tool call's whole input
+     * and output cut to the short form the file keeps, the long texts in
+     * files of their own (see `keepToolTexts`). The caller hands the page
+     * this one, so the page and a reopen draw the same thing.
+     */
+    public log<T extends LogLine>(line: T): T {
 
         if (line.ephemeral)
-            return;
+            return line;
 
-        const { ownerId, at, stream, text, ...meta } = line;
+        const kept = keepToolTexts(line, this.filePath, this.failed);
+
+        const { ownerId, at, stream, text, ...meta } = kept;
 
         this.append({ ...meta, at, ownerId, stream, text });
+
+        return kept;
+    }
+
+    /** The file this writer writes - where its calls' whole texts are found, beside it (see `toolTexts.ts`). */
+    public get file(): string {
+
+        return this.filePath;
     }
 
     /** One of the file's own punctuation lines - see {@link ControlKind}. */

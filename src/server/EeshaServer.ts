@@ -43,6 +43,7 @@ import { deleteInKiro, KiroList, kiroSessionOf, renameInKiro } from "./kiroList"
 import { eeshaPath, readJson } from "./paths";
 import { isListAnswer, listAnswerText, rowAsk } from "./chatRowAsk";
 import { chatEventsPath, eventsRoot } from "../core/events/eventFile";
+import { readToolText, toolTextsFolder } from "../core/events/toolTexts";
 import { levelsOf, writeLevel } from "../chat/permissionLevels";
 import { AiOptions, ALIAS_LIMIT, ALREADY_ANSWERED, API, ChatInfo, ChatMark, ChatRow, type CopyStyleAsk, EVAL_TEXT_MAX, EVAL_VARIANTS_MAX, type EvalFileChange, type EvalReport, type EvalRow, type EvalVariantReport, type EvalView, folderKey, isChatMark, type KiroRow, type NewSpecAsk, PromptRequest, SessionInfo, SettingsChange, ToPage, type UpgradedView, sessionBranchName, type Workspace, type WorkspaceLink, type WorkspaceWorktree, workspaceKey, worktreeOpen, type WriteStyleAsk } from "./protocol";
 import { placeProblem, placeRoots, type SddServer, SddSpecs, specProblem } from "./sddSpecs";
@@ -2066,6 +2067,32 @@ export class EeshaServer implements HostServer, SddServer {
                 return sendJson(response, 200, readShown(file));
             }
 
+            case API.toolText: {
+
+                const entry = this.tabOf(body.view)?.chat;
+
+                if (!entry)
+                    return sendJson(response, 409, { problem: "This tab shows no session - reload the page." });
+
+                const chatId = typeof body.chatId === "string" ? body.chatId : "";
+                const callId = typeof body.callId === "string" ? body.callId : "";
+                const part = body.part === "input" || body.part === "output" ? body.part : undefined;
+                const arg = typeof body.arg === "string" ? body.arg : undefined;
+
+                // A chat of this tab's history, by its id: the id is made
+                // safe as a file name, so it cannot point anywhere else.
+                const events = chatId ? chatEventsPath(entry.host.historyKey(), chatId) : undefined;
+
+                if (!events || !callId || !part || !fs.existsSync(events))
+                    return sendJson(response, 404, { problem: "That session is not here any more." });
+
+                const text = readToolText(events, callId, part, arg);
+
+                return sendJson(response, 200, text === undefined
+                    ? { problem: "The whole text of this tool call was not kept - only what the chat shows." }
+                    : { text });
+            }
+
             case API.shells: {
 
                 // The machines this tab's workspace offers (docs/phase-2/6-machines.md) - none with the phase2 flag off.
@@ -3472,6 +3499,7 @@ export class EeshaServer implements HostServer, SddServer {
                 await fs.promises.rm(evalCopyDir(name, variant.name), remove);
                 await fs.promises.rm(evalScratchDir(name, variant.name), remove);
                 await fs.promises.rm(chatEventsPath(evalDir(name), variant.chatId), { force: true, maxRetries: 5, retryDelay: 200 });
+                await fs.promises.rm(toolTextsFolder(chatEventsPath(evalDir(name), variant.chatId)), remove);
 
             } catch (error) {
 
@@ -3571,6 +3599,7 @@ export class EeshaServer implements HostServer, SddServer {
                 await fs.promises.rm(old, remove);
                 await fs.promises.rm(evalScratchDir(name, variant.name), remove);
                 await fs.promises.rm(chatEventsPath(evalDir(name), variant.chatId), { force: true, maxRetries: 5, retryDelay: 200 });
+                await fs.promises.rm(toolTextsFolder(chatEventsPath(evalDir(name), variant.chatId)), remove);
 
             } catch (error) {
 

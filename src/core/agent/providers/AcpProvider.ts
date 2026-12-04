@@ -49,6 +49,7 @@ import {
     PendingAsk,
     stoppedCommandText
 } from "../AgentSession";
+import { LiveOutput, LiveOutputPiece } from "../liveOutput";
 
 /**
  * Any agent that speaks the Agent Client Protocol, as an
@@ -699,7 +700,13 @@ export class AcpProvider implements AgentProvider {
             //
             // The extensions' own `_meta` goes with it - how a vendor's
             // extras are asked for (Copilot CLI's event feed).
-            const clientMeta = Object.assign({}, ...extensions.map(extension => extension.clientMeta ?? {})) as Record<string, unknown>;
+            //
+            // And, for every agent, the ask for a running command's
+            // output as terminal output - see `readTerminalOutput`. An
+            // agent that does not know the key ignores it.
+            const clientMeta = Object.assign(
+                { [TERMINAL_OUTPUT_DELTA]: true },
+                ...extensions.map(extension => extension.clientMeta ?? {})) as Record<string, unknown>;
 
             const clientCapabilities = {
                 ...(ask ? { elicitation: ELICITATION_CAPABILITIES } : {}),
@@ -955,6 +962,77 @@ export function withToolName(
     const toolName = extensions.map(extension => extension.toolName?.(toolCall)).find(Boolean);
 
     return toolName ? { ...event, toolName } : event;
+}
+
+/**
+ * The `clientCapabilities._meta` key that asks an agent to send a
+ * running command's output as terminal output - see
+ * {@link readTerminalOutput}. claude-agent-acp sends it only when asked
+ * with this key (read from its 0.109.0 code).
+ */
+const TERMINAL_OUTPUT_DELTA = "terminal_output_delta";
+
+/**
+ * A running command's output from a `tool_call_update`, for an agent
+ * that was asked with {@link TERMINAL_OUTPUT_DELTA}. It sits in the
+ * update's `_meta`, as `{ terminal_id, data }`:
+ *
+ * 1. `terminal_output_delta` - only the new text.
+ * 2. `terminal_output` - everything so far. claude-agent-acp also sends
+ *    this once the command ends, with the whole output.
+ *
+ * Undefined when the update carries neither.
+ *
+ * Exported for tests.
+ */
+export function readTerminalOutput(update: unknown): { piece: string; how: LiveOutputPiece } | undefined {
+
+    const meta = (update as { _meta?: unknown } | undefined)?._meta;
+
+    if (!meta || typeof meta !== "object")
+        return undefined;
+
+    const dataOf = (value: unknown): string | undefined => {
+
+        const data = value && typeof value === "object" ? (value as { data?: unknown }).data : undefined;
+
+        return typeof data === "string" ? data : undefined;
+    };
+
+    const delta = dataOf((meta as Record<string, unknown>)[TERMINAL_OUTPUT_DELTA]);
+
+    if (delta !== undefined)
+        return { piece: delta, how: "append" };
+
+    const whole = dataOf((meta as Record<string, unknown>).terminal_output);
+
+    return whole !== undefined ? { piece: whole, how: "replace" } : undefined;
+}
+
+/**
+ * A `tool.start` marked with whether the call's output will come while
+ * it runs. Yes when:
+ *
+ * 1. one of the runtime's extensions reads the vendor's own messages for
+ *    it (`AcpExtension.liveOutput`: Kiro v3, Copilot CLI), or
+ * 2. the `tool_call` names a terminal in `_meta.terminal_info` - the
+ *    agent will send terminal output (see {@link readTerminalOutput});
+ *    claude-agent-acp does this for each command.
+ *
+ * No otherwise, which puts the "not supported" note on a running command.
+ *
+ * Exported for tests.
+ */
+export function withLiveOutput(
+    event: Extract<AgentEvent, { kind: "tool.start" }>,
+    toolCall: unknown,
+    extensions: readonly AcpExtension[]
+): Extract<AgentEvent, { kind: "tool.start" }> {
+
+    const meta = (toolCall as { _meta?: unknown } | undefined)?._meta;
+    const terminal = !!meta && typeof meta === "object" && !!(meta as { terminal_info?: unknown }).terminal_info;
+
+    return { ...event, liveOutput: terminal || extensions.some(extension => extension.liveOutput) };
 }
 
 /**
@@ -2285,6 +2363,8 @@ export class AcpAgentSession implements AgentSession {
         charge: (spend, note, calls) => this.translator.charge(spend, note, calls),
         note: (key, value) => { this.notes.set(key, value); },
         noted: key => this.notes.get(key),
+        print: (callId, piece, how) => this.translator.print(callId, piece, how),
+        linesCut: callId => this.translator.linesCut(callId),
         request: (method, params) => this.ctx.request(method, params),
         prompt: text => this.answerTo(text),
 
@@ -3232,7 +3312,7 @@ ${message.prompt}` };
 
             const translated = this.translator.translate(message.update);
             const event = translated?.kind === "tool.start"
-                ? withToolName(translated, message.update as AcpPermissionToolCall, this.extensions)
+                ? withToolName(withLiveOutput(translated, message.update, this.extensions), message.update as AcpPermissionToolCall, this.extensions)
                 : translated;
 
             if (event)
@@ -3522,6 +3602,44 @@ export function acpFailureReason(content: unknown, rawOutput: unknown): string |
 }
 
 /**
+ * Everything a finished ACP call returned, as text, never cut - what an
+ * opened row shows. The text the agent wrote in `content` first, as
+ * {@link acpFailureReason} reads it; else `rawOutput`, a string as it is
+ * and anything else as indented JSON. Nothing when it sent neither.
+ *
+ * Exported for tests.
+ */
+export function acpOutputText(content: unknown, rawOutput: unknown): string | undefined {
+
+    const written = Array.isArray(content)
+        ? content
+            .map(block => (block as { type?: unknown; content?: { text?: unknown } } | undefined)?.type === "content"
+                ? asText((block as { content?: { text?: unknown } }).content?.text)
+                : "")
+            .filter(text => text.trim())
+            .join("\n")
+        : "";
+
+    if (written)
+        return written;
+
+    if (rawOutput === undefined || rawOutput === null)
+        return undefined;
+
+    if (typeof rawOutput === "string")
+        return rawOutput || undefined;
+
+    try {
+
+        return JSON.stringify(rawOutput, undefined, 2) || undefined;
+
+    } catch {
+
+        return undefined;
+    }
+}
+
+/**
  * ACP's `session/update` in the engine's terms.
  *
  * Buffers `agent_message_chunk` / `agent_thought_chunk` text per turn
@@ -3582,6 +3700,28 @@ export class AcpEventTranslator {
 
     /** Tool calls in flight, by ACP's own `toolCallId` - the name a completion update does not always repeat. */
     private readonly calls = new Map<string, { tool: string; started: number }>();
+
+    /**
+     * What running calls printed so far - from terminal output in a
+     * standard update (see `readTerminalOutput`) and from a vendor's own
+     * message, handed in by its extension through {@link print}.
+     */
+    private readonly live = new LiveOutput(() => this.now());
+
+    /**
+     * Adds what a running call printed and returns everything so far when
+     * it is time to show it - see `AcpExtensionTurn.print`.
+     */
+    print(callId: string, piece: string, how: LiveOutputPiece): string | undefined {
+
+        return this.live.print(callId, piece, how);
+    }
+
+    /** How many lines were cut from the front of what {@link print} last gave - see `AcpExtensionTurn.linesCut`. */
+    linesCut(callId: string): number | undefined {
+
+        return this.live.linesCut(callId);
+    }
 
     /**
      * The last cost `usage_update` reported, already formatted.
@@ -3782,8 +3922,11 @@ export class AcpEventTranslator {
                 const tool = (asText(update.kind) === "execute" ? toolLabel("shell", update.rawInput) : undefined)
                     ?? toolTitle(asText(update.title) || asText(update.kind) || "tool", update.rawInput);
 
-                if (toolCallId)
+                if (toolCallId) {
+
                     this.calls.set(toolCallId, { tool, started: Date.now() });
+                    this.live.start(toolCallId);
+                }
 
                 const detail = describeArguments(update.rawInput) || asText(update.title) || undefined;
                 const path = toolPath(update);
@@ -3796,33 +3939,63 @@ export class AcpEventTranslator {
                     ...(toolCallId ? { callId: toolCallId } : {}),
                     ...(detail ? { detail } : {}),
                     ...(path ? { path } : {}),
-                    call: JSON.stringify(update)
+                    call: JSON.stringify(update),
+                    ...(update.rawInput !== undefined && update.rawInput !== null ? { wholeInput: update.rawInput } : {})
                 };
             }
 
             case "tool_call_update": {
 
                 const status = asText(update.status);
-
-                // An update that is not a terminal status is a live
-                // content/output revision on a call already logged as
-                // started - not worth a second log line each time one
-                // arrives, the same call `CopilotEventTranslator` makes
-                // for `tool.execution_progress`.
-                if (status !== "completed" && status !== "failed" && status !== "cancelled")
-                    return undefined;
-
                 const toolCallId = asText(update.toolCallId);
+
+                // A running command's output, for an agent that sends it
+                // as terminal output - see `readTerminalOutput`.
+                const piece = toolCallId ? readTerminalOutput(update) : undefined;
+                const printed = piece ? this.live.print(toolCallId, piece.piece, piece.how) : undefined;
+
+                // Any other update that is not a terminal status is a
+                // content revision on a call already logged as started -
+                // not worth a second log line each time one arrives, the
+                // same call `CopilotEventTranslator` makes for
+                // `tool.execution_progress`.
+                if (status !== "completed" && status !== "failed" && status !== "cancelled") {
+
+                    if (!printed)
+                        return undefined;
+
+                    const running = this.calls.get(toolCallId);
+                    const linesCut = this.live.linesCut(toolCallId);
+
+                    return {
+                        name: "tool_call_update",
+                        raw: update,
+                        kind: "tool.output",
+                        callId: toolCallId,
+                        text: printed,
+                        ...(linesCut !== undefined ? { linesCut } : {}),
+                        ...(running ? { tool: running.tool } : {})
+                    };
+                }
+
                 const call = toolCallId ? this.calls.get(toolCallId) : undefined;
 
                 if (toolCallId)
                     this.calls.delete(toolCallId);
 
+                // What the call printed while it ran. It is the call's
+                // only output when the agent sent it as terminal output:
+                // claude-agent-acp then leaves it out of the end.
+                const ran = toolCallId ? this.live.end(toolCallId) : undefined;
+
                 // A failed call's detail is why it failed, in the words
                 // the agent wrote for a person.
-                const detail = status === "completed"
+                const detail = (status === "completed"
                     ? describeArguments(update.rawOutput)
-                    : acpFailureReason((update as { content?: unknown }).content, update.rawOutput);
+                    : acpFailureReason((update as { content?: unknown }).content, update.rawOutput))
+                    || ran;
+
+                const whole = acpOutputText((update as { content?: unknown }).content, update.rawOutput) || ran;
 
                 return {
                     name: "tool_call_update",
@@ -3832,7 +4005,8 @@ export class AcpEventTranslator {
                     tool: call?.tool ?? "tool",
                     success: status === "completed",
                     ...(detail ? { detail: clip(detail, LINE_LIMIT) } : {}),
-                    ...(call ? { ms: Date.now() - call.started } : {})
+                    ...(call ? { ms: Date.now() - call.started } : {}),
+                    ...(whole ? { wholeOutput: whole } : {})
                 };
             }
 

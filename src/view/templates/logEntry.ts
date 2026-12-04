@@ -1,4 +1,4 @@
-import { AccountUsage, AskOption, AskPermission, ContextUsage, LogAttachment, LogLine, McpServerState, ModelSpend, PlanStep, Spend } from "../../core/models/run";
+import { AccountUsage, AskOption, AskPermission, ContextUsage, LogAttachment, LogLine, McpServerState, ModelSpend, PlanStep, Spend, ToolArg, ToolText } from "../../core/models/run";
 
 /**
  * The one log shape every log view in Eesha Code renders through -
@@ -59,9 +59,21 @@ export interface LogEntry {
 
     detail?: string;
 
+    /** On a `tool.start` entry: each argument as the opened row shows it - see `LogMeta.args`. */
+    args?: ToolArg[];
+
+    /** On a `tool.end` entry: what the call gave back, as the opened row shows it - see `LogMeta.returned`. */
+    returned?: ToolText;
+
     ok?: boolean;
 
     ms?: number;
+
+    /** On a `tool.start` entry: false when the runtime sends no live output - see `LogMeta.liveOutput`. */
+    liveOutput?: boolean;
+
+    /** On a `tool.output` entry: how many lines were cut from the front of its text - see `LogMeta.linesCut`. */
+    linesCut?: number;
 
     /** A notice that replaces the last one like it - see `LogMeta.progress`. */
     progress?: boolean;
@@ -196,8 +208,12 @@ export function entryFromLine(line: LogLine, index: number, fallbackCategory: st
         tool: line.tool,
         callId: line.callId,
         detail: line.detail,
+        args: line.args,
+        returned: line.returned,
         ok: line.ok,
         ms: line.ms,
+        liveOutput: line.liveOutput,
+        linesCut: line.linesCut,
         progress: line.progress,
         cost: line.cost,
         models: line.models,

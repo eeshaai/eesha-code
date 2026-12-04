@@ -1025,7 +1025,15 @@ function collect(
                 detail: line.detail,
                 ok: line.ok,
                 ms: line.ms,
+                liveOutput: line.liveOutput,
+                linesCut: line.linesCut,
                 progress: line.progress,
+
+                // A tool call's whole input and output. Only when there
+                // is one: the page's writer keeps them short (see
+                // `keepToolTexts`), and looks for these two keys.
+                ...(line.wholeInput !== undefined ? { wholeInput: line.wholeInput } : {}),
+                ...(line.wholeOutput !== undefined ? { wholeOutput: line.wholeOutput } : {}),
 
                 // What the turn charged and how full the window is.
                 cost: line.cost,

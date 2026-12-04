@@ -465,9 +465,105 @@ function TurnTab({ tab, diff, help }: { tab: EditorTab; diff: TurnDiff; help: Ed
     );
 }
 
+/** One whole text of a chat's tool call, read from the file kept beside the chat. `arg`: of its input, only that argument. */
+async function readToolText(what: ToolWhat, part: "input" | "output", arg?: string): Promise<string> {
+
+    const answer = await bridge.request<{ text?: string; problem?: string }>(API.toolText, {
+        view: bridge.view,
+        chatId: what.chatId,
+        callId: what.callId,
+        part,
+        ...(arg !== undefined ? { arg } : {})
+    });
+
+    if (answer.text === undefined)
+        throw new Error(answer.problem ?? "Could not read the text.");
+
+    return answer.text;
+}
+
+type ToolWhat = Extract<TabWhat, { kind: "tool" }>;
+
+/**
+ * A tool call's whole text: what it returned or one argument it was
+ * given, with Find and line numbers - or an edit's old text against its
+ * new one, as a diff. The chat's row shows only the first and last lines.
+ */
+function ToolTab({ tab, what, help }: { tab: EditorTab; what: ToolWhat; help: EditorHelp }) {
+
+    const [findRequest, setFindRequest] = useState(0);
+    const ask = what.ask;
+
+    // An edit's two texts, read once when the tab shows.
+    const [sides, setSides] = useState<{ before: string; after: string }>();
+    const [problem, setProblem] = useState<string>();
+
+    useEffect(() => {
+
+        if (ask.part !== "diff")
+            return;
+
+        let live = true;
+
+        Promise.all([readToolText(what, "input", ask.before), readToolText(what, "input", ask.after)]).then(
+            ([before, after]) => { if (live) setSides({ before, after }); },
+            (error: Error) => { if (live) setProblem(error.message); });
+
+        return () => { live = false; };
+
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [tab.id]);
+
+    const diffText = useEditorDiffText(sides);
+    const counts = useDiffCounts(sides);
+    const fetchText = useCallback(() => readToolText(what, ask.part === "input" ? "input" : "output", ask.part === "input" ? ask.arg : undefined), [tab.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    const shows = ask.part === "output" ? "Output" : ask.part === "input" ? ask.arg : "Old text against new text";
+
+    return (
+        <EditorView
+            head={(
+                <>
+                    <EditorPath parts={[what.subject, shows]} title={tab.tip} />
+                    {counts ? <DiffCounts added={counts.added} removed={counts.removed} /> : null}
+                    <EditorGap />
+                    {ask.part === "diff"
+                        ? <LayoutSwitch help={help} />
+                        : <EditorIconButton icon="search" label="Find (Ctrl+F)" onClick={() => setFindRequest(value => value + 1)} />}
+                </>
+            )}>
+            {ask.part === "diff"
+                ? (
+                    <EditorDiff
+                        diff={diffText}
+                        problem={problem}
+                        path={what.subject}
+                        layout={help.layout}
+                        beforeLabel="Old text"
+                        afterLabel="New text"
+                        newText="No old text - all of it is new."
+                        noChangeText="The old and new text are the same." />
+                )
+                : (
+                    <EditorFile
+                        // One path per tab, so another tab's text is read
+                        // again. ".txt": the status line says plain text.
+                        path={`${tab.id}.txt`}
+                        fetchContent={fetchText}
+                        find
+                        findRequest={findRequest}
+                        status />
+                )}
+        </EditorView>
+    );
+}
+
 function TabBody({ tab, help }: { tab: EditorTab; help: EditorHelp }) {
 
     const what = tab.what;
+
+    if (what.kind === "tool")
+        return <ToolTab tab={tab} what={what} help={help} />;
 
     if (what.kind === "file")
         return <FileTab path={what.path} help={help} />;

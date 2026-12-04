@@ -259,6 +259,12 @@
     }
 }
 
+// The Run tab: exactly the drawer's height, so the command's name stays
+// on top and only what it printed scrolls (see .chat-run).
+.eesha-drawer__run {
+    height: 100%;
+}
+
 // ---------- the footer (PageFooter.tsx, ChatFooter.tsx) ----------
 
 // A footer item's text: cut short with "…" when long.

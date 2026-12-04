@@ -31,9 +31,14 @@ export type View = "sessions" | "specs" | "files" | "git" | "changes";
 /** The views, top to bottom on the icon bar. */
 export const VIEWS: readonly View[] = ["sessions", "specs", "files", "git", "changes"];
 
-/** A tab of the drawer under the editor: the jobs and wakeups, the log. */
-export type DrawerTab = "jobs" | "logs";
+/**
+ * A tab of the drawer under the editor: the jobs and wakeups, the log,
+ * and a command picked with Watch in drawer. Run shows only while a
+ * command is watched.
+ */
+export type DrawerTab = "jobs" | "logs" | "run";
 
+/** The tabs a reload opens the drawer on again. Not Run: after a reload nothing is watched. */
 export const DRAWER_TABS: readonly DrawerTab[] = ["jobs", "logs"];
 
 /** What of the layout a session keeps for a reload of its browser tab. */

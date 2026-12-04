@@ -117,6 +117,22 @@ export type AgentEvent =
          * asked for can be read whatever the summary made of it.
          */
         call?: string;
+
+        /**
+         * The call's arguments, whole - what an opened row shows, never
+         * cut. `detail` is the same cut to one line. Kept short in the
+         * chat's file, the long ones in files of their own - see
+         * `core/events/toolTexts.ts`.
+         */
+        wholeInput?: unknown;
+
+        /**
+         * Whether the runtime sends this call's output while it runs (a
+         * `tool.output` event). False puts a note on a running command
+         * saying its output comes only when it ends. Left out says
+         * nothing either way, and no note is shown.
+         */
+        liveOutput?: boolean;
     })
 
     /**
@@ -137,6 +153,13 @@ export type AgentEvent =
         kind: "tool.output";
         text: string;
 
+        /**
+         * How many lines were cut from the front of `text`, so its first
+         * line is line `linesCut + 1` of all the call printed - see
+         * `LiveOutput.linesCut`. Left out when that is not known.
+         */
+        linesCut?: number;
+
         /** The call this output belongs to - the same id its start carried. */
         callId?: string;
 
@@ -155,6 +178,13 @@ export type AgentEvent =
         success?: boolean;
         detail?: string;
         ms?: number;
+
+        /**
+         * Everything the call returned, as text, never cut - or, on a
+         * failed call, the whole reason. `detail` is the short form. Kept
+         * the same way as `tool.start`'s `wholeInput`.
+         */
+        wholeOutput?: string;
 
         /** The call this finishes - see `tool.start`'s own note. */
         callId?: string;
@@ -856,11 +886,23 @@ export interface AgentEventLine {
     /** What the call was given (`tool.start`), or why it failed and what came back (`tool.end`). */
     detail?: string;
 
+    /** On a `tool.start` line: the call's arguments, whole - see the `tool.start` event. */
+    wholeInput?: unknown;
+
+    /** On a `tool.end` line: everything the call returned - see the `tool.end` event. */
+    wholeOutput?: string;
+
     /** The vendor's verdict, on a finished call. */
     ok?: boolean;
 
     /** How long a finished call took, in milliseconds. */
     ms?: number;
+
+    /** On a `tool.start` line: false when the runtime sends no output while the call runs - see the `tool.start` event. */
+    liveOutput?: boolean;
+
+    /** On a `tool.output` line: how many lines were cut from the front of its text - see the `tool.output` event. */
+    linesCut?: number;
 
     /** A notice that replaces the last one like it - see the `notice` event. */
     progress?: boolean;
@@ -981,7 +1023,13 @@ export function describeEvent(event: AgentEvent): AgentEventLine | undefined {
 
                 ...(event.callId ? { callId: event.callId } : {}),
 
-                detail: event.detail
+                // Only the "no" is worth carrying: it is what puts the
+                // note on a running command.
+                ...(event.liveOutput === false ? { liveOutput: false } : {}),
+
+                detail: event.detail,
+
+                ...(event.wholeInput !== undefined ? { wholeInput: event.wholeInput } : {})
             };
 
         /*
@@ -997,6 +1045,7 @@ export function describeEvent(event: AgentEvent): AgentEventLine | undefined {
                 stream: "system",
                 ...(event.tool ? { tool: event.tool } : {}),
                 ...(event.callId ? { callId: event.callId } : {}),
+                ...(event.linesCut !== undefined ? { linesCut: event.linesCut } : {}),
                 ephemeral: true
             };
 
@@ -1019,7 +1068,9 @@ export function describeEvent(event: AgentEvent): AgentEventLine | undefined {
                 // `undefined` is "it did not say", which is not the
                 // same as success.
                 ok: event.success,
-                ms: event.ms
+                ms: event.ms,
+
+                ...(event.wholeOutput !== undefined ? { wholeOutput: event.wholeOutput } : {})
             };
 
         case "notice":

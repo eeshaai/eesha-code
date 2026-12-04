@@ -15,7 +15,8 @@ import { CommandBlock } from "./CommandBlock";
 import { type Aliases, baseName, folderName, listOrder, namesOf, NO_ALIASES } from "./chatGroups";
 import { PromptDialog, ReviewDialog, ShortcutsDialog, Toast, Toasts } from "./Dialogs";
 import EditorArea, { type DiffLayout, type EditorHelp } from "./EditorArea";
-import { closeTab, EditorTab, keepTab, NO_TABS, openTab, showTab, tabId, TabsState, TabWhat, type TurnDiff } from "./editorTabs";
+import { closeTab, EditorTab, keepTab, NO_TABS, openTab, showTab, tabId, TabsState, TabWhat, toolTabTitle, type TurnDiff } from "./editorTabs";
+import type { ToolTextAsk } from "../server/protocol";
 import { gitMarks, pathKey, pathParts } from "./fileMarks";
 import { FIRST_TEXT_KEY, firstTextFiles, type FirstTextMessage, firstTextMessage, firstTextValue } from "./firstText";
 import FilesPane from "./FilesPane";
@@ -454,6 +455,10 @@ export default function App() {
     const [logsBody, setLogsBody] = useState<HTMLElement | null>(null);
     const [footerBody, setFooterBody] = useState<HTMLElement | null>(null);
 
+    /** The drawer's Run tab: where the chat draws a command picked with Watch in drawer, and whether one is. */
+    const [runBody, setRunBody] = useState<HTMLElement | null>(null);
+    const [watching, setWatching] = useState(false);
+
     /** What the Session details show that the chat view does not know - read while the window is open. */
     const [sessionInfo, setSessionInfo] = useState<SessionInfo | undefined>();
     const [connectorCards, setConnectorCards] = useState<ConnectorCard[] | undefined>();
@@ -547,6 +552,32 @@ export default function App() {
 
     /** The drawer's Jobs tab: it opens, or the drawer closes when it already shows it. */
     const toggleJobs = useCallback(() => setPanelState(now => pickDrawer(now, "jobs")), []);
+
+    // The chat on screen, read when a tool call's text is opened.
+    const chatNow = useRef(chatId);
+    chatNow.current = chatId;
+
+    /** An opened tool call's Open full output, input or diff: that whole text as a tab. */
+    const openToolText = useCallback((callId: string, ask: ToolTextAsk, subject: string) => {
+
+        const id = chatNow.current;
+
+        if (!id)
+            return;
+
+        open({ kind: "tool", chatId: id, callId, ask, subject }, toolTabTitle(ask, subject), toolTabTitle(ask, subject, true), false);
+    }, [open]);
+
+    /** Watch in drawer: the drawer opens on its Run tab. Nothing watched any more: the tab goes, and the drawer with it when it showed that tab. */
+    const watchCommand = useCallback((on: boolean) => {
+
+        setWatching(on);
+        setPanelState(now => on
+            ? { ...now, drawer: "run" }
+            : now.drawer === "run"
+                ? (({ drawer: _gone, ...rest }) => rest)(now)
+                : now);
+    }, []);
 
     /** "See all changes": the panel shows the AI changes view - every turn's changed files. Already there: it stays. */
     const showChanges = useCallback(() => {
@@ -1795,8 +1826,11 @@ export default function App() {
                                 ...(logsShown && logsBody ? { logs: logsBody } : {}),
                                 ...(sessionOpen && detailsBody ? { details: detailsBody } : {}),
                                 ...(jobsBody ? { jobs: jobsBody } : {}),
-                                ...(footerBody ? { footer: footerBody } : {})
+                                ...(footerBody ? { footer: footerBody } : {}),
+                                ...(runBody ? { run: runBody } : {})
                             }}
+                            onOpenToolText={openToolText}
+                            onWatch={watchCommand}
                             footer={{
                                 ...(footerPop ? { open: footerPop } : {}),
                                 onOpen: setFooterPop,
@@ -2014,7 +2048,8 @@ export default function App() {
             <Drawer
                 tabs={[
                     { key: "jobs", label: "Jobs", ...(progress.background ? { count: progress.background } : {}) },
-                    { key: "logs", label: "Logs" }
+                    { key: "logs", label: "Logs" },
+                    ...(watching ? [{ key: "run", label: "Run" }] : [])
                 ]}
                 active={panelState.drawer ?? "jobs"}
                 onPick={key => setPanelState(now => ({ ...now, drawer: key as DrawerTab }))}
@@ -2029,6 +2064,7 @@ export default function App() {
                 className="eesha-drawer">
                 <div className="eesha-drawer__body" hidden={panelState.drawer !== "jobs"} ref={setJobsBody} />
                 <div className="eesha-drawer__body eesha-logs" hidden={panelState.drawer !== "logs"} ref={setLogsBody} />
+                <div className="eesha-drawer__body eesha-drawer__run" hidden={panelState.drawer !== "run"} ref={setRunBody} />
             </Drawer>
         )
         : null;

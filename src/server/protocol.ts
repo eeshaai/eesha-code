@@ -311,6 +311,18 @@ export interface DiffFrom {
     file: string;
 }
 
+/** Which whole text of a chat's tool call the editor opens - see `API.toolText`. */
+export type ToolTextAsk =
+
+    /** What the call returned. */
+    | { part: "output" }
+
+    /** One argument the call was given - the text a Write wrote, say. */
+    | { part: "input"; arg: string }
+
+    /** An edit: its old text against its new text, two arguments of its input. */
+    | { part: "diff"; before: string; after: string };
+
 export interface GitDiffAsk {
 
     side: "staged" | "changes" | "conflict" | "commit";
@@ -1806,6 +1818,14 @@ export const API = {
     files: "/api/files",
     /** `{ view, path }` → `{ text }` or `{ problem }`. One file's text for the files pane. Only inside the chat's folders. */
     file: "/api/file",
+
+    /**
+     * `{ view, chatId, callId, part, arg? }` → `{ text }` or `{ problem }`.
+     * The whole text of one tool call, for its tab in the editor: `part`
+     * is `input` or `output`, and `arg` picks one argument of the input.
+     * Only a chat of this tab's history. See `core/events/toolTexts.ts`.
+     */
+    toolText: "/api/tool-text",
 
     /**
      * `{ view }` → `{ repos: GitStatus[], problems: { root, problem }[] }`.

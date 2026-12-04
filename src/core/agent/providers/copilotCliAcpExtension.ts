@@ -31,6 +31,10 @@ import { copilotCharge } from "./copilotCharge";
  *   - The `session/prompt` answer's `usage` is a running total for the
  *     session, and its `inputTokens` already holds the cache reads.
  *   - There is no compact request; `/compact` typed as a message runs it.
+ *   - A running command's output comes in the feed as
+ *     `tool.execution_partial_result` (`{ toolCallId, partialOutput }`,
+ *     only the new text), with the same call id as the ACP `tool_call`
+ *     (read from 1.0.80's code; newer builds ship as a native program).
  *
  * Seen on Copilot CLI 1.0.110:
  *
@@ -48,7 +52,7 @@ export const COPILOT_PATH_REQUEST = "Access paths outside trusted directories";
 export const COPILOT_SESSION_EVENT = "github.com/copilot/sessionEvent";
 
 /** The event types asked for - see {@link readCopilotEvent}. */
-export const COPILOT_FEED_EVENTS = ["assistant.usage", "session.compaction_start", "session.compaction_complete"];
+export const COPILOT_FEED_EVENTS = ["assistant.usage", "session.compaction_start", "session.compaction_complete", "tool.execution_partial_result"];
 
 /** Why `/share` and `/export` are refused - see `blockedReasons`. */
 const COPILOT_SHARE_REASON = "it can publish this chat as a GitHub gist, or save it to a file outside this session's folders.";
@@ -84,6 +88,9 @@ export const copilotCliExtension: AcpExtension = {
     notifications: {
         [COPILOT_SESSION_EVENT]: (params, turn) => readCopilotEvent(params, turn)
     },
+
+    // A running command's output, from the feed - see `readCopilotEvent`.
+    liveOutput: true,
 
     turnUsage: (usage, turn) => copilotTurnUsage(usage, turn),
 
@@ -156,6 +163,19 @@ export function readCopilotEvent(params: unknown, turn: AcpExtensionTurn): Agent
             turn.charge(charge, undefined, 1);
 
             return undefined;
+        }
+
+        // What a running command printed, a piece at a time.
+        case "tool.execution_partial_result": {
+
+            const callId = typeof data.toolCallId === "string" ? data.toolCallId : "";
+            const piece = typeof data.partialOutput === "string" ? data.partialOutput : "";
+            const text = turn.print(callId, piece, "append");
+            const linesCut = turn.linesCut(callId);
+
+            return text
+                ? { name: COPILOT_SESSION_EVENT, raw: params, kind: "tool.output", callId, text, ...(linesCut !== undefined ? { linesCut } : {}) }
+                : undefined;
         }
 
         case "session.compaction_start":

@@ -21,6 +21,8 @@ function turn(answer?: (method: string, params: unknown) => Promise<unknown>) {
         charge: () => undefined,
         note: (key: string, value: unknown) => { notes.set(key, value); },
         noted: (key: string) => notes.get(key),
+        print: () => undefined,
+        linesCut: () => undefined,
         request: async (method: string, params: unknown) => {
             requests.push({ method, params });
             return answer ? answer(method, params) : undefined;

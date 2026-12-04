@@ -97,6 +97,7 @@ import {
     isAskTool,
     stoppedCommandText
 } from "../AgentSession";
+import { LiveOutput } from "../liveOutput";
 
 /**
  * GitHub Copilot, as an {@link AgentProvider}.
@@ -449,26 +450,6 @@ export async function knows(
     return { resumed: false, reason: "the lookup did not complete" };
 }
 
-/**
- * How much of a running tool's output is carried, in characters. The
- * tail, so what is on screen is what just happened.
- *
- * Big enough to hold a screenful of a build's output several times
- * over, small enough that republishing it ten times a second costs
- * nothing. The call's own result, which is what gets logged, is
- * unaffected by this.
- */
-const OUTPUT_LIMIT = 8000;
-
-/**
- * The throttle key for one call's output, kept in the same map the
- * message channels use. Prefixed so a call id can never collide with a
- * speaker's channel key - see `bufferKey`.
- */
-function outputKey(callId: string): string {
-
-    return `output|${callId}`;
-}
 
 /**
  * One Copilot conversation.
@@ -1353,8 +1334,8 @@ export class CopilotEventTranslator {
     /** When each buffer last published - see {@link DELTA_INTERVAL_MS}. */
     private readonly lastDelta = new Map<string, number>();
 
-    /** A running call's output so far, by call id. Dropped as the call completes. */
-    private readonly output = new Map<string, string>();
+    /** What running calls printed so far - see {@link printing}. */
+    private readonly live = new LiveOutput(() => this.now());
 
     /**
      * @param now Injected so a test can pin the throttle rather than
@@ -1468,8 +1449,11 @@ export class CopilotEventTranslator {
                 // twice: once as the card, once as a row.
                 const silent = isAskTool(named);
 
-                if (callId)
+                if (callId) {
+
                     this.calls.set(callId, { tool, started: Date.now(), silent, name: named, args });
+                    this.live.start(callId);
+                }
 
                 if (silent)
                     return { ...this.common(event), kind: "other" };
@@ -1495,7 +1479,10 @@ export class CopilotEventTranslator {
                     ...(callId ? { callId } : {}),
                     ...(detail ? { detail } : {}),
                     ...(path ? { path } : {}),
-                    call: JSON.stringify(data)
+                    call: JSON.stringify(data),
+
+                    // The same cleaned-up command the title shows.
+                    ...(titled !== undefined ? { wholeInput: titled } : {})
                 };
             }
 
@@ -1538,8 +1525,7 @@ export class CopilotEventTranslator {
                 if (callId) {
 
                     this.calls.delete(callId);
-                    this.output.delete(callId);
-                    this.lastDelta.delete(outputKey(callId));
+                    this.live.end(callId);
                 }
 
                 // The to-do tool's result: the checklist it was given, as
@@ -1572,6 +1558,7 @@ export class CopilotEventTranslator {
                     || asText((data.toolDescription as { name?: string } | undefined)?.name);
 
                 const detail = describeOutcome(data);
+                const whole = outcomeText(data);
 
                 if (call?.name !== undefined)
                     this.ended?.(copilotToolCall(call.name, call.args), data.success === false ? "failed" : "done");
@@ -1583,7 +1570,8 @@ export class CopilotEventTranslator {
                     tool,
                     ...(typeof data.success === "boolean" ? { success: data.success } : {}),
                     ...(detail ? { detail } : {}),
-                    ...(call ? { ms: Date.now() - call.started } : {})
+                    ...(call ? { ms: Date.now() - call.started } : {}),
+                    ...(whole ? { wholeOutput: whole } : {})
                 };
             }
 
@@ -1969,12 +1957,9 @@ export class CopilotEventTranslator {
      * One chunk of a running tool's output as a `tool.output` event
      * carrying everything that call has printed so far.
      *
-     * Accumulated here for the same reason a `delta` is: the CLI sends
-     * the piece that just arrived, and a reader that missed one would
-     * stay permanently a few lines short. Throttled the same way, and
-     * trimmed to {@link OUTPUT_LIMIT} - a build that prints a thousand
-     * lines is not worth carrying whole across a `postMessage` ten
-     * times a second, and the tail is the part anyone is watching for.
+     * The CLI sends only the piece that just arrived. `LiveOutput`
+     * joins the pieces, keeps the newest part and shows it at most ten
+     * times a second - the same as every runtime's live output.
      *
      * `other` is the "nothing to say" answer, which every consumer
      * already drops: a chunk that is empty, a call with no id to attach
@@ -1995,25 +1980,19 @@ export class CopilotEventTranslator {
         if (call?.silent)
             return { ...this.common(event), kind: "other" };
 
-        const grown = (this.output.get(callId) ?? "") + piece;
+        const text = this.live.print(callId, piece, "append");
 
-        const text = grown.length > OUTPUT_LIMIT ? grown.slice(-OUTPUT_LIMIT) : grown;
-
-        this.output.set(callId, text);
-
-        const key = outputKey(callId);
-        const now = this.now();
-
-        if (now - (this.lastDelta.get(key) ?? 0) < DELTA_INTERVAL_MS)
+        if (!text)
             return { ...this.common(event), kind: "other" };
 
-        this.lastDelta.set(key, now);
+        const linesCut = this.live.linesCut(callId);
 
         return {
             ...this.common(event),
             kind: "tool.output",
             callId,
             text,
+            ...(linesCut !== undefined ? { linesCut } : {}),
             ...(call?.tool ? { tool: call.tool } : {})
         };
     }
@@ -2106,6 +2085,23 @@ export function describeOutcome(data: Record<string, unknown>): string | undefin
         parts.push(preview);
 
     return parts.length ? clip(parts.join(" - "), LINE_LIMIT) : undefined;
+}
+
+/**
+ * Everything a finished call returned, as text, never cut: what the
+ * model read back, or on a failure the whole reason. What an opened row
+ * shows; {@link describeOutcome} is the log line's short form.
+ */
+export function outcomeText(data: Record<string, unknown>): string | undefined {
+
+    const error = data.error as { code?: string; message?: string } | undefined;
+
+    if (error?.message)
+        return `${error.code ? `${error.code}: ` : ""}${error.message}`;
+
+    const result = data.result as { content?: unknown; detailedContent?: unknown } | undefined;
+
+    return asText(result?.content) || asText(result?.detailedContent) || undefined;
 }
 
 /** A sub-agent by the name a person would recognise. */

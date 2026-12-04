@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { LiveOutput } from "../../liveOutput";
 import { compactByCommand } from "../acpCommands";
 import { AcpExtensionSession, AcpExtensionTurn } from "../acpExtensions";
 import { ENGINE_FEATURES } from "../acpNotes";
@@ -22,11 +23,14 @@ function turn(notes: Record<string, unknown> = {}) {
     const kept = new Map(Object.entries(notes));
     const charged: Spend[][] = [];
     const calls: (number | undefined)[] = [];
+    const live = new LiveOutput(() => 1000);
 
     const view: AcpExtensionTurn = {
         charge: (spend, _note, count) => { charged.push([...spend]); calls.push(count); },
         note: (key, value) => { kept.set(key, value); },
-        noted: key => kept.get(key)
+        noted: key => kept.get(key),
+        print: (callId, piece, how) => live.print(callId, piece, how),
+        linesCut: callId => live.linesCut(callId)
     };
 
     return { view, charged, calls };
@@ -38,6 +42,27 @@ describe("Copilot CLI's event feed", () => {
 
         expect(copilotCliExtension.clientMeta).toEqual({ "github.com/copilot": { events: COPILOT_FEED_EVENTS } });
         expect(Object.keys(copilotCliExtension.notifications ?? {})).toEqual([COPILOT_SESSION_EVENT]);
+    });
+
+    it("asks for a running command's output and shows it on the call's row", () => {
+
+        expect(COPILOT_FEED_EVENTS).toContain("tool.execution_partial_result");
+        expect(copilotCliExtension.liveOutput).toBe(true);
+
+        const { view } = turn();
+        const event = { type: "tool.execution_partial_result", data: { toolCallId: "call-1", partialOutput: "Building..." } };
+
+        expect(readCopilotEvent(event, view)).toEqual({
+            name: COPILOT_SESSION_EVENT, raw: event, kind: "tool.output", callId: "call-1", text: "Building...", linesCut: 0
+        });
+    });
+
+    it("drops a running-output event with no call id or no text", () => {
+
+        const { view } = turn();
+
+        expect(readCopilotEvent({ type: "tool.execution_partial_result", data: { partialOutput: "x" } }, view)).toBeUndefined();
+        expect(readCopilotEvent({ type: "tool.execution_partial_result", data: { toolCallId: "call-1" } }, view)).toBeUndefined();
     });
 
     it("puts a model call's credits on the turn's bill, premium requests only when the flag is off", () => {

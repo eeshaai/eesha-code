@@ -1,5 +1,6 @@
 import type { Spend } from "../../models/run";
 import type { AgentEvent } from "../AgentSession";
+import type { LiveOutputPiece } from "../liveOutput";
 import type { AcpPermissionToolCall } from "./acpApproval";
 import type { AcpPromptResponse, AcpUsage } from "./AcpProvider";
 import type { AcpMcpServer } from "./mcpServers";
@@ -208,6 +209,18 @@ export interface AcpExtension {
     readonly clientMeta?: Readonly<Record<string, unknown>>;
 
     /**
+     * The vendor sends a running command's output in its own message,
+     * which this extension reads and hands to
+     * {@link AcpExtensionTurn.print} (Kiro v3's content chunks, Copilot
+     * CLI's event feed). True keeps the "live output is not supported"
+     * note off this runtime's commands.
+     *
+     * Not needed for an agent that sends ACP's terminal output in
+     * `_meta` (claude-agent-acp): the engine reads that for every agent.
+     */
+    readonly liveOutput?: boolean;
+
+    /**
      * The turn's token counts as the agent reported them in the
      * `session/prompt` answer, rewritten to this turn's alone - for an
      * agent whose figures are something else (Copilot CLI's are a running
@@ -309,6 +322,22 @@ export interface AcpExtensionTurn {
 
     /** A value {@link note} kept, or `undefined`. */
     noted(key: string): unknown;
+
+    /**
+     * Adds what a running call printed, as the vendor sent it: only the
+     * new text (`append`) or everything so far (`replace`). Returns
+     * everything the call printed so far when it is time to show it - the
+     * text of a `tool.output` event - and undefined otherwise. The
+     * session forgets a call's output when the call ends. See `LiveOutput`.
+     */
+    print(callId: string, piece: string, how: LiveOutputPiece): string | undefined;
+
+    /**
+     * How many lines were cut from the front of the text {@link print}
+     * last gave for this call - the `linesCut` of its `tool.output` event.
+     * Undefined when not known. See `LiveOutput.linesCut`.
+     */
+    linesCut(callId: string): number | undefined;
 }
 
 /** {@link AcpExtensionTurn}, plus a way to ask the agent something - for {@link AcpExtension.afterTurn}. */

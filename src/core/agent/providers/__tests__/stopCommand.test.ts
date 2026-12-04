@@ -33,6 +33,8 @@ function kiro(answers: Record<string, unknown | (() => unknown)>) {
         charge: () => undefined,
         note: () => undefined,
         noted: () => undefined,
+        print: () => undefined,
+        linesCut: () => undefined,
         request: async (method: string, params: unknown) => {
 
             requests.push({ method, params });

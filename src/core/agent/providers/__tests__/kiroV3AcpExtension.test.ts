@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import type { Spend } from "../../../models/run";
+import { LiveOutput } from "../../liveOutput";
 import { ACP_EXTENSIONS } from "../acpExtensions";
 import { AGENT_CAPABILITIES } from "../acpNotes";
-import { KIRO_V3_INFO, KIRO_V3_MCP_GOVERNANCE, KIRO_V3_MCP_RESET, KIRO_V3_MCP_STATUS, KIRO_V3_MODE_NOT_FOUND, KIRO_V3_OPEN_URL, KIRO_V3_RATE_LIMIT, KIRO_V3_SYSTEM_NOTIFY, KIRO_V3_USAGE, askKiroV3Usage, kiroV3Extension, compactKiroV3, KIRO_V3_COMPACT, kiroV3FallbackText, kiroV3GovernanceText, kiroV3Lists, kiroV3McpList, kiroV3McpText, kiroV3ModeNotFoundText, kiroV3QueuedText, kiroV3RateLimitText, kiroV3SystemText, kiroV3TurnApproval, openKiroV3SignInPage, readKiroV3Info, KIRO_V3_SHELL_OUTPUT, readKiroV3ShellOutput, endKiroV3ShellOutput,readKiroV3McpGovernance, readKiroV3McpStatus, signInKiroV3Mcp, withoutSignInLinks } from "../kiroV3AcpExtension";
+import { KIRO_V3_INFO, KIRO_V3_MCP_GOVERNANCE, KIRO_V3_MCP_RESET, KIRO_V3_MCP_STATUS, KIRO_V3_MODE_NOT_FOUND, KIRO_V3_OPEN_URL, KIRO_V3_RATE_LIMIT, KIRO_V3_SYSTEM_NOTIFY, KIRO_V3_USAGE, askKiroV3Usage, kiroV3Extension, compactKiroV3, KIRO_V3_COMPACT, kiroV3FallbackText, kiroV3GovernanceText, kiroV3Lists, kiroV3McpList, kiroV3McpText, kiroV3ModeNotFoundText, kiroV3QueuedText, kiroV3RateLimitText, kiroV3SystemText, kiroV3TurnApproval, openKiroV3SignInPage, readKiroV3Info, KIRO_V3_SHELL_OUTPUT, readKiroV3ShellOutput, readKiroV3McpGovernance, readKiroV3McpStatus, signInKiroV3Mcp, withoutSignInLinks } from "../kiroV3AcpExtension";
 
 /*
  * Kiro's v3 engine (KAS 0.66.8), in the shapes observed: its credits
@@ -17,9 +18,17 @@ function turn(answer?: () => Promise<unknown>) {
     const notes = new Map<string, unknown>();
     const requests: { method: string; params: unknown }[] = [];
 
+    // The session's live output, on a clock a test moves by hand.
+    const clock = { at: 1000 };
+    const live = new LiveOutput(() => clock.at);
+
     return {
         charged,
         requests,
+        clock,
+        live,
+        print: (callId: string, piece: string, how: "append" | "replace") => live.print(callId, piece, how),
+        linesCut: (callId: string) => live.linesCut(callId),
         sessionId: "S2",
         charge: (spend: readonly Spend[], note?: string, calls?: number) => {
             charged.push({ spend, note, ...(calls !== undefined ? { calls } : {}) });
@@ -223,10 +232,10 @@ describe("askKiroV3Usage", () => {
 
 describe("the kiro-v3 extension", () => {
 
-    it("is registered under kiro-v3, reads session_info_update, tool call ends, its MCP status, MCP governance, warnings and command output, and nothing on v2's channels", () => {
+    it("is registered under kiro-v3, reads session_info_update, its MCP status, MCP governance, warnings and command output, and nothing on v2's channels", () => {
 
         expect(ACP_EXTENSIONS["kiro-v3"]).toBe(kiroV3Extension);
-        expect(Object.keys(kiroV3Extension.updates ?? {})).toEqual([KIRO_V3_INFO, "tool_call_update"]);
+        expect(Object.keys(kiroV3Extension.updates ?? {})).toEqual([KIRO_V3_INFO]);
         expect(Object.keys(kiroV3Extension.notifications ?? {})).toEqual([
             KIRO_V3_MCP_STATUS, KIRO_V3_MCP_GOVERNANCE, KIRO_V3_SYSTEM_NOTIFY, KIRO_V3_RATE_LIMIT, KIRO_V3_MODE_NOT_FOUND, "_kiro/customAgent/config_error",
             KIRO_V3_SHELL_OUTPUT
@@ -746,66 +755,65 @@ describe("Kiro v3 command output while it runs", () => {
     const chunk = (text: string, toolCallId = "call-1") =>
         ({ sessionId: "S2", toolCallId, content: { type: "content", content: { type: "text", text } } });
 
-    const end = (status: string, toolCallId = "call-1") =>
-        ({ sessionUpdate: "tool_call_update", toolCallId, status });
-
     it("tells Kiro it takes the output while a command runs", () => {
 
         expect(kiroV3Extension.clientMeta).toEqual({ kiro: { openExternalUrl: true, streamingShellContent: true } });
+    });
+
+    it("says it reads live output, so Kiro's commands get no 'not supported' note", () => {
+
+        expect(kiroV3Extension.liveOutput).toBe(true);
     });
 
     it("shows everything so far on the call's row, pieces joined", () => {
 
         const t = turn();
 
-        expect(readKiroV3ShellOutput(chunk("one\n"), t, 1000)).toEqual({
-            name: KIRO_V3_SHELL_OUTPUT, raw: chunk("one\n"), kind: "tool.output", callId: "call-1", text: "one\n"
+        expect(readKiroV3ShellOutput(chunk("one\n"), t)).toEqual({
+            name: KIRO_V3_SHELL_OUTPUT, raw: chunk("one\n"), kind: "tool.output", callId: "call-1", text: "one\n", linesCut: 0
         });
-        expect(readKiroV3ShellOutput(chunk("two\n"), t, 2000)).toMatchObject({ callId: "call-1", text: "one\ntwo\n" });
+
+        t.clock.at = 2000;
+
+        expect(readKiroV3ShellOutput(chunk("two\n"), t)).toMatchObject({ callId: "call-1", text: "one\ntwo\n" });
     });
 
     it("keeps pieces that come too soon and shows them with the next one", () => {
 
         const t = turn();
 
-        readKiroV3ShellOutput(chunk("a"), t, 1000);
+        readKiroV3ShellOutput(chunk("a"), t);
 
-        expect(readKiroV3ShellOutput(chunk("b"), t, 1050)).toBeUndefined();
-        expect(readKiroV3ShellOutput(chunk("c"), t, 1100)).toMatchObject({ text: "abc" });
-    });
+        t.clock.at = 1050;
 
-    it("keeps only the newest part of a long output", () => {
+        expect(readKiroV3ShellOutput(chunk("b"), t)).toBeUndefined();
 
-        const t = turn();
+        t.clock.at = 1100;
 
-        readKiroV3ShellOutput(chunk("x".repeat(7990)), t, 1000);
-
-        const event = readKiroV3ShellOutput(chunk("0123456789abcdefghij"), t, 2000) as { text: string };
-
-        expect(event.text).toHaveLength(8000);
-        expect(event.text.endsWith("0123456789abcdefghij")).toBe(true);
+        expect(readKiroV3ShellOutput(chunk("c"), t)).toMatchObject({ text: "abc" });
     });
 
     it("keeps each call's output apart", () => {
 
         const t = turn();
 
-        readKiroV3ShellOutput(chunk("first", "call-1"), t, 1000);
+        readKiroV3ShellOutput(chunk("first", "call-1"), t);
 
-        expect(readKiroV3ShellOutput(chunk("second", "call-2"), t, 1010)).toMatchObject({ callId: "call-2", text: "second" });
+        t.clock.at = 1010;
+
+        expect(readKiroV3ShellOutput(chunk("second", "call-2"), t)).toMatchObject({ callId: "call-2", text: "second" });
     });
 
-    it("drops a piece for a call that has ended, and the end itself is no event", () => {
+    it("drops a piece for a call the session has ended", () => {
 
         const t = turn();
 
-        readKiroV3ShellOutput(chunk("running"), t, 1000);
+        readKiroV3ShellOutput(chunk("running"), t);
 
-        expect(endKiroV3ShellOutput(end("in_progress"), t)).toBeUndefined();
-        expect(readKiroV3ShellOutput(chunk(" more"), t, 2000)).toMatchObject({ text: "running more" });
+        t.live.end("call-1");
+        t.clock.at = 3000;
 
-        expect(kiroV3Extension.updates!.tool_call_update(end("completed"), t)).toBeUndefined();
-        expect(readKiroV3ShellOutput(chunk("late"), t, 3000)).toBeUndefined();
+        expect(readKiroV3ShellOutput(chunk("late"), t)).toBeUndefined();
     });
 
     it("drops what it does not know: no call id, no text, not text", () => {

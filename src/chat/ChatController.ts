@@ -9,6 +9,7 @@ import { EnvService } from "../core/env/envService";
 import { EventWriter } from "../core/events/EventWriter";
 import { chatEventsPath, stamp } from "../core/events/eventFile";
 import { currentEvents, lastSession, lineFrom, RunEvent } from "../core/events/runEvents";
+import { copyToolTexts, removeToolTexts } from "../core/events/toolTexts";
 import { logger } from "../core/logging/logger";
 import { isPermissionLevel, levelFits, type SavedAnswer } from "../core/models/permissionCard";
 import type { AskPermission, ContextUsage, TurnChanges } from "../core/models/run";
@@ -669,6 +670,9 @@ export class ChatController {
 
             fs.rmSync(chatEventsPath(this.host.historyKey(), chatId), { force: true });
 
+            // And the whole texts of its tool calls, kept beside it.
+            removeToolTexts(chatEventsPath(this.host.historyKey(), chatId));
+
         } catch (error) {
 
             problem = (error as Error).message;
@@ -732,6 +736,7 @@ export class ChatController {
             try {
 
                 fs.rmSync(chatEventsPath(this.host.historyKey(), chatId), { force: true });
+                removeToolTexts(chatEventsPath(this.host.historyKey(), chatId));
 
             } catch (error) {
 
@@ -2115,6 +2120,9 @@ export class ChatController {
         if (!this.writerFor(copyId).rewrite(events))
             return this.fail("Could not go back: the session could not be copied first. Nothing was changed.");
 
+        // The copy's tool calls open their whole texts too.
+        copyToolTexts(this.events.file, chatEventsPath(this.host.historyKey(), copyId));
+
         for (const prefix of [PICK_PREFIX, TOOLSET_PREFIX, APPLIED_PREFIX, CARRY_PREFIX]) {
 
             const value = this.host.store.get<unknown>(prefix + this.chatId);
@@ -2791,15 +2799,26 @@ export class ChatController {
             this.promptsPosted++;
 
         // The one place a line reaches the view is the one place it is
-        // written down - whether or not the view is open right now.
-        if (message.type === "log" && !this.replaying)
-            this.events.log({
+        // written down - whether or not the view is open right now. The
+        // view gets the line as written: a tool call's long texts are in
+        // files of their own, so the view and a reopen draw the same.
+        if (message.type === "log" && !this.replaying) {
+
+            const kept = this.events.log({
                 ownerId: OWNER,
                 at: Date.now(),
                 stream: message.stream ?? "stdout",
                 text: message.text,
                 ...message.meta
             });
+
+            if (message.meta && ("wholeInput" in message.meta || "wholeOutput" in message.meta)) {
+
+                const { ownerId: _owner, at: _at, stream: _stream, text: _text, ...meta } = kept;
+
+                message = { ...message, meta };
+            }
+        }
 
         // The questions still open - see `waiting`. Never from lines drawn
         // again: those questions were closed long ago.

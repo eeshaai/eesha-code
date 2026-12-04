@@ -3,7 +3,7 @@ import "./homeGuard";
 
 import { describe, expect, it } from "vitest";
 
-import { closeTab, keepTab, NO_TABS, openTab, showTab, TabsState, TabWhat } from "../../web/editorTabs";
+import { closeTab, keepTab, NO_TABS, openTab, showTab, tabId, TabsState, TabWhat, toolTabTitle } from "../../web/editorTabs";
 
 /*
  * The tabs Files, Git and Changed files share: the preview tab, keeping,
@@ -90,5 +90,40 @@ describe("closing tabs", () => {
 
         expect(closeTab(three, "file:a.ts").active).toBe("file:c.ts");
         expect(closeTab(openTab(NO_TABS, file("a.ts"), true), "file:a.ts")).toEqual({ tabs: [] });
+    });
+});
+
+describe("a tool call's text as a tab", () => {
+
+    const tool = (ask: Extract<TabWhat, { kind: "tool" }>["ask"]): TabWhat => ({ kind: "tool", chatId: "chat-1", callId: "c1", ask, subject: "Run npm test" });
+
+    it("is one tab per text of one call: its output, each argument, its diff", () => {
+
+        const ids = [
+            tabId(tool({ part: "output" })),
+            tabId(tool({ part: "input", arg: "command" })),
+            tabId(tool({ part: "input", arg: "content" })),
+            tabId(tool({ part: "diff", before: "old_string", after: "new_string" }))
+        ];
+
+        expect(new Set(ids).size).toBe(4);
+        expect(tabId(tool({ part: "output" }))).not.toBe(tabId({ ...tool({ part: "output" }), callId: "c2" } as TabWhat));
+    });
+
+    it("is named by what it shows, then the call", () => {
+
+        expect(toolTabTitle({ part: "output" }, "Run npm test")).toBe("Output: Run npm test");
+        expect(toolTabTitle({ part: "input", arg: "content" }, "Write app.js")).toBe("content: Write app.js");
+        expect(toolTabTitle({ part: "diff", before: "old_string", after: "new_string" }, "Edit app.js")).toBe("Diff: Edit app.js");
+    });
+
+    it("names only the file of a call on a file, and keeps the whole path for the hover text", () => {
+
+        const edit = { part: "diff", before: "old_string", after: "new_string" } as const;
+
+        expect(toolTabTitle(edit, "Edit C:\\work\\src\\app.js")).toBe("Diff: Edit app.js");
+        expect(toolTabTitle(edit, "Edit /home/me/src/app.js")).toBe("Diff: Edit app.js");
+        expect(toolTabTitle(edit, "Edit C:\\work\\src\\app.js", true)).toBe("Diff: Edit C:\\work\\src\\app.js");
+        expect(toolTabTitle({ part: "output" }, "Run ls src/x")).toBe("Output: Run ls src/x");
     });
 });

@@ -1949,15 +1949,25 @@ export class SddController {
         // somebody forgets on the next line they add. Written down
         // whether or not a page is open right now - a phase kept
         // running after its tab closed still needs its lines on disk
-        // for the reopen that replays them.
-        if (message.type === "log" && !this.replaying)
-            this.events.log({
+        // for the reopen that replays them. The view gets the line as
+        // written, a tool call's long texts left in files of their own.
+        if (message.type === "log" && !this.replaying) {
+
+            const kept = this.events.log({
                 ownerId: message.stageId,
                 at: Date.now(),
                 stream: message.stream ?? "stdout",
                 text: message.text,
                 ...message.meta
             });
+
+            if (message.meta && ("wholeInput" in message.meta || "wholeOutput" in message.meta)) {
+
+                const { ownerId: _owner, at: _at, stream: _stream, text: _text, ...meta } = kept;
+
+                message = { ...message, meta };
+            }
+        }
 
         // No tab showing this spec right now - see `detach`. The
         // line above already put this on disk; there is no view to

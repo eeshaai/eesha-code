@@ -13,6 +13,7 @@ import { CLAUDE_REFUSED_COMMANDS } from "./claudeCommands";
 import { commandNameIn, commandsFrom, keepCommandList, offeredCommands, refusedCommandText } from "../commandListFile";
 import { TaskBoard, isPlanTool, planFromTodos } from "../plan";
 import { builtInTools, readClaudeTools, writeClaudeTools } from "./claudeTools";
+import { ClaudeCommandOutput } from "./claudeCommandOutput";
 import { redactSecret } from "./redactSecrets";
 import { ClaudeAccountSource, claudeAccountNotice, readClaudeAccount } from "./claudeAccount";
 import { lastAccount, rememberAccount } from "../accountCache";
@@ -580,6 +581,14 @@ export class ClaudeAgentSession implements AgentSession {
     /** What the model is told for each stopped command, by `tool_use_id`, until the `PostToolUse` hook takes it. */
     private readonly stoppedResults = new Map<string, string>();
 
+    /** Reads a running command's output and shows it on its row - see `claudeCommandOutput.ts`. */
+    private readonly commandOutput = new ClaudeCommandOutput(
+        taskId => this.readTaskOutput(taskId),
+        (callId, text, linesCut) => this.emit({
+            name: "get_task_output", raw: undefined, kind: "tool.output", callId, text,
+            ...(linesCut !== undefined ? { linesCut } : {})
+        }));
+
     /**
      * A turn whose `result` arrived while background work it started is
      * still running, and how many times the agent has been asked to
@@ -771,6 +780,7 @@ export class ClaudeAgentSession implements AgentSession {
         this.state = "ended";
         this.handlers.clear();
         this.parked = undefined;
+        this.commandOutput.stopAll();
 
         this.asks.abandon("The session ended before the question was answered.");
 
@@ -1029,6 +1039,20 @@ export class ClaudeAgentSession implements AgentSession {
         this.stoppedResults.delete(callId);
 
         return text;
+    }
+
+    /**
+     * A running command's output so far, read from its task. The query's
+     * `getTaskOutput` is in SDK 0.3.328 but not in its types.
+     */
+    private async readTaskOutput(taskId: string): Promise<unknown> {
+
+        const query = this.stream as { getTaskOutput?(taskId: string): Promise<unknown> } | undefined;
+
+        if (!query?.getTaskOutput)
+            throw new Error("This Claude SDK cannot read a running command's output.");
+
+        return query.getTaskOutput(taskId);
     }
 
     /** Keeps {@link tasks} current. */
@@ -1360,6 +1384,8 @@ export class ClaudeAgentSession implements AgentSession {
         this.watchCompaction(message);
 
         this.watchTasks(message);
+
+        this.commandOutput.watch(message);
 
         // The whole set, every time. See `background` above.
         if (message.type === "system" && message.subtype === "background_tasks_changed")
@@ -2086,7 +2112,8 @@ export class ClaudeEventTranslator {
                     ...(block.id ? { callId: block.id } : {}),
                     ...(detail ? { detail } : {}),
                     ...(path ? { path } : {}),
-                    call: JSON.stringify(block)
+                    call: JSON.stringify(block),
+                    ...(block.input !== undefined ? { wholeInput: block.input } : {})
                 });
             }
         }
@@ -2146,6 +2173,7 @@ export class ClaudeEventTranslator {
                 continue;
 
             const detail = describeToolResult(block);
+            const whole = toolResultText(block);
 
             events.push({
                 ...this.common(message),
@@ -2154,7 +2182,8 @@ export class ClaudeEventTranslator {
                 tool: call?.tool ?? "",
                 success: !block.is_error,
                 ...(detail ? { detail } : {}),
-                ...(call ? { ms: Date.now() - call.started } : {})
+                ...(call ? { ms: Date.now() - call.started } : {}),
+                ...(whole ? { wholeOutput: whole } : {})
             });
 
             if (call?.name !== undefined)
@@ -2731,6 +2760,27 @@ export function describeToolResult(block: SdkToolResult): string | undefined {
         .join(" ");
 
     return clip(text, VALUE_LIMIT) || undefined;
+}
+
+/**
+ * Everything a tool returned, as text, never cut: the string, or its
+ * text blocks one under the other. What an opened row shows; the short
+ * form above is the log line's.
+ */
+export function toolResultText(block: SdkToolResult): string | undefined {
+
+    const content = block.content;
+
+    if (typeof content === "string")
+        return content || undefined;
+
+    if (!Array.isArray(content))
+        return undefined;
+
+    return content
+        .map(part => part.type === "text" ? part.text : "")
+        .filter(Boolean)
+        .join("\n") || undefined;
 }
 
 /** `type`, or `type/subtype` where the SDK uses one. */

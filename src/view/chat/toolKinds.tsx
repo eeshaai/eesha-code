@@ -7,10 +7,13 @@
  * with no known verb, such as an MCP tool's own name or a Kiro title we
  * cannot read, gets the plain look: the wrench, and its arguments.
  */
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import { labelVerb } from "../../core/agent/providers/describe";
+import { EDGE_LINES, keptLines, linesOf, toolText, WHOLE_INPUT, WHOLE_LINES } from "../../core/events/shortText";
+import type { ToolArg, ToolText } from "../../core/models/run";
+import type { ToolTextAsk } from "../../server/protocol";
 import { textDiffChanges } from "../diff/textChanges";
-import { CodeBlock, TextDiff } from "../ui";
+import { Button, CodeBlock, TextDiff } from "../ui";
 import type { IconName } from "../ui";
 
 /** The icon at the start of a call's row. */
@@ -208,12 +211,48 @@ export interface ToolBodyProps {
     /** What the runtime asked to run, on a call the engine allowed by itself, when it differs from `detail`. */
     asked?: string;
 
+    /** The call has not ended. */
+    running?: boolean;
+
     /** What a running command has printed so far. */
     live?: string;
 
+    /**
+     * How many lines were cut from the front of `live`, so the lines shown
+     * carry their real numbers. Absent when not known.
+     */
+    liveCut?: number;
+
+    /**
+     * The call is still running and its runtime sends no output until it
+     * ends. A running command says so in a small note.
+     */
+    noLiveOutput?: boolean;
+
     /** What a finished call returned. */
     output?: string;
+
+    /**
+     * Each argument the call was given, as the chat keeps it: whole when
+     * short, else its first and last lines. Absent on a chat saved before
+     * arguments were kept like this - `detail` is drawn then.
+     */
+    args?: readonly ToolArg[];
+
+    /** What a finished call returned, kept the same way. Absent on such an older chat - `output` is drawn then. */
+    returned?: ToolText;
+
+    /** Opens one whole text of the call in the editor. Absent: the whole text was not kept, so there is no Open button. */
+    onOpen?(ask: ToolTextAsk): void;
+
+    /** Shows a running command's output in the drawer, where it has room. */
+    onWatch?(): void;
 }
+
+export type { ToolTextAsk };
+
+/** The note on a running command whose runtime sends no output until the command ends. */
+export const NO_LIVE_OUTPUT_NOTE = "Live output is not supported by this runtime.";
 
 /** The engine ends a value it cut short with "..." (see `clip`). */
 const cut = (text: string): boolean => text.endsWith("...");
@@ -223,14 +262,32 @@ const cut = (text: string): boolean => text.endsWith("...");
  *
  * 1. A command is a terminal: `$ command`, then what it printed.
  * 2. An edit is its old text over its new text, the changed words marked.
- *    The log keeps each text on one line and only its start, so this is
- *    the clipped text, not the file's real lines.
  * 3. Anything else is its arguments, one per line, then what it returned.
+ *
+ * A call the chat kept whole texts for (`args`, `returned`) is drawn by
+ * `KeptBody`: long texts as first and last lines with an Open button.
+ * An older chat has only the one cut line the log kept (`detail`,
+ * `output`), drawn here as it always was.
  *
  * Why a call failed is not here: the row shows it under itself, open or
  * closed.
  */
-export function ToolBody({ name, detail, asked, live, output }: ToolBodyProps) {
+export function ToolBody(props: ToolBodyProps) {
+
+    const { name, detail, asked, live, noLiveOutput, output, args, returned } = props;
+
+    if (args !== undefined || returned !== undefined)
+        return (
+            <>
+                <KeptBody {...props} />
+                {asked && (
+                    <>
+                        <Label>Asked to run</Label>
+                        <CodeBlock code={asked} language="text" />
+                    </>
+                )}
+            </>
+        );
 
     const verb = labelVerb(name);
     const pairs = argPairs(detail);
@@ -256,6 +313,7 @@ export function ToolBody({ name, detail, asked, live, output }: ToolBodyProps) {
                 <div aria-live={live ? "polite" : undefined}>
                     <CodeBlock code={printed ? `$ ${command}\n${printed}` : `$ ${command}`} language="text" />
                 </div>
+                {noLiveOutput && !printed && <div className="chat-tool-note">{NO_LIVE_OUTPUT_NOTE}</div>}
                 <Args pairs={pairs} skip={["command"]} />
             </>
         );
@@ -316,6 +374,310 @@ export function ToolBody({ name, detail, asked, live, output }: ToolBodyProps) {
             )}
         </>
     );
+}
+
+/**
+ * An opened call drawn from its kept texts (see `ToolBodyProps.args`).
+ * The same three shapes as `ToolBody`: a command as a terminal, an edit
+ * as old text over new, anything else as its arguments and then what it
+ * returned.
+ *
+ * A text of 10 lines or fewer shows whole. A longer one shows its first
+ * 3 and last 3 lines, how many are left out, and a button that opens all
+ * of it in the editor.
+ */
+function KeptBody({ name, args = [], returned, output, running, live, liveCut, noLiveOutput, onOpen, onWatch }: ToolBodyProps) {
+
+    const verb = labelVerb(name);
+    const arg = (...names: string[]): ToolArg | undefined => args.find(one => names.includes(one.name));
+    const opener = (ask: ToolTextAsk): (() => void) | undefined => onOpen ? () => onOpen(ask) : undefined;
+    const openInput = (one: ToolArg): (() => void) | undefined => opener({ part: "input", arg: one.name });
+
+    // What a finished call returned. A provider that gave no whole text
+    // left only the short line the log keeps: shown, with nothing to open.
+    const finished = returned ?? (output !== undefined ? toolText(output) : undefined);
+    const openOutput = returned ? opener({ part: "output" }) : undefined;
+
+    // A command: the `command` argument, or the whole input when the
+    // runtime sent the command alone.
+    const command = verb === "Executing" ? arg("command") ?? arg(WHOLE_INPUT) : undefined;
+
+    if (command) {
+
+        // A long command (a script run inline) gets its own box; the
+        // usual one-line command sits at the top of the output's box.
+        const shell = command.text.tail === undefined ? `$ ${command.text.head}` : undefined;
+
+        return (
+            <>
+                {!shell && (
+                    <>
+                        <KeptText text={{ ...command.text, head: `$ ${command.text.head}` }} open={openInput(command)} label="Open full command" />
+                        <Label>Output</Label>
+                    </>
+                )}
+                {running
+                    ? <LiveText text={live} cut={liveCut} prefix={shell} noLiveOutput={noLiveOutput} onWatch={onWatch} />
+                    : <KeptText text={finished ?? EMPTY} prefix={shell} open={openOutput} label="Open full output" />}
+                <KeptArgs args={args} skip={[command.name]} open={openInput} />
+            </>
+        );
+    }
+
+    const before = verb === "Editing" ? arg("old_string", "old_str") : undefined;
+    const after = verb === "Editing" ? arg("new_string", "new_str") : undefined;
+
+    if (before && after) {
+
+        const path = arg("file_path", "path");
+        const shortened = before.text.tail !== undefined || after.text.tail !== undefined;
+        const openDiff = opener({ part: "diff", before: before.name, after: after.name });
+
+        return (
+            <>
+                {path && <div className="chat-tool-edit__path">{path.text.head}</div>}
+                <div className="chat-tool-edit__diff">
+                    <TextDiff changes={textDiffChanges(keptForm(before.text), keptForm(after.text))} />
+                </div>
+                {shortened && (
+                    <div className="chat-tool-kept__foot">
+                        <span>Shortened - the old text has {before.text.lines} lines, the new text {after.text.lines}.</span>
+                        {openDiff && <OpenButton onClick={openDiff}>Open full diff</OpenButton>}
+                    </div>
+                )}
+                <KeptArgs args={args} skip={[path?.name, before.name, after.name]} open={openInput} />
+            </>
+        );
+    }
+
+    return (
+        <>
+            <Label>Input</Label>
+            {args.length
+                ? <KeptArgs args={args} skip={[]} open={openInput} />
+                : <div className="chat-tool-note">No arguments.</div>}
+            {running && live && (
+                <>
+                    <Label>Output so far</Label>
+                    <LiveText text={live} cut={liveCut} />
+                </>
+            )}
+            {!running && finished && finished.lines > 0 && (
+                <>
+                    <Label>Output</Label>
+                    <KeptText text={finished} open={openOutput} label="Open full output" />
+                </>
+            )}
+        </>
+    );
+}
+
+/** Nothing printed. */
+const EMPTY: ToolText = { head: "", lines: 0 };
+
+/** A kept text as one text for a diff: a long one's first lines, a line saying how many are left out, its last lines. */
+function keptForm(text: ToolText): string {
+
+    return text.tail === undefined
+        ? text.head
+        : `${text.head}\n... ${text.lines - keptLines(text)} lines not shown here ...\n${text.tail}`;
+}
+
+/** The number of the first line of `tail`: the last lines of a text that has `lines` lines. */
+function tailStart(lines: number, tail: string): number {
+
+    return lines - tail.split("\n").length + 1;
+}
+
+/**
+ * One kept text. A short one whole. A long one as its first lines, how
+ * many lines are left out, its last lines, and a button that opens all of
+ * it in the editor, each line numbered by where it sits in the whole
+ * text. `prefix`: a line put above it - a command's `$ npm test` over what
+ * it printed. In the same box when the text is short; in a box of its own
+ * when it is long, so the first lines keep their own numbers.
+ */
+function KeptText({ text, prefix, open, label }: { text: ToolText; prefix?: string; open?(): void; label: string }) {
+
+    if (text.tail === undefined) {
+
+        const whole = prefix === undefined ? text.head : text.head ? `${prefix}\n${text.head}` : prefix;
+
+        return whole ? <CodeBlock code={whole} language="text" /> : null;
+    }
+
+    const shown = keptLines(text);
+
+    return (
+        <div className="chat-tool-kept">
+            {prefix !== undefined && <CodeBlock code={prefix} language="text" />}
+            <CodeBlock code={text.head} language="text" />
+            <div className="chat-tool-kept__gap">{text.lines - shown} lines not shown here</div>
+            <CodeBlock code={text.tail} language="text" firstLine={tailStart(text.lines, text.tail)} />
+            <div className="chat-tool-kept__foot">
+                <span>{open ? `${shown} of ${text.lines} lines` : `${shown} of ${text.lines} lines - only these were kept`}</span>
+                {open && <OpenButton onClick={open}>{label}</OpenButton>}
+            </div>
+        </div>
+    );
+}
+
+/**
+ * What a running command has printed so far. Short, it shows whole.
+ * Longer, or cut at the front, only its last lines show here - the drawer
+ * has room for the rest. The runtime sends only the newest part of a long
+ * output, so no line count is given: it would not be the real one. `cut`:
+ * how many lines were cut from the front of `text`, so the last lines show
+ * their real numbers; not known, they count from 1.
+ */
+function LiveText({ text, cut, prefix, noLiveOutput, onWatch }: { text?: string; cut?: number; prefix?: string; noLiveOutput?: boolean; onWatch?(): void }) {
+
+    const lines = linesOf(text ?? "");
+    const long = lines.length > WHOLE_LINES || (cut ?? 0) > 0;
+    const top = [prefix, long ? undefined : lines.join("\n")].filter(Boolean).join("\n");
+    const last = lines.slice(-EDGE_LINES);
+
+    return (
+        <div className="chat-tool-kept" aria-live="polite">
+            {top && <CodeBlock code={top} language="text" />}
+            {long && (
+                <>
+                    <div className="chat-tool-kept__gap">Earlier lines are not shown here</div>
+                    <CodeBlock
+                        code={last.join("\n")}
+                        language="text"
+                        firstLine={cut === undefined ? undefined : cut + lines.length - last.length + 1} />
+                </>
+            )}
+            {noLiveOutput && !lines.length && <div className="chat-tool-note">{NO_LIVE_OUTPUT_NOTE}</div>}
+            {onWatch && !noLiveOutput && (
+                <div className="chat-tool-kept__foot">
+                    <span>{long ? `The last ${EDGE_LINES} lines` : ""}</span>
+                    <OpenButton onClick={onWatch}>Watch in drawer</OpenButton>
+                </div>
+            )}
+        </div>
+    );
+}
+
+/** Arguments, one per line: the name, then the value - a long value as a kept text. Nothing when none is left after `skip`. */
+function KeptArgs({ args, skip, open }: {
+    args: readonly ToolArg[];
+    skip: ReadonlyArray<string | undefined>;
+    open(arg: ToolArg): (() => void) | undefined;
+}) {
+
+    const shown = args.filter(one => !skip.includes(one.name));
+
+    if (!shown.length)
+        return null;
+
+    return (
+        <dl className="chat-tool-args">
+            {shown.map((one, index) => (
+                <React.Fragment key={`${one.name}-${index}`}>
+                    <dt>{one.name}</dt>
+                    <dd>
+                        {one.text.tail === undefined
+                            ? one.text.head
+                            : <KeptText text={one.text} open={open(one)} label="Open full input" />}
+                    </dd>
+                </React.Fragment>
+            ))}
+        </dl>
+    );
+}
+
+/** A command shown in the drawer's Run tab - see {@link WatchedCommand}. */
+export interface WatchedCommandProps {
+
+    /** The call as its row names it: "Run npm test". */
+    subject: string;
+
+    running: boolean;
+
+    failed?: boolean;
+
+    /**
+     * What it printed while it ran: the newest part the runtime sends.
+     * Kept after it ends, so the drawer does not shrink to the six lines
+     * the chat keeps.
+     */
+    printed?: string;
+
+    /** How many lines were cut from the front of `printed`, so its lines show their real numbers. Absent when not known. */
+    printedCut?: number;
+
+    /** What it returned, as the chat keeps it. */
+    returned?: ToolText;
+
+    /** The runtime sends nothing while a command runs. */
+    noLiveOutput?: boolean;
+
+    /** Opens what it returned, whole, in the editor. */
+    onOpen?(): void;
+
+    /** Stops it - the same as Stop on its row. */
+    onStop?(): void;
+}
+
+/**
+ * One command in the drawer, where it has room: what it prints as it
+ * prints it, kept scrolled to the end unless you scroll up. Once it ends,
+ * the button that opens all of what it returned.
+ */
+export function WatchedCommand({ subject, running, failed, printed, printedCut, returned, noLiveOutput, onOpen, onStop }: WatchedCommandProps) {
+
+    const box = useRef<HTMLDivElement>(null);
+
+    // Stays at the end while new lines come, unless you scrolled up.
+    const atEnd = useRef(true);
+
+    useEffect(() => {
+
+        const element = box.current;
+
+        if (element && atEnd.current)
+            element.scrollTop = element.scrollHeight;
+
+    }, [printed]);
+
+    const text = printed ?? (returned && returned.tail === undefined ? returned.head : undefined);
+
+    return (
+        <div className="chat-run">
+            <div className="chat-run__head">
+                <span className="chat-run__title">{subject}</span>
+                <span className="chat-run__state">{running ? "Running" : failed ? "Failed" : "Finished"}</span>
+                {running && onStop && <Button type="button" size="sm" variant="danger" fill="outline" onClick={onStop}>Stop</Button>}
+                {!running && onOpen && returned?.tail !== undefined && <OpenButton onClick={onOpen}>Open full output</OpenButton>}
+            </div>
+            <div
+                className="chat-run__out"
+                ref={box}
+                onScroll={event => {
+
+                    const element = event.currentTarget;
+
+                    atEnd.current = element.scrollHeight - element.scrollTop - element.clientHeight < 24;
+                }}>
+                {text
+                    ? <CodeBlock code={text} language="text" firstLine={printed !== undefined && printedCut ? printedCut + 1 : undefined} />
+                    : !running && returned?.tail !== undefined
+                        ? <KeptText text={returned} open={onOpen} label="Open full output" />
+                        : <div className="chat-tool-note">{running ? noLiveOutput ? NO_LIVE_OUTPUT_NOTE : "Nothing printed yet." : "It printed nothing."}</div>}
+                {printed && !running && returned?.tail !== undefined && (
+                    <div className="chat-tool-note">What it printed while it ran - a long output shows only its newest part. Open full output has all {returned.lines} lines.</div>
+                )}
+            </div>
+        </div>
+    );
+}
+
+/** The small button that opens a whole text. */
+function OpenButton({ onClick, children }: { onClick(): void; children: React.ReactNode }) {
+
+    return <Button type="button" size="sm" variant="secondary" fill="outline" onClick={onClick}>{children}</Button>;
 }
 
 /** A heading inside the body, in the library's own look. */
