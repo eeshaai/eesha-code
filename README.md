@@ -1,6 +1,6 @@
 # Eesha Code
 
-A session with AI coding agents in a normal browser tab, served by a small server on your own machine. Claude, Copilot, Kiro and other agents, one session page for all of them, with nothing else to install or keep open.
+A session with AI coding agents in its own window, served by a small server on your own machine. Claude, Copilot, Kiro and other agents, one session page for all of them, with nothing else to install or keep open.
 
 ## Why Eesha Code
 
@@ -11,7 +11,7 @@ A session with AI coding agents in a normal browser tab, served by a small serve
 3. **Every job gets the same heavy process.** Tools that plan before they build often have one fixed flow, so a one-line fix gets the same documents as a new feature. Long documents for small work get approved without being read.
    - **How Eesha Code solves it:** the flow is a style: files that say which phases each kind of work goes through, what each phase's prompt says, and which runtime and model each phase uses (3.3). The built-in Bug fix skips design. Copy a style, cut it down for small changes, and commit it with your code. Small work gets small documents.
 4. **You keep an expensive IDE running.** Agents with a proper screen mostly live inside an IDE, so a heavy IDE window stays open, often one per project, the whole time the agent works.
-   - **How Eesha Code solves it:** Eesha Code is a small server on your machine and a normal browser tab. The agents run as their own command-line programs (section 2), so no IDE has to be open. Sessions open in browser tabs.
+   - **How Eesha Code solves it:** Eesha Code is a small server on your machine and a window of the Chrome or Edge you already have, with no address bar or tabs. The agents run as their own command-line programs (section 2), so no IDE has to be open. Sessions open in that window.
 
 ### Why not just Spec Kit?
 
@@ -53,9 +53,9 @@ Run `eesha doctor` to see which of these programs are on your machine, and how t
 
 ## 3. Use
 
-1. `eesha start` - starts the server in the background and opens the page. `--no-open` only prints the link.
+1. `eesha start` - starts the server in the background and opens the page in its own window: Chrome, or Edge when Chrome is not installed, with no address bar and no tabs. With neither, the page opens in the default browser. `--no-open` only prints the link.
 2. `eesha status` - says whether it runs, and prints the link again.
-3. `eesha open` - opens the page.
+3. `eesha open` - opens the page, in its own window as `eesha start` does.
 4. `eesha stop` - stops it. A turn still running is stopped, and so is a background job (3.12).
 5. `eesha restart` - stops it and starts it again; open tabs reconnect. It refuses while a session works or a background job runs, unless you add `--force`. `--open` also opens the page.
 6. `eesha run` - runs it in this terminal instead, logging there too. Ctrl+C stops it.
@@ -82,7 +82,7 @@ The page is a chat with an agent, one session at a time. The chat is the page; e
 
    A workspace's name is written in lower case with `-` for spaces and signs. Two workspaces with one name: the older keeps it, the next gets `-2`. A session's part is its name (a phase chat's is its phase) and then the last 6 letters of its id; only those 6 find it. So an address still works after you rename the session or its workspace: the page moves to the new address. An address with nothing there shows "That session is not here" or "That workspace is not here".
 
-   Older addresses still work and move to the new ones once: `/?chat=<id>`, `/workspace?workspace=<key>`, and `/sdd?workspace=<key>&spec=<name>` (which goes on to the spec's newest phase chat, or to the workspace's page when the spec has no chat yet). Opening a list, a panel, a menu or a window does not change the address. Moving between the start page, workspace pages and sessions does not load the page again: the address changes, Back and Forward work, and the page is drawn afresh for the new address, as a reload would draw it - open editor tabs close, and only the spec in the new address opens. Ctrl+click or the middle button still opens a new browser tab. Moving to or from Settings or the Evaluator is still a page load. Moving between Settings sections is not (3.8).
+   Older addresses still work and move to the new ones once: `/?chat=<id>`, `/workspace?workspace=<key>`, and `/sdd?workspace=<key>&spec=<name>` (which goes on to the spec's newest phase chat, or to the workspace's page when the spec has no chat yet). Opening a list, a panel, a menu or a window does not change the address. Moving between the start page, workspace pages and sessions does not load the page again: the address changes, Back and Forward work, and the page is drawn afresh for the new address, as a reload would draw it - open editor tabs close, and only the spec in the new address opens. Ctrl+click, Shift+click or the middle button on a link to one of Eesha Code's pages opens it in a new window of its own, like the one `eesha start` opens (section 3). A link to another site, such as a pull request, opens in a normal browser tab. A right-click on such a link shows Eesha Code's own menu in place of the browser's: **Open**, **Open in new window** and **Copy link** (the address without the key). A link to another site keeps the browser's menu. Moving to or from Settings or the Evaluator is still a page load. Moving between Settings sections is not (3.8).
 7. **A reload keeps the workspace panel as it was in this browser tab:** shown or hidden, and which sections are open, for each session. A session opened for the first time in a tab shows the panel with Sessions open. The editor and its tabs are not kept. The widths you dragged the edges to, and whether the Git section shows its files as a tree, are kept in this browser. A spec tab is the one exception: the address carries it, so a reload opens it again.
 8. **One tab per session.** A session shows in one browser tab at a time. Open it in a second tab and it moves there; the first tab says so and offers "Show it here instead". A session whose tab closed is kept on the server for 10 minutes, so a reload finds it, and a running turn keeps going. After that the runtime's session is let go, and opening it later reopens the conversation.
 
@@ -129,7 +129,7 @@ There are no folder groups. A session is in the workspace it was started in, or 
 5. **Chats** - the sessions that are not a spec's phase chat, newest first, then Kiro's own sessions (below).
 6. **Done (N)** - the archived specs and the archived sessions. Closed until you click it.
 
-A spec's phase chats are not rows of their own: a click on the spec opens its newest one, and the spec's ⋯ menu lists the rest (3.3). Each row is a link: a click loads that page, and a middle click or Ctrl+click opens it in a new tab. A turn running in the session you leave keeps going.
+A spec's phase chats are not rows of their own: a click on the spec opens its newest one, and the spec's ⋯ menu lists the rest (3.3). Each row is a link: a click loads that page, and a middle click or Ctrl+click opens it in a new window. A turn running in the session you leave keeps going.
 
 **Kiro's own sessions** show in the list too: sessions you started outside Eesha Code (the Kiro terminal, another editor) appear under Chats as "Kiro sessions", but only for workspaces and folders already in the list. Kiro sessions that SDD's phases used are never listed here. Click one and Eesha Code reads its messages back from Kiro and makes it a normal Eesha Code session; your next message carries on Kiro's conversation. Renaming or deleting an Eesha Code session that runs on Kiro v3 does the same in Kiro.
 
@@ -181,7 +181,7 @@ A new session has no folder: the agent works in the session's own scratch folder
 SDD (spec-driven development) always runs in a workspace. It is always on: there is no flag. Specs are listed in the Sessions section of the workspace panel (3.2).
 
 1. **The Specs group** has one row per spec of the workspace, from every folder of it: its name and the phase waiting. A spec whose agent waits for your answer is listed under **Needs you** instead. Specs made in another workspace on the same folder are not listed.
-   1. **Clicks.** A click on a spec opens its newest phase chat, with the spec as a tab beside it. A spec with no chat yet opens as a tab on the workspace's page. Ctrl+click opens the same place in a new browser tab. The start page's spec links go to the same places.
+   1. **Clicks.** A click on a spec opens its newest phase chat, with the spec as a tab beside it. A spec with no chat yet opens as a tab on the workspace's page. Ctrl+click opens the same place in a new window. The start page's spec links go to the same places.
    2. **Archive.** A spec's ⋯ menu has **Archive**: the spec moves to **Done**, and **Unarchive** there brings it back. It is kept per workspace on this machine. The spec's files do not change.
    3. **New spec** is on the Sessions title row. It makes the spec in the workspace's main folder.
 2. **No specs:** the Specs group says "No specs here yet." An archived workspace has no Specs group.

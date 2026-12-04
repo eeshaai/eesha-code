@@ -52,6 +52,8 @@ import type { PathMatch } from "../shared/composeFiles";
 import { isSpecAction } from "../shared/specPaths";
 import { chatPath, isOwnPart, NO_WORKSPACE_PART, type PageRoute, resolveAddress, workspaceParts, workspacePath } from "../shared/pageAddress";
 import type { ToPanel } from "../shared/sddMessages";
+import { windowLink } from "../shared/windowAddress";
+import { openAppWindow } from "../core/process/appWindow";
 import { cookieKey, hostAllowed, isKey, KEY_HEADER, keyCookie, originAllowed, sameSite } from "./security";
 import { checkFolders, isChatId, readSession, recentFolders, rememberFolders, removeSession, sessionBranchOf, sessionIds, writeSession } from "./sessions";
 import { archiveWorkspace, checkStartPick, checkWorkspace, defaultWorkspaceName, newWorkspaceId, readWorkspaces, removeWorkspace, renameHiddenMachine, saveWorkspace, sessionFolders, sessionWorkspace, workspaceAt, workspaceByKey } from "./workspaces";
@@ -587,18 +589,22 @@ export class EeshaServer implements HostServer, SddServer {
         if (url.pathname.startsWith("/control/"))
             return this.control(request, response, url);
 
-        // The link the command printed: the key is swapped for a cookie,
-        // and taken out of the address.
-        if (request.method === "GET" && url.pathname === "/" && url.searchParams.has("key")) {
+        // The link the command printed, or the one a new window opened
+        // with (API.openWindow) - any page's address: the key is swapped
+        // for a cookie, and taken out of the address.
+        if (request.method === "GET" && url.searchParams.has("key")) {
 
             if (!sameSite(request) || !isKey(url.searchParams.get("key") ?? undefined, this.options.key))
                 return sendText(response, 403, "Refused: that link's key is wrong. Run `eesha status` for the right link.");
 
             url.searchParams.delete("key");
 
+            // A path starting `//` would send the browser to another site.
+            const back = url.pathname.startsWith("//") ? "/" : url.pathname;
+
             response.writeHead(302, {
                 "Set-Cookie": keyCookie(this.options.key),
-                Location: `/${url.search}`,
+                Location: `${back}${url.search}`,
                 "Cache-Control": "no-store"
             });
 
@@ -1052,6 +1058,16 @@ export class EeshaServer implements HostServer, SddServer {
                     this.endTab(tab);
 
                 return sendJson(response, 200, { ok: true });
+            }
+
+            case API.openWindow: {
+
+                const link = windowLink(body.address, this.port, this.options.key);
+
+                if (!link)
+                    return sendJson(response, 400, { problem: "Send an address of this page." });
+
+                return sendJson(response, 200, openAppWindow(link) ? { ok: true } : { problem: "Could not open a window." });
             }
 
             case API.folders: {

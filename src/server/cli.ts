@@ -8,7 +8,7 @@ import { ADO_SOURCES, CONNECTOR_IDS, GITHUB_SOURCES, readConnectors, saveConnect
 import { runMcpBridge } from "./connectors/mcpBridge";
 import { remotesOf } from "./connectors/remotes";
 import { checkThisMachine, doctorLine, doctorReport } from "./doctor";
-import { openInBrowser as openLink } from "../core/process/openInBrowser";
+import { openAppWindow } from "../core/process/appWindow";
 import { eeshaHome, eeshaPath } from "./paths";
 import { ensureKey, KEY_HEADER } from "./security";
 import { readServerFile, removeServerFile } from "./serverFile";
@@ -18,11 +18,11 @@ import { packageVersion } from "./version";
 /*
  * The `eesha` command.
  *
- *   eesha start [--no-open]  starts the server in the background and opens the page
+ *   eesha start [--no-open]  starts the server in the background and opens the page in an app window
  *   eesha stop               stops it - every turn in flight is stopped too
  *   eesha restart [--open] [--force]  stops it and starts it again; refuses while a turn runs or a background job runs, unless --force
  *   eesha status             says whether it runs, and prints the link again
- *   eesha open               opens the page in the browser
+ *   eesha open               opens the page in an app window
  *   eesha run                runs the server in this terminal; Ctrl+C stops it
  *   eesha doctor             says which runtimes' programs are on this machine
  *   eesha connect <ado|github>  signs in through az or gh, and connects
@@ -30,7 +30,7 @@ import { packageVersion } from "./version";
  *   eesha --version          prints the version
  */
 
-const USAGE = `Eesha Code - a session with AI coding agents in a browser tab.
+const USAGE = `Eesha Code - a session with AI coding agents in its own window.
 
   eesha start [--no-open]  Start the server in the background and open the page.
   eesha stop               Stop the server. A turn still running is stopped.
@@ -39,7 +39,7 @@ const USAGE = `Eesha Code - a session with AI coding agents in a browser tab.
                            Refuses while a session works or a background job
                            runs, unless --force.
   eesha status             Say whether the server runs, and print its link.
-  eesha open               Open the page in the browser.
+  eesha open               Open the page in its own window.
   eesha run                Run the server in this terminal. Ctrl+C stops it.
   eesha doctor             Say which runtimes' programs are on this machine.
   eesha connect ado        Sign in to Azure DevOps through az, and connect it.
@@ -160,12 +160,15 @@ function wait(ms: number): Promise<void> {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-/** Opens the link in the default browser. */
-function openInBrowser(url: string): void {
+/**
+ * Opens the link in an app window: Chrome or Edge with no address bar
+ * or tabs. With neither on this machine, in the default browser.
+ */
+function openWindow(url: string): void {
 
     const failed = () => console.log("Could not open the browser - open the link above yourself.");
 
-    if (!openLink(url, failed))
+    if (!openAppWindow(url, failed))
         failed();
 }
 
@@ -190,7 +193,7 @@ async function start(open: boolean): Promise<number> {
         printRunning(already, key);
 
         if (open)
-            openInBrowser(link(already.port, key));
+            openWindow(link(already.port, key));
 
         return 0;
     }
@@ -252,7 +255,7 @@ async function start(open: boolean): Promise<number> {
             printRunning(status, key);
 
             if (open)
-                openInBrowser(link(status.port, key));
+                openWindow(link(status.port, key));
 
             return 0;
         }
@@ -398,7 +401,7 @@ async function openPage(): Promise<number> {
         return 1;
     }
 
-    openInBrowser(link(found.port, key));
+    openWindow(link(found.port, key));
 
     return 0;
 }

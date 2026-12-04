@@ -11,14 +11,39 @@ import "./page.scss";
 import "./frame.scss";
 import "./sideViews.scss";
 
+import { API } from "../server/protocol";
+
 import App from "./App";
 import EvalColumn from "./EvalColumn";
 import EvalPage from "./EvalPage";
 import { chatInAddress, columnInAddress, evalInAddress, followHistory, followLinks, onPageMove } from "./pageRoute";
+import { startLinkMenu } from "./linkMenu";
+import { openNewWindows } from "./newWindow";
 import { specLine } from "./sddLine";
 import { dropUnfilledFontSize } from "./theme";
 
 dropUnfilledFontSize();
+
+/**
+ * Opens an address of this page in a new app window, which the server
+ * opens. When the server cannot, a normal browser tab, as before.
+ */
+function openWindow(address: string): void {
+
+    void bridge.request(API.openWindow, { address })
+        .catch(() => ({ problem: "The server did not answer." }))
+        .then(answer => {
+
+            if (answer.problem)
+                window.open(address, "_blank", "noopener");
+        });
+}
+
+// Ctrl, Shift or the middle button on a link to one of this server's
+// pages: a new app window (newWindow.ts). A right-click on one: our own
+// menu, in place of the browser's (linkMenu.tsx).
+openNewWindows(openWindow);
+startLinkMenu(openWindow);
 
 // The Evaluator has its own two pages, apart from the session page: one
 // evaluation (or the list of them), and one variant's chat in a column's

@@ -1681,6 +1681,14 @@ export const API = {
     /** `{ view }` → `{ ok: true }`. The column's frame went: its tab ends, and its page's stream stays open. */
     leave: "/api/leave",
 
+    /**
+     * `{ address }` → `{ ok: true }` or `{ problem }`. Opens an address of
+     * this page (its path and query) in a new app window: what Ctrl+click,
+     * Shift+click and the middle button do on a link to this page. Only
+     * this server's own page addresses (shared/windowAddress.ts).
+     */
+    openWindow: "/api/window",
+
     /** `{ path? }` → FolderListing. */
     folders: "/api/folders",
 

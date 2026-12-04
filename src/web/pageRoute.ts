@@ -592,7 +592,8 @@ export function followHistory(): () => void {
  * A click on a link this page can show: goes there with no page load.
  * A click with Ctrl, Shift, Alt or the middle button, a link to a new
  * browser tab, a download and a link to the same page with only a `#`
- * keep what the browser does.
+ * are not handled here: newWindow.ts opens most of those in a new app
+ * window, and the browser keeps the rest.
  *
  * Heard before the page's own handlers (the capture phase): a menu or a
  * popover stops the click going further up, and its links would load

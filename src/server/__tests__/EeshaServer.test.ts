@@ -345,6 +345,24 @@ describe("who may talk to the server", () => {
         expect(String(answer.headers["set-cookie"])).toContain(`eesha_key=${KEY}`);
     });
 
+    it("swaps the key on any page's address, as a new app window opens with it", async () => {
+
+        const answer = await call("GET", `/my-work/fix-login?key=${KEY}&spec=auth`);
+
+        expect(answer.status).toBe(302);
+        expect(answer.headers.location).toBe("/my-work/fix-login?spec=auth");
+        expect(String(answer.headers["set-cookie"])).toContain(`eesha_key=${KEY}`);
+
+        // A path that would send the browser to another site goes to the start page.
+        expect((await call("GET", `/x/..//evil.example?key=${KEY}`)).headers.location).toBe("/");
+    });
+
+    it("opens a new window only on its own page addresses", async () => {
+
+        for (const address of [undefined, 7, "https://evil.example/", "//evil.example/", "/\\evil.example", "/api/folders", "/events", "/assets/page.js", "/control/status"])
+            expect((await post("/api/window", { address })).status).toBe(400);
+    });
+
     it("refuses a change that does not come from its own page", async () => {
 
         const { origin: _origin, ...noOrigin } = page();

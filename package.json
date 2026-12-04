@@ -1,7 +1,7 @@
 {
   "name": "@eeshaai/code",
   "version": "3.0.0",
-  "description": "A chat with AI coding agents in a browser tab, served by a small server on your own machine. Claude, Copilot, Kiro and more.",
+  "description": "A chat with AI coding agents in its own window, served by a small server on your own machine. Claude, Copilot, Kiro and more.",
   "license": "SEE LICENSE IN LICENSE.md",
   "author": "Santosh Jallapuram",
   "repository": {

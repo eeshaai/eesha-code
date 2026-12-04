@@ -2,8 +2,9 @@ import { spawn } from "child_process";
 
 /**
  * Opens a web address in the default browser. The one place Eesha Code
- * does this: `eesha start` opening its own page, and an MCP server's
- * sign-in page after the person clicks Sign in.
+ * does this: an MCP server's sign-in page after the person clicks Sign
+ * in, and Eesha Code's own page when no app window can be opened
+ * (appWindow.ts).
  *
  * Only `http:` and `https:` addresses are opened: anything else (a
  * `file:` path, another program's link) could start something on this
