@@ -8,7 +8,7 @@ import type { PluginHost } from "../../core/plugins/PluginHost";
 import { type CallResult, runCall, type SessionCall, type SessionHost } from "../../sdd/phase/runPhase";
 import type { SentToolSelection } from "../../shared/chatMessages";
 import type { SentFile } from "../../shared/composeFiles";
-import { type PhaseOwner, TURN_FAILED, TURN_STOPPED } from "../chatHost";
+import { type PhaseOwner, TURN_FAILED } from "../chatHost";
 import { resolveSentFiles } from "../sentFiles";
 import { typedMessageIn, withSentFiles } from "../typedMessage";
 import { APPLIED_PREFIX, CARRY_PREFIX, OWNER, PICK_PREFIX, type ChatController } from "../ChatController";
@@ -555,15 +555,12 @@ export function plugins(controller: ChatController, owner: PhaseOwner | undefine
  */
 export async function endTurn(controller: ChatController, before: readonly { root: string; tree: string }[], runtime: string | undefined, succeeded: boolean): Promise<void> {
 
-    // An evaluation's variant: a turn that did not end by itself is
-    // written down, so the Evaluator's report does not compare it with
-    // the finished ones. Not drawn in the thread.
-    if (controller.host.unattended?.() === true && (controller.cancelRequested || !succeeded))
-        controller.post({
-            type: "log", stream: "system",
-            text: controller.cancelRequested ? "Stopped.\n" : "The turn failed.\n",
-            meta: { kind: controller.cancelRequested ? TURN_STOPPED : TURN_FAILED }
-        });
+    // An evaluation's variant: a turn that failed is written down, so
+    // the Evaluator's report does not compare it with the finished
+    // ones. A stopped turn was written down already, by `stop`. Not
+    // drawn in the thread.
+    if (controller.host.unattended?.() === true && !controller.cancelRequested && !succeeded)
+        controller.post({ type: "log", stream: "system", text: "The turn failed.\n", meta: { kind: TURN_FAILED } });
 
     // Whatever the turn's outcome: a turn stopped halfway can
     // still have written half the files.

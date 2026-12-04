@@ -78,7 +78,17 @@ export interface ToolCall {
 
     /** Absent while it is still running. `returned`: what it gave back, kept like `args`. */
     outcome?: { ok?: boolean; ms?: number; detail?: string; returned?: ToolText };
+
+    /**
+     * The call never ended: its turn was stopped, or nothing is running
+     * any more. `outcome` then says so ({@link CUT_OFF}). A real end that
+     * still comes later replaces it.
+     */
+    cutOff?: boolean;
 }
+
+/** Why a call that started and never ended is shown failed - see {@link turnsFrom}. */
+export const CUT_OFF = "Stopped before it finished.";
 
 /**
  * A turn that is text and nothing else. Named because `ThinkingBlock`

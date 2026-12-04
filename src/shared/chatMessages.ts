@@ -52,6 +52,23 @@ export interface ToolsetChoice {
 /** The MCP picker's entry for the claude.ai account's connectors - see {@link ChatToolset.claudeAiConnectors}. */
 export const CLAUDE_AI_CONNECTORS = "claude.ai connectors";
 
+/**
+ * The line kind a chat writes when a turn is stopped: Stop was pressed,
+ * the tab was closed, or the server was stopped (`eesha stop`). Written
+ * the moment the stop is asked, since a server stop can exit before the
+ * turn's own end is written. The status line reads it to say "Stopped"
+ * instead of "Finished", and the Evaluator's report reads it too. The
+ * thread does not draw it.
+ */
+export const TURN_STOPPED = "turn.stopped";
+
+/**
+ * The line kind an unattended chat (an Evaluator variant) writes when a
+ * turn failed. Only the Evaluator's report reads it. The thread does not
+ * draw it.
+ */
+export const TURN_FAILED = "turn.failed";
+
 /** What the compose box's pickers said on Send - the UI library's own shape. */
 export interface SentToolSelection {
     autoTools: boolean;

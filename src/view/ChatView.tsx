@@ -19,7 +19,7 @@ import { AskCard } from "./chatView/askCards";
 import { ComposeBox } from "./chatView/ComposeBox";
 
 export { type ComposeAi, type ComposeHandover, type ComposeLevels, type ComposeTools, type ChatViewProps } from "./chatView/props";
-export { TURN_STEP, firstDrawn, watchable, newestWatchable, turnsFrom, thinkingFirst } from "./chatView/turns";
+export { CUT_OFF, TURN_STEP, firstDrawn, watchable, newestWatchable, turnsFrom, thinkingFirst } from "./chatView/turns";
 export { type TurnStatus, turnStatus, RETRY_MESSAGE, RESUME_MESSAGE, showsResume, retryTurnId, retrySend } from "./chatView/turnStatus";
 export { hiddenInThread, threadRows, namesSpeaker, type ThreadBlock, threadBlocks, subagentSummary, jumpTargets } from "./chatView/thread";
 export { resolveAnswer } from "./chatView/askCards";
@@ -67,13 +67,13 @@ export default function ChatView({
 
     const turns = useMemo(() => {
 
-        const next = reuseTurns(drawn.current, turnsFrom(entries));
+        const next = reuseTurns(drawn.current, turnsFrom(entries, running));
 
         drawn.current = next;
 
         return next;
 
-    }, [entries]);
+    }, [entries, running]);
 
     // The row callbacks, with one identity for the life of the thread.
     // The callers' own change every render (they close over the run
@@ -258,7 +258,9 @@ export default function ChatView({
                     ? "Waiting for your answer"
                     : status.state === "working"
                         ? <>Working · <ElapsedTimer active since={status.since} format={elapsedText} /> · {status.doing}</>
-                        : `Finished in ${elapsedText(status.until - status.since)}`}
+                        : status.state === "stopped"
+                            ? `Stopped after ${elapsedText(status.until - status.since)}`
+                            : `Finished in ${elapsedText(status.until - status.since)}`}
             </span>
         </div>
     );

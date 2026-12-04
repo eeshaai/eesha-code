@@ -10,7 +10,7 @@ import { type CallResult, type SessionCall } from "../sdd/phase/runPhase";
 import type { ToChatHost, ToChatView } from "../shared/chatMessages";
 import type { StageAi } from "../shared/runMessages";
 import { offeredRuntimes } from "./aiChoice";
-import { type ChatHost, type ChatSurface } from "./chatHost";
+import { type ChatHost, type ChatSurface, TURN_STOPPED } from "./chatHost";
 import { listChats } from "./chatHistory";
 import { chatPick, defaultRuntimeOf, newChatId, startRuntime } from "./chatRules";
 import { respond } from "./chatController/answers";
@@ -485,6 +485,13 @@ export class ChatController {
 
         if (!this.busy)
             return;
+
+        // Written once per turn, now and not when the turn ends: on
+        // `eesha stop` the server exits soon after this, and the turn's
+        // end may never be written. Without this line the chat read as
+        // "Finished" after the server came back.
+        if (!this.cancelRequested)
+            this.post({ type: "log", stream: "system", text: "Stopped.\n", meta: { kind: TURN_STOPPED } });
 
         this.cancelRequested = true;
 

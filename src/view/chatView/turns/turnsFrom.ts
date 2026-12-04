@@ -1,13 +1,38 @@
+import { TURN_STOPPED } from "../../../shared/chatMessages";
 import { cleanText, LogEntry } from "../../templates/logEntry";
-import { ALLOWED_PREFIX, SPOKEN, countTokens, outcomeOf, thinkingFirst, type ToolCall, type Turn } from "../turns";
+import { ALLOWED_PREFIX, CUT_OFF, SPOKEN, countTokens, outcomeOf, thinkingFirst, type ToolCall, type Turn } from "../turns";
 
 /*
  * The run's log entries, turned into the turns the thread shows.
  */
 
-export function turnsFrom(entries: readonly LogEntry[]): Turn[] {
+/**
+ * The thread's rows, from the log.
+ *
+ * `running`: whether the chat's turn is still running. When it is
+ * `false`, a call that started and never ended is shown stopped, not
+ * running: nothing is left to end it. That is what a turn cut off by
+ * `eesha stop` leaves - the server exits before the agent says the call
+ * ended. A call is shown stopped too when the chat wrote that its turn
+ * was stopped, so it does not spin again while a later turn runs.
+ * Left out, open calls show as running.
+ */
+export function turnsFrom(entries: readonly LogEntry[], running?: boolean): Turn[] {
 
     const turns: Turn[] = [];
+
+    /** Ends every call still open as stopped - see `running` above. */
+    const cutOff = (): void => {
+
+        for (const turn of turns)
+            if (turn.shape === "tools")
+                for (const call of turn.calls)
+                    if (!call.outcome) {
+
+                        call.outcome = { ok: false, detail: CUT_OFF };
+                        call.cutOff = true;
+                    }
+    };
 
     /**
      * Requests allowed without asking whose call has no row yet, by the
@@ -67,9 +92,11 @@ export function turnsFrom(entries: readonly LogEntry[]): Turn[] {
          * issues several `Read`s in one message and their ends arrive
          * in any order, so matching by name alone paired durations with
          * the wrong calls. The name is the fallback for a provider that
-         * gave no id.
+         * gave no id. A call shown stopped takes its real end when one
+         * still comes - after Stop, the agent can say how the call ended
+         * after the stop line was written.
          */
-        const matches = (one: ToolCall): boolean => !one.outcome
+        const matches = (one: ToolCall): boolean => (!one.outcome || one.cutOff === true)
             && (entry.callId && one.callId
                 ? one.callId === entry.callId
                 : one.name === entry.tool);
@@ -86,6 +113,7 @@ export function turnsFrom(entries: readonly LogEntry[]): Turn[] {
             if (call) {
 
                 call.outcome = outcomeOf(entry);
+                delete call.cutOff;
 
                 return true;
             }
@@ -120,6 +148,15 @@ export function turnsFrom(entries: readonly LogEntry[]): Turn[] {
     for (const entry of entries) {
 
         const last = turns[turns.length - 1];
+
+        // The chat wrote that its turn was stopped: whatever was still
+        // running then is stopped. Not drawn.
+        if (entry.category === TURN_STOPPED) {
+
+            cutOff();
+
+            continue;
+        }
 
         // A turn's token report goes on the answer it came after. The
         // line itself is narration and is not drawn.
@@ -407,6 +444,9 @@ export function turnsFrom(entries: readonly LogEntry[]): Turn[] {
             turns.splice(index, 1);
         }
     }
+
+    if (running === false)
+        cutOff();
 
     thinkingFirst(turns);
 

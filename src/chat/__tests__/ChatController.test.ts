@@ -1306,7 +1306,7 @@ describe("notices for the host", () => {
     });
 
     // An evaluation's variant: the report reads from its chat file how a turn ended.
-    it("writes down a variant's turn that was stopped or failed, and nothing of the kind for a normal chat", async () => {
+    it("writes down a variant's turn that was stopped or failed, and only a stopped one for a normal chat", async () => {
 
         const kinds = (posted: ToChatView[]) =>
             posted.flatMap(one => one.type === "log" && one.meta?.kind?.startsWith("turn.") ? [one.meta.kind] : []);
@@ -1326,8 +1326,11 @@ describe("notices for the host", () => {
         variant.chat.receive({ type: "cancel" });
         await settle();
 
+        // Written when Stop was asked, before the turn ended.
+        expect(kinds(variant.posted)).toEqual([TURN_STOPPED]);
+
         stopped.finish(false);
-        await until(() => kinds(variant.posted).length === 1);
+        await until(() => variant.posted.some(one => one.type === "busy" && !one.running));
 
         // Failed.
         const failed = nextTurn("s1");
@@ -1350,7 +1353,8 @@ describe("notices for the host", () => {
 
         expect(kinds(variant.posted)).toEqual([TURN_STOPPED, TURN_FAILED]);
 
-        // A normal chat: a stopped turn writes nothing of the kind.
+        // A normal chat: a stopped turn is written down too - the status
+        // line reads it to say "Stopped". A failed one is not.
         const normal = chatOn(noticed().host, "chat-2");
         const turn = nextTurn("s2");
 
@@ -1358,13 +1362,51 @@ describe("notices for the host", () => {
         await until(() => turn.call() !== undefined);
 
         normal.chat.receive({ type: "cancel" });
+
+        // Stop pressed twice is still one line.
+        normal.chat.receive({ type: "cancel" });
         await settle();
 
         turn.finish(false);
         await until(() => normal.posted.some(one => one.type === "busy" && !one.running));
+
+        const broken = nextTurn("s2");
+
+        normal.send("two");
+        await until(() => broken.call() !== undefined);
+
+        broken.finish(false);
+        await until(() => normal.posted.filter(one => one.type === "busy" && !one.running).length === 2);
         await settle();
 
-        expect(kinds(normal.posted)).toEqual([]);
+        expect(kinds(normal.posted)).toEqual([TURN_STOPPED]);
+    });
+
+    /*
+     * `eesha stop` closes every chat and exits right after. The turn's own
+     * end may never be written, so the stop line is written when the stop
+     * is asked - before the turn has ended. Without it the chat read as
+     * "Finished" after the server came back.
+     */
+    it("writes the stop line to the chat's file the moment the server closes the chat", async () => {
+
+        const { host } = noticed();
+        const { chat, send } = chatOn(host);
+        const turn = nextTurn("s1");
+
+        send("one");
+        await until(() => turn.call() !== undefined);
+
+        const closing = chat.close();
+
+        // The turn has not ended yet, and the line is already in the file.
+        expect(turn.killed).toHaveBeenCalled();
+        expect(parseEvents(fs.readFileSync(chatEventsPath(workspace, "chat-1"), "utf8")))
+            .toContainEqual(expect.objectContaining({ kind: TURN_STOPPED }));
+
+        turn.finish(false);
+        await closing;
+        await settle();
     });
 
     it("tells the host each question the agent asks, with its text", async () => {

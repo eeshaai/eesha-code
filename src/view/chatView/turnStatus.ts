@@ -1,3 +1,4 @@
+import { TURN_STOPPED } from "../../shared/chatMessages";
 import { LogEntry } from "../templates/logEntry";
 import type { SentFile } from "../../shared/composeFiles";
 import type { Turn } from "./turns";
@@ -10,12 +11,13 @@ import type { Turn } from "./turns";
  * Where the turn stands, for the status line at the foot of the thread.
  *
  * `working` counts up from `since` and says what the agent is doing
- * right now; `finished` says how long the last turn took. Undefined
- * when nothing has been sent, so a thread with no turn shows no line.
+ * right now; `finished` says how long the last turn took; `stopped` is
+ * a turn that was cut off - see {@link turnStatus}. Undefined when
+ * nothing has been sent, so a thread with no turn shows no line.
  */
 export type TurnStatus =
     | { state: "working"; since: number; doing: string }
-    | { state: "finished"; since: number; until: number };
+    | { state: "finished" | "stopped"; since: number; until: number };
 
 /**
  * The lines that are the turn's own work: what was sent, what the agent
@@ -43,6 +45,11 @@ export const TURN_WORK = new Set(["prompt", "answer", "message", "delta", "reaso
  * written later - "Kept the changes.", "Undone: ...", "Folders changed"
  * - are saved with the time they were written, and the "Finished in"
  * time grew to that, and stayed grown after a reload.
+ *
+ * A turn that is over is `stopped`, not `finished`, when the chat wrote
+ * that it was stopped (Stop, a closed tab, `eesha stop`), or when a
+ * tool call in it started and never ended - the server went away
+ * without writing even the stop line.
  */
 export function turnStatus(entries: readonly LogEntry[], running: boolean | undefined): TurnStatus | undefined {
 
@@ -80,7 +87,10 @@ export function turnStatus(entries: readonly LogEntry[], running: boolean | unde
                 break;
             }
 
-        return { state: "finished", since, until: Math.max(since, until) };
+        const turn = entries.slice(start);
+        const stopped = turn.some(entry => entry.category === TURN_STOPPED) || openCalls(turn).length > 0;
+
+        return { state: stopped ? "stopped" : "finished", since, until: Math.max(since, until) };
     }
 
     const last = entries[entries.length - 1];
@@ -88,14 +98,22 @@ export function turnStatus(entries: readonly LogEntry[], running: boolean | unde
     if (last.category === "delta")
         return { state: "working", since, doing: last.channel === "reasoning" ? "thinking" : "writing" };
 
-    /*
-     * The newest call still open. Ends are matched the way `turnsFrom`
-     * matches them: by the vendor's id where both sides carry one, by
-     * name otherwise.
-     */
+    const open = openCalls(entries.slice(start));
+    const call = open[open.length - 1];
+
+    return { state: "working", since, doing: call ? `running ${call.tool}` : "waiting for the model" };
+}
+
+/**
+ * The `tool.start` lines with no `tool.end` after them, oldest first.
+ * Ends are matched the way `turnsFrom` matches them: by the vendor's id
+ * where both sides carry one, by name otherwise.
+ */
+function openCalls(entries: readonly LogEntry[]): LogEntry[] {
+
     const open: LogEntry[] = [];
 
-    for (const entry of entries.slice(start)) {
+    for (const entry of entries) {
 
         if (entry.category === "tool.start" && entry.tool)
             open.push(entry);
@@ -111,9 +129,7 @@ export function turnStatus(entries: readonly LogEntry[], running: boolean | unde
         }
     }
 
-    const call = open[open.length - 1];
-
-    return { state: "working", since, doing: call ? `running ${call.tool}` : "waiting for the model" };
+    return open;
 }
 
 /**

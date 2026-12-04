@@ -21,13 +21,9 @@ export interface ChatSurface {
     post(message: ToChatView): void;
 }
 
-/**
- * The line kinds an unattended chat writes when a turn did not end by
- * itself: the person pressed Stop, or the turn failed. The Evaluator's
- * report reads them. The thread does not draw them.
- */
-export const TURN_STOPPED = "turn.stopped";
-export const TURN_FAILED = "turn.failed";
+// The line kinds for a stopped or failed turn. Kept with the view's
+// messages, since the status line reads the stopped one too.
+export { TURN_FAILED, TURN_STOPPED } from "../shared/chatMessages";
 
 /** What a chat tells its host about as it happens - see `ChatHost.notify`. */
 export type ChatNotice =

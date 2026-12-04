@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { LogLine, addModelSpend, addSpend, isQuota } from "../../core/models/run";
-import { RETRY_MESSAGE, contextSegments, effortChoiceOf, hiddenInThread, isAccountUsage, threadRows, jumpTargets, listedModelOf, modeChoiceOf, modelOptionsOf, pickWith, retrySend, retryTurnId, shortPaths, showsResume, resolveAnswer, spendText, subagentSummary, threadBlocks, turnsFrom, turnStatus } from "../ChatView";
+import { TURN_STOPPED } from "../../shared/chatMessages";
+import { CUT_OFF, RETRY_MESSAGE, contextSegments, effortChoiceOf, hiddenInThread, isAccountUsage, threadRows, jumpTargets, listedModelOf, modeChoiceOf, modelOptionsOf, pickWith, retrySend, retryTurnId, shortPaths, showsResume, resolveAnswer, spendText, subagentSummary, threadBlocks, turnsFrom, turnStatus } from "../ChatView";
 import { LogEntry, withLine } from "../templates/logEntry";
 
 /**
@@ -1491,6 +1492,134 @@ describe("turnStatus", () => {
             entry({ category: "prompt", message: "Draft it.", at: 10 }, 0),
             entry({ category: "notice", message: "Stopped.", at: 900 }, 1)
         ], false)).toEqual({ state: "finished", since: 10, until: 10 });
+    });
+
+    // What `eesha stop` during a Kiro turn left: the stop line, a command
+    // that started, and no end for it. It read "Finished in 3s".
+    it("says stopped, not finished, when the chat wrote that the turn was stopped", () => {
+
+        expect(turnStatus([
+            entry({ category: "prompt", message: "Read every file.", at: 10 }, 0),
+            entry({ category: "tool.start", message: "", tool: "Get-ChildItem", callId: "a", at: 20 }, 1),
+            entry({ category: TURN_STOPPED, message: "Stopped.", at: 30 }, 2),
+            entry({ category: "error", message: "Cancelled before the agent finished.", at: 31 }, 3)
+        ], false)).toEqual({ state: "stopped", since: 10, until: 31 });
+
+        // Stopped while the agent was writing: no call is open.
+        expect(turnStatus([
+            entry({ category: "prompt", message: "Draft it.", at: 10 }, 0),
+            entry({ category: "message", message: "So far", at: 20 }, 1),
+            entry({ category: TURN_STOPPED, message: "Stopped.", at: 30 }, 2)
+        ], false)).toEqual({ state: "stopped", since: 10, until: 20 });
+    });
+
+    // The server went away without writing even the stop line - a chat
+    // saved before that line existed, or a server that was killed.
+    it("says stopped when a call started and never ended, and nothing runs", () => {
+
+        expect(turnStatus([
+            entry({ category: "prompt", message: "Read every file.", at: 10 }, 0),
+            entry({ category: "tool.start", message: "", tool: "Get-ChildItem", callId: "a", at: 20 }, 1)
+        ], false)).toEqual({ state: "stopped", since: 10, until: 20 });
+    });
+
+    it("keeps working while the turn runs, stop line or not", () => {
+
+        expect(turnStatus([
+            entry({ category: "prompt", message: "Read every file.", at: 10 }, 0),
+            entry({ category: "tool.start", message: "", tool: "Get-ChildItem", callId: "a", at: 20 }, 1),
+            entry({ category: TURN_STOPPED, message: "Stopped.", at: 30 }, 2)
+        ], true)).toEqual({ state: "working", since: 10, doing: "running Get-ChildItem" });
+    });
+
+    // A turn stopped long ago does not make the next one read as stopped.
+    it("reads the stop line of the last turn only", () => {
+
+        expect(turnStatus([
+            entry({ category: "prompt", message: "Read every file.", at: 10 }, 0),
+            entry({ category: "tool.start", message: "", tool: "Get-ChildItem", callId: "a", at: 20 }, 1),
+            entry({ category: TURN_STOPPED, message: "Stopped.", at: 30 }, 2),
+            entry({ category: "prompt", message: "Try again.", at: 40 }, 3),
+            entry({ category: "message", message: "Done.", at: 50 }, 4)
+        ], false)).toEqual({ state: "finished", since: 40, until: 50 });
+    });
+});
+
+/*
+ * A call with a start and no end spun for good once its turn was cut
+ * off: `eesha stop` exits the server before the agent says the call
+ * ended, so nothing ever writes that end.
+ */
+describe("turnsFrom and a call that never ended", () => {
+
+    const start = (callId: string, index: number) =>
+        entry({ category: "tool.start", message: "", tool: "Get-ChildItem", callId }, index);
+
+    const calls = (turns: ReturnType<typeof turnsFrom>) =>
+        turns.flatMap(turn => turn.shape === "tools" ? turn.calls : []);
+
+    it("shows the call stopped once nothing runs", () => {
+
+        const lines = [entry({ category: "prompt", message: "Read every file." }, 0), start("a", 1)];
+
+        expect(calls(turnsFrom(lines, false))[0].outcome).toEqual({ ok: false, detail: CUT_OFF });
+    });
+
+    it("leaves the call running while the turn runs, or when nobody said", () => {
+
+        const lines = [entry({ category: "prompt", message: "Read every file." }, 0), start("a", 1)];
+
+        expect(calls(turnsFrom(lines, true))[0].outcome).toBeUndefined();
+        expect(calls(turnsFrom(lines))[0].outcome).toBeUndefined();
+    });
+
+    // After `eesha stop` the person sends again: the old call must not
+    // spin again while the new turn runs.
+    it("shows the call stopped from the stop line on, even while a later turn runs", () => {
+
+        const turns = turnsFrom([
+            entry({ category: "prompt", message: "Read every file." }, 0),
+            start("a", 1),
+            entry({ category: TURN_STOPPED, message: "Stopped." }, 2),
+            entry({ category: "prompt", message: "Try again." }, 3),
+            start("b", 4)
+        ], true);
+
+        expect(calls(turns).map(call => [call.callId, call.outcome])).toEqual([
+            ["a", { ok: false, detail: CUT_OFF }],
+            ["b", undefined]
+        ]);
+
+        // The stop line itself is not drawn.
+        expect(turns.map(turn => turn.shape)).toEqual(["user", "tools", "user", "tools"]);
+    });
+
+    // After Stop the agent can still say how the call ended - after the
+    // stop line. That end is the call's, not a second row.
+    it("lets a real end that comes after the stop line replace it", () => {
+
+        const turns = turnsFrom([
+            entry({ category: "prompt", message: "Read every file." }, 0),
+            start("a", 1),
+            entry({ category: TURN_STOPPED, message: "Stopped." }, 2),
+            entry({ category: "tool.end", message: "", tool: "Get-ChildItem", callId: "a", ok: false, detail: "Cancelled by the user", ms: 5 }, 3)
+        ], false);
+
+        expect(calls(turns)).toHaveLength(1);
+        expect(calls(turns)[0].outcome).toEqual({ ok: false, ms: 5, detail: "Cancelled by the user" });
+        expect(calls(turns)[0].cutOff).toBeUndefined();
+    });
+
+    it("leaves a call that ended as it ended", () => {
+
+        const turns = turnsFrom([
+            entry({ category: "prompt", message: "Read every file." }, 0),
+            start("a", 1),
+            entry({ category: "tool.end", message: "", tool: "Get-ChildItem", callId: "a", ok: true, ms: 7 }, 2),
+            entry({ category: TURN_STOPPED, message: "Stopped." }, 3)
+        ], false);
+
+        expect(calls(turns)[0].outcome).toEqual({ ok: true, ms: 7, detail: undefined });
     });
 });
 
