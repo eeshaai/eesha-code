@@ -6,7 +6,7 @@ import type { AgentFile } from "../view/chat/pendingChanges";
 import type { SessionConnector, SessionExtras } from "../view/chat/SessionPanel";
 import { CommandBlockContext } from "../view/commandBlock";
 import { elapsedText } from "../view/templates/runList";
-import { AppHeader, AppShell, Button, Drawer, ElapsedTimer, type FileEntry, type FileSelection, HeaderButton, IconBar, type IconBarItem, languageOf, LibraryMenu, type MenuEntry, Modal, PanelButton, PopoverDefaults, SidePanel, UiIcon } from "../view/ui";
+import { AppHeader, AppShell, Button, Drawer, ElapsedTimer, type FileEntry, HeaderButton, IconBar, type IconBarItem, LibraryMenu, type MenuEntry, Modal, PanelButton, PopoverDefaults, SidePanel, UiIcon } from "../view/ui";
 import { API, type UpgradedView, ChatInfo, ChatMark, ChatRow, type ConnectorCard, folderKey, GitDiffAsk, GitStatus, KiroRow, mainFolderOf, PromptRequest, ReviewFile, SearchHit, type SessionInfo, type SettingsView, type SpecSessionView, type StyleChat, type Workspace, workspaceKey, worktreeOpen } from "../server/protocol";
 import { focusSdd } from "../sdd/view/host";
 import { bridge } from "./bridge";
@@ -19,6 +19,9 @@ import EeshaLogo from "./EeshaLogo";
 import { closeTab, EditorTab, keepTab, NO_TABS, openTab, showTab, tabId, TabsState, TabWhat, toolTabTitle, type TurnDiff } from "./editorTabs";
 import type { ToolTextAsk } from "../server/protocol";
 import { gitMarks, pathKey, pathParts } from "./fileMarks";
+import { linesForMessage } from "./pickedLines";
+import { savedOf, tabsOf, withFileTabs } from "./explorerSaved";
+import type { ExplorerState } from "../server/explorerState";
 import { FIRST_TEXT_KEY, firstTextFiles, type FirstTextMessage, firstTextMessage, firstTextValue } from "./firstText";
 import FilesPane from "./FilesPane";
 import FindFileDialog from "./FindFileDialog";
@@ -102,20 +105,6 @@ function gitWhere(ask: GitDiffAsk): string {
         case "commit": return `in ${ask.commit?.slice(0, 7) ?? "a commit"}`;
         default: return "staged and now";
     }
-}
-
-/**
- * Lines picked in a file, for the message box: where they are, then the
- * lines in a code block. The fence is longer than any run of backticks in
- * the lines, so a Markdown file's own fences stay inside.
- */
-function linesForMessage(where: string, picked: FileSelection): string {
-
-    const longest = Math.max(2, ...(picked.text.match(/`+/g) ?? []).map(run => run.length));
-    const fence = "`".repeat(longest + 1);
-    const lines = picked.start === picked.end ? `line ${picked.start}` : `lines ${picked.start}-${picked.end}`;
-
-    return `${where} ${lines}:\n${fence}${languageOf(where) ?? ""}\n${picked.text}\n${fence}`;
 }
 
 function fileName(file: string): string {
@@ -983,6 +972,53 @@ export default function App() {
 
     }), [chatId]);
 
+    /** The session the file tabs belong to, once its kept tabs are back. Until then nothing is kept. */
+    const [tabsFor, setTabsFor] = useState<string | undefined>();
+
+    // A session's file tabs come back when it is shown: on opening, and on
+    // moving to it from another session, whose file tabs go (explorerSaved.ts).
+    const sessionShown = !!chat && chat.chatId === chatId;
+
+    useEffect(() => {
+
+        if (!sessionShown || !chatId || tabsFor === chatId)
+            return;
+
+        let moved = false;
+
+        bridge.request<{ state?: ExplorerState; gone?: number }>(API.sessionTabs, { chatId })
+            .catch(() => ({ state: undefined, gone: 0 }))
+            .then(kept => {
+
+                if (moved)
+                    return;
+
+                setTabs(current => withFileTabs(current, kept.state ? tabsOf(kept.state) : NO_TABS));
+                setTabsFor(chatId);
+
+                if (kept.gone)
+                    addToast(kept.gone === 1 ? "1 file open last time in this session is not there any more." : `${kept.gone} files open last time in this session are not there any more.`, chatId);
+            });
+
+        return () => { moved = true; };
+
+    }, [sessionShown, chatId, tabsFor, addToast]);
+
+    // Each change to a session's file tabs is kept for next time, a moment after the last one.
+    useEffect(() => {
+
+        if (!chatId || tabsFor !== chatId)
+            return;
+
+        const later = setTimeout(() => void bridge.request(API.saveSessionTabs, { chatId, state: savedOf(tabs, {}) }).catch(() => undefined), 400);
+
+        return () => clearTimeout(later);
+
+    }, [tabs, tabsFor, chatId]);
+
+    /** Sessions whose first message the server was asked for - asked once each. */
+    const askedFirst = useRef(new Set<string>());
+
     // A first message kept for this session (see firstText.ts): sent, or
     // put in the message box, once the chat is drawn. Taken out of storage
     // so a reload does not do it again.
@@ -1009,19 +1045,34 @@ export default function App() {
             return;
         }
 
+        // The files first, so the chips are in the box before the text is sent or read.
+        const tell = (told: FirstTextMessage, chips: readonly string[]) => setTimeout(() => {
+
+            if (chips.length)
+                bridge.toView({ type: "addFiles", files: chips.map(path => ({ path, name: fileName(path) })) });
+
+            bridge.toView(told);
+        }, 0);
+
         if (message) {
 
-            const told = message;
+            tell(message, files);
 
-            // The files first, so the chips are in the box before the text is sent or read.
-            setTimeout(() => {
-
-                if (files.length)
-                    bridge.toView({ type: "addFiles", files: files.map(path => ({ path, name: fileName(path) })) });
-
-                bridge.toView(told);
-            }, 0);
+            return;
         }
+
+        // A window of its own (File explorer's Chat about this) cannot read
+        // the storage of the window that started the session: the server
+        // keeps that first message instead, and gives it once.
+        if (askedFirst.current.has(chatId))
+            return;
+
+        askedFirst.current.add(chatId);
+
+        bridge.request<{ first?: { text: string; files: string[] } }>(API.firstText, { chatId })
+            .then(answer => answer.first && tell({ type: "sendText", text: answer.first.text }, answer.first.files))
+            .catch(() => undefined);
+
     }, [chat, chatId]);
 
     useEffect(() => {

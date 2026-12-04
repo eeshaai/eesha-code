@@ -37,8 +37,10 @@ import { Memory, MEMORY_TOOL_PREFIX, type SessionPlace } from "./memory/Memory";
 import { SKILL_TOOL_NAME, Skills } from "./skills/Skills";
 import { MemoryStore } from "./memory/memoryStore";
 import { gitReposIn, isInside, listFiles, listFolders, workingFoldersHere } from "./folders";
+import { chatAboutPlace, repoRootOf } from "./chatAbout";
 import { explorerFile, explorerFiles } from "./explorer";
 import { COMMIT_LIMIT, commitFiles, commitList, fileDiff, findRepos, GitError, isGitAction, isGraphRefs, repoLists, repoOf, repoStatus, RepoWatch, runAction } from "./git";
+import { checkExplorerState, EXPLORER_STATE_KEY, explorerStateNow, SESSION_TABS_KEY, sessionTabsIn, withSessionTabs } from "./explorerState";
 import { pullRequestPrompt, writeCommitMessage } from "./gitMessage";
 import { deleteInKiro, KiroList, kiroSessionOf, renameInKiro } from "./kiroList";
 import { eeshaPath, readJson } from "./paths";
@@ -359,6 +361,9 @@ export class EeshaServer implements HostServer, SddServer {
     readonly cliPath: string;
 
     private readonly tabs = new Map<string, Tab>();
+
+    /** New sessions' first messages, until the window that shows each asks for it (API.firstText). */
+    private readonly firstTexts = new Map<string, { text: string; files: string[] }>();
 
     private readonly chats = new Set<ChatEntry>();
 
@@ -1196,6 +1201,12 @@ export class EeshaServer implements HostServer, SddServer {
 
                 if (checked.folders.length)
                     await rememberFolders(this.store, checked.folders);
+
+                // A first message for the window that opens this session to send.
+                const first = body.first as { text?: unknown; files?: unknown } | undefined;
+
+                if (first && typeof first.text === "string" && first.text.trim())
+                    this.firstTexts.set(chatId, { text: first.text, files: stringList(first.files) ?? [] });
 
                 this.sweepEmpty(chatId);
 
@@ -2163,10 +2174,99 @@ export class EeshaServer implements HostServer, SddServer {
 
             // File explorer: no session, read only (explorer.ts).
             case API.explorerFiles:
-                return sendJson(response, 200, await explorerFiles(body.path));
+                return sendJson(response, 200, await explorerFiles(body.path, readServerSettings().workingFolders));
 
             case API.explorerFile:
                 return sendJson(response, 200, explorerFile(body.path));
+
+            case API.explorerState:
+                return sendJson(response, 200, explorerStateNow(this.store.get<unknown>(EXPLORER_STATE_KEY)));
+
+            case API.saveExplorerState: {
+
+                const state = checkExplorerState(body.state);
+
+                if (!state)
+                    return sendJson(response, 400, { problem: "Send the tabs and the open folders." });
+
+                await this.store.update(EXPLORER_STATE_KEY, state);
+
+                return sendJson(response, 200, { ok: true });
+            }
+
+            // A session's file tabs, kept by its id (explorerState.ts).
+            case API.sessionTabs: {
+
+                if (!isChatId(body.chatId))
+                    return sendJson(response, 400, { problem: "Send the session's id." });
+
+                return sendJson(response, 200, explorerStateNow(sessionTabsIn(this.store.get<unknown>(SESSION_TABS_KEY), body.chatId)));
+            }
+
+            case API.saveSessionTabs: {
+
+                const state = checkExplorerState(body.state);
+
+                if (!isChatId(body.chatId) || !state)
+                    return sendJson(response, 400, { problem: "Send the session's id and its tabs." });
+
+                await this.store.update(SESSION_TABS_KEY, withSessionTabs(this.store.get<unknown>(SESSION_TABS_KEY), body.chatId, state));
+
+                return sendJson(response, 200, { ok: true });
+            }
+
+            // File explorer's Chat about this, and Open as workspace on a
+            // folder (chatAbout.ts). Chat about this goes to the folder's
+            // repository; Open as workspace to the folder itself.
+            case API.chatAboutPlace:
+            case API.chatAbout:
+            case API.explorerWorkspace: {
+
+                if (typeof body.path !== "string" || !path.isAbsolute(body.path) || !fs.existsSync(body.path))
+                    return sendJson(response, 400, { problem: "Send the full path of a file or folder that is there." });
+
+                const asFolder = route === API.explorerWorkspace;
+
+                if (asFolder && !fs.statSync(body.path).isDirectory())
+                    return sendJson(response, 400, { problem: "Only a folder opens as a workspace." });
+
+                const place = chatAboutPlace(readWorkspaces(this.store), asFolder ? path.resolve(body.path) : repoRootOf(body.path));
+
+                if (route === API.chatAboutPlace)
+                    return sendJson(response, 200, place);
+
+                let key = place.key;
+
+                if (place.state === "new") {
+
+                    const now = Date.now();
+                    const id = newWorkspaceId(this.store, place.root, now);
+                    const made: Workspace = { ...(id ? { id } : {}), created: now, name: place.name, folders: [place.root] };
+
+                    await saveWorkspace(this.store, made);
+                    await rememberFolders(this.store, made.folders);
+
+                    key = workspaceKey(made);
+                }
+
+                if (place.state === "archived")
+                    await archiveWorkspace(this.store, key!, false);
+
+                if (place.state !== "there")
+                    this.toAll({ type: "eesha.listChanged" });
+
+                return sendJson(response, 200, asFolder ? { key } : { folder: place.root, workspace: key });
+            }
+
+            case API.firstText: {
+
+                const asked = typeof body.chatId === "string" ? body.chatId : "";
+                const first = this.firstTexts.get(asked);
+
+                this.firstTexts.delete(asked);
+
+                return sendJson(response, 200, first ? { first } : {});
+            }
 
             case API.toolText: {
 

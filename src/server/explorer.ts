@@ -1,6 +1,6 @@
 import * as path from "path";
 
-import { listFiles, listFolders } from "./folders";
+import { listFiles, listFolders, workingFoldersHere } from "./folders";
 import type { FileItem } from "./protocol";
 import { readShown } from "./ServerChatHost";
 
@@ -19,15 +19,21 @@ function fullPath(value: unknown): string | undefined {
 
 /**
  * One folder's files and folders, as the files pane lists them. No path:
- * the drives, by their letter ("C:"), or `/` off Windows.
+ * the drives, by their letter ("C:"), or `/` off Windows - and in
+ * `working`, the working folders set on the settings page that are there,
+ * each named by its full path.
  */
-export async function explorerFiles(value: unknown): Promise<{ entries: FileItem[] } | { problem: string }> {
+export async function explorerFiles(value: unknown, workingFolders: readonly string[] = []): Promise<{ entries: FileItem[]; working?: FileItem[] } | { problem: string }> {
 
     if (value === undefined) {
 
         const top = await listFolders(undefined);
+        const working = workingFoldersHere(workingFolders).map(folder => path.resolve(folder));
 
-        return { entries: top.entries.map(one => ({ name: one.name.replace(/[\\/]+$/, "") || one.name, path: one.path, folder: true })) };
+        return {
+            working: working.map(folder => ({ name: folder, path: folder, folder: true })),
+            entries: top.entries.map(one => ({ name: one.name.replace(/[\\/]+$/, "") || one.name, path: one.path, folder: true }))
+        };
     }
 
     const folder = fullPath(value);

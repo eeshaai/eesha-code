@@ -47,10 +47,44 @@ export function folderIn(entries: readonly FileEntry[], key: string): FileEntry 
     return entries.find(one => one.isDirectory && folderKey(one.relativePath) === key);
 }
 
+/*
+ * Working folders sit at the top after the drives, so one folder can be in
+ * the tree twice: D:\Work at the top, and under D:. Rows are known by
+ * their path, so the copy under a working folder carries a mark in front
+ * of each path - an invisible character, once for the first working
+ * folder, twice for the second. The server gets the path without it.
+ */
+
+/** The mark in front of the paths under a working folder - a character nothing shows. */
+export const WORKING_MARK = String.fromCharCode(0x2060);
+
+/** The marks at the start of a path. */
+const MARKS = new RegExp(`^${WORKING_MARK}+`);
+
+/** The path on disk, without the mark. */
+export function realPath(viewPath: string): string {
+
+    return viewPath.replace(MARKS, "");
+}
+
+/** A folder's entries, as the tree knows them under `viewPath`: with the same mark as it. */
+export function markedLike(viewPath: string, entries: readonly FileEntry[]): FileEntry[] {
+
+    const mark = MARKS.exec(viewPath)?.[0] ?? "";
+
+    return entries.map(one => ({ ...one, relativePath: mark + one.relativePath }));
+}
+
+/** The working folders for the top: the first marked once, the next twice, and on. */
+export function markedWorking(working: readonly FileEntry[]): FileEntry[] {
+
+    return working.map((one, at) => ({ ...one, relativePath: WORKING_MARK.repeat(at + 1) + one.relativePath }));
+}
+
 /** What the tree has read and opened. */
 export interface TreeState {
 
-    /** The top: the drives. */
+    /** The top: the drives, then the working folders (marked - see `markedWorking`). */
     top: readonly FileEntry[];
 
     /** Each folder's entries once read, by its path. */

@@ -13,6 +13,7 @@ import type { EditorTab, TabsState, TabWhat, TurnDiff } from "./editorTabs";
 // in a file of its own, which the page does not load.
 import SddEditor from "./SddEditor";
 import { type GitMark, pathKey, pathParts } from "./fileMarks";
+import { useWordWrap } from "./wordWrap";
 
 /*
  * The editor tabs the Files, Git and Changed files views share. The
@@ -250,6 +251,7 @@ function FileTab({ path, help }: { path: string; help: EditorHelp }) {
 
     const [mode, setMode] = useState<FileMode>("file");
     const [findRequest, setFindRequest] = useState(0);
+    const [wrap, setWrap] = useWordWrap();
 
     // Preview: a Markdown file only. Spec mode starts on for a file in a
     // `spec` or `specs` folder, and the switch can turn it off.
@@ -349,6 +351,8 @@ function FileTab({ path, help }: { path: string; help: EditorHelp }) {
                         find
                         findRequest={findRequest}
                         status
+                        wrap={wrap}
+                        onWrap={setWrap}
                         onAddSelection={picked => help.onAddLines(path, picked)}
                         addSelectionLabel={(start, end) => start === end ? `Add line ${start} to context` : `Add lines ${start}–${end} to context`} />
                 )

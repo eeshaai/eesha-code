@@ -1714,7 +1714,8 @@ export const API = {
      * `model` beat the workspace's; `level` (`{ runtime, level }`) is
      * saved as that runtime's Permissions level. `ownBranch: true` in a
      * workspace with an open worktree: the session gets a branch of its
-     * own, named from `text` (its first message).
+     * own, named from `text` (its first message). `first: { text, files }`:
+     * a message the window that opens the session sends - see `firstText`.
      */
     newSession: "/api/session",
 
@@ -1930,6 +1931,52 @@ export const API = {
 
     /** `{ path }` → `{ text }` or `{ problem }`. One file's text for File explorer: any full path. */
     explorerFile: "/api/explorer/file",
+
+    /**
+     * `{ path }` → `{ key }` or `{ problem }`. File explorer's Open as
+     * workspace on a folder: the workspace named like the folder whose main
+     * folder it is - made, or brought back, if needed (server/chatAbout.ts).
+     */
+    explorerWorkspace: "/api/explorer/workspace",
+
+    /**
+     * `{}` → `{ state, gone }`. What File explorer brings back when it
+     * opens: its tabs and open folders, without the ones that are not
+     * there any more (`gone`: how many files). See server/explorerState.ts.
+     */
+    explorerState: "/api/explorer/state",
+
+    /** `{ state }` → `{ ok: true }` or `{ problem }`. File explorer's tabs and open folders, kept for next time. */
+    saveExplorerState: "/api/explorer/state/save",
+
+    /** `{ chatId }` → `{ state, gone }`. A session's file tabs from last time, as `explorerState` gives File explorer's. */
+    sessionTabs: "/api/session/tabs",
+
+    /** `{ chatId, state }` → `{ ok: true }` or `{ problem }`. A session's file tabs, kept for next time. */
+    saveSessionTabs: "/api/session/tabs/save",
+
+    /**
+     * `{ path }` → `ChatAboutPlace` or `{ problem }`. File explorer's Chat
+     * about this popup: which workspace a session about this full path
+     * goes to, and whether it is there, archived or still to be made.
+     * Nothing changes. See server/chatAbout.ts.
+     */
+    chatAboutPlace: "/api/chat-about/place",
+
+    /**
+     * `{ path }` → `{ folder, workspace }` or `{ problem }`. Chat about
+     * this's Start chat: that workspace made, or brought back, if needed.
+     * The page then sends `newSession` with the two.
+     */
+    chatAbout: "/api/chat-about",
+
+    /**
+     * `{ chatId }` → `{ first?: { text, files } }`. The first message a
+     * new session was started with (`newSession`'s `first`), given once:
+     * the new window that shows it sends it. A window of its own cannot
+     * read the starting window's sessionStorage.
+     */
+    firstText: "/api/first-text",
 
     /**
      * `{ view, chatId, callId, part, arg? }` → `{ text }` or `{ problem }`.

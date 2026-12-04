@@ -125,7 +125,7 @@ import { FileStore } from "../fileStore";
 import { eeshaPath } from "../paths";
 import { type ChatRow, folderKey, type WorkspaceWorktree } from "../protocol";
 import { makeWorktree } from "../worktrees";
-import { saveWorkspace } from "../workspaces";
+import { readWorkspaces, saveWorkspace } from "../workspaces";
 import { PAGE_PATHS as PAGE_ROUTES } from "../../web/pageRoute";
 import { readSession, writeSession } from "../sessions";
 import { KEY_HEADER } from "../security";
@@ -613,6 +613,76 @@ describe("sessions", () => {
 
         expect(answer.status).toBe(200);
         expect(readSession(chatId)).toEqual({ folders: [], scratch: false });
+    });
+
+    it("Chat about this: makes the repository's workspace once, then the session's first message is given once", async () => {
+
+        const repo = path.join(temporaryFolder(), "shop-api");
+        const file = path.join(repo, "src", "cart.ts");
+
+        fs.mkdirSync(path.join(repo, ".git"), { recursive: true });
+        fs.mkdirSync(path.dirname(file));
+        fs.writeFileSync(file, "export {};\n");
+
+        expect(JSON.parse((await post("/api/chat-about/place", { path: file })).text)).toEqual({ root: repo, name: "shop-api", state: "new" });
+        expect(readWorkspaces(server.store)).toEqual([]);
+
+        const made = JSON.parse((await post("/api/chat-about", { path: file })).text);
+
+        expect(made.folder).toBe(repo);
+        expect(readWorkspaces(server.store)).toMatchObject([{ name: "shop-api", folders: [repo] }]);
+        expect(JSON.parse((await post("/api/chat-about/place", { path: file })).text)).toMatchObject({ state: "there", key: made.workspace });
+
+        const { chatId } = JSON.parse((await post("/api/session", { folder: made.folder, workspace: made.workspace, first: { text: "What does this do?", files: [file] } })).text);
+
+        expect(readSession(chatId)).toMatchObject({ folders: [repo], workspace: made.workspace });
+        expect(JSON.parse((await post("/api/first-text", { chatId })).text)).toEqual({ first: { text: "What does this do?", files: [file] } });
+        expect(JSON.parse((await post("/api/first-text", { chatId })).text)).toEqual({});
+
+        expect((await post("/api/chat-about", { path: "relative.ts" })).status).toBe(400);
+    });
+
+    it("keeps File explorer's tabs and open folders for its next visit, and refuses what is not a state", async () => {
+
+        const folder = temporaryFolder();
+        const file = path.join(folder, "a.ts");
+
+        fs.writeFileSync(file, "a\n");
+
+        expect(JSON.parse((await post("/api/explorer/state", {})).text)).toEqual({ state: { tabs: [], folders: [] }, gone: 0 });
+        expect((await post("/api/explorer/state/save", { state: { tabs: [{ path: file }], active: file, folders: [folder] } })).status).toBe(200);
+        expect(JSON.parse((await post("/api/explorer/state", {})).text)).toEqual({ state: { tabs: [{ path: file }], active: file, folders: [folder] }, gone: 0 });
+        expect((await post("/api/explorer/state/save", { state: "nope" })).status).toBe(400);
+    });
+
+    it("keeps each session's file tabs by its id, and refuses an id that is not one", async () => {
+
+        const file = path.join(temporaryFolder(), "a.ts");
+
+        fs.writeFileSync(file, "a\n");
+
+        expect((await post("/api/session/tabs/save", { chatId: "chat-one", state: { tabs: [{ path: file }], active: file, folders: [] } })).status).toBe(200);
+        expect(JSON.parse((await post("/api/session/tabs", { chatId: "chat-one" })).text)).toEqual({ state: { tabs: [{ path: file }], active: file, folders: [] }, gone: 0 });
+        expect(JSON.parse((await post("/api/session/tabs", { chatId: "chat-two" })).text)).toEqual({ state: { tabs: [], folders: [] }, gone: 0 });
+        expect((await post("/api/session/tabs", { chatId: "../x" })).status).toBe(400);
+    });
+
+    it("Open as workspace: the folder itself, not its repository - made once, then the same one; never a file", async () => {
+
+        const repo = path.join(temporaryFolder(), "shop-api");
+        const src = path.join(repo, "src");
+
+        fs.mkdirSync(path.join(repo, ".git"), { recursive: true });
+        fs.mkdirSync(src);
+        fs.writeFileSync(path.join(src, "cart.ts"), "export {};\n");
+
+        const first = JSON.parse((await post("/api/explorer/workspace", { path: src })).text);
+
+        expect(readWorkspaces(server.store)).toMatchObject([{ name: "src", folders: [src] }]);
+        expect(JSON.parse((await post("/api/explorer/workspace", { path: src })).text)).toEqual(first);
+        expect(readWorkspaces(server.store)).toHaveLength(1);
+
+        expect(JSON.parse((await post("/api/explorer/workspace", { path: path.join(src, "cart.ts") })).text)).toEqual({ problem: "Only a folder opens as a workspace." });
     });
 
     it("removes chats nobody wrote in and no tab shows when a new one is made", async () => {

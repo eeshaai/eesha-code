@@ -41,6 +41,14 @@ describe("File explorer's files", () => {
             expect(entries).toEqual([{ name: "/", path: "/", folder: true }]);
     });
 
+    it("gives the working folders that are there with the drives, each named by its full path", async () => {
+
+        const answer = await explorerFiles(undefined, [root, path.join(root, "gone")]);
+
+        expect("working" in answer && answer.working).toEqual([{ name: root, path: root, folder: true }]);
+        expect("working" in await explorerFiles(undefined) && (await explorerFiles(undefined) as { working: unknown[] }).working).toEqual([]);
+    });
+
     it("lists a folder as the files pane does: folders first, node_modules left out", async () => {
 
         expect(await explorerFiles(root)).toEqual({
