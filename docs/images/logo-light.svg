@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="96" height="96" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+  <!-- The Eesha Code logo. The same drawing as src/web/EeshaLogo.tsx: change them together. -->
+  <defs>
+    <linearGradient id="c" gradientUnits="userSpaceOnUse" x1="0" y1="4.5" x2="0" y2="19.5"><stop offset="0" stop-color="#5a5f68"/><stop offset="1" stop-color="#0e0f12"/></linearGradient>
+    <linearGradient id="b" gradientUnits="userSpaceOnUse" x1="9.6" y1="12" x2="20.4" y2="12"><stop offset="0" stop-color="#ffb21a"/><stop offset="1" stop-color="#ff5e3a"/></linearGradient>
+    <clipPath id="p"><path d="M8.8 9.4H22.5V12.6H8.8Z"/></clipPath>
+  </defs>
+  <path d="M10.8 10.8H16Q19.77 10.8 18.74 8.7A7.5 7.5 0 1 0 18.5 15.75" stroke="url(#c)"/>
+  <path d="M16 12H18.395A2 2 0 0 0 20.303 9.403A8.7 8.7 0 0 0 19.818 8.172L18.74 8.7Q19.77 10.8 16 10.8Z" fill="url(#c)" stroke="none"/>
+  <g clip-path="url(#p)">
+    <path d="M10.8 10.8H16Q19.77 10.8 18.74 8.7A7.5 7.5 0 1 0 18.5 15.75" stroke="url(#b)"/>
+    <path d="M16 12H18.395A2 2 0 0 0 20.303 9.403A8.7 8.7 0 0 0 19.818 8.172L18.74 8.7Q19.77 10.8 16 10.8Z" fill="url(#b)" stroke="none"/>
+  </g>
+</svg>

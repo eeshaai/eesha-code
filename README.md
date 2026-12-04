@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+  <img src="docs/images/logo-light.svg" alt="Eesha Code logo" width="96" height="96">
+</picture>
+
 # Eesha Code
 
 A session with AI coding agents in its own window, served by a small server on your own machine. Claude, Copilot, Kiro and other agents, one session page for all of them, with nothing else to install or keep open.

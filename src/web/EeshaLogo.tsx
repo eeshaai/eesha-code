@@ -8,8 +8,9 @@ import React, { useId } from "react";
  * --eesha-logo-c-bottom): silver on the dark theme, dark grey on the light
  * one, so it stays visible on both. The bar is orange on both.
  *
- * The same drawing, on a black square, is the browser tab icon in
- * index.html. Change both together.
+ * The same drawing is also in two more places. Change all three together:
+ * - index.html: on a black square, the browser tab icon.
+ * - docs/images/logo-dark.svg and logo-light.svg: the README's logo.
  */
 
 // One line: the bar, the turn, then the c round to its lower end.
