@@ -8,13 +8,26 @@ import { chatAddress, chatInAddress, columnInAddress, goTo, pageInAddress } from
  * The chat view sends to the server with `serverApi()` and listens to
  * window "message" events (src/view/hostApi.ts, ChatPane.tsx).
  * This file supplies both: `serverApi()` sends what the page posts to
- * the server, and the server's event stream is handed to the chat view
- * as window "message" events.
+ * the server, and what the server sends on the page's WebSocket is handed
+ * to the chat view as window "message" events.
+ *
+ * A WebSocket, not an event stream: Chrome keeps at most 6 open
+ * connections to one server across all its windows, and counts an event
+ * stream in them - a 7th Eesha window would not load. It does not count a
+ * WebSocket. The page sends nothing on it: its requests stay POST requests.
  *
  * Import this file first - before anything that imports the chat view.
  */
 
 type PageListener = (message: ToPage) => void;
+
+/** Where the server takes the page's WebSocket - see SOCKET_PATH in src/server/EeshaServer.ts. */
+const SOCKET_PATH = "/socket";
+
+/** The first wait before opening a closed WebSocket again; each try after waits twice as long, up to RETRY_MAX_MS. */
+const RETRY_FIRST_MS = 500;
+
+const RETRY_MAX_MS = 5000;
 
 /**
  * A column's frame whose messages come on this page's stream (see
@@ -77,7 +90,13 @@ class Bridge {
      */
     pageWorkspace?: string;
 
-    private source?: EventSource;
+    private socket?: WebSocket;
+
+    /** The WebSocket closed: it is opened again when this fires. */
+    private retry?: ReturnType<typeof setTimeout>;
+
+    /** Tries to open it again since it was last open - each waits longer, up to RETRY_MAX_MS. */
+    private tries = 0;
 
     /** The server said hello on the stream that is open now. */
     private open = false;
@@ -129,8 +148,12 @@ class Bridge {
      */
     show(chatId: string | undefined): void {
 
-        this.source?.close();
-        this.source = undefined;
+        this.socket?.close();
+        this.socket = undefined;
+
+        clearTimeout(this.retry);
+        this.retry = undefined;
+        this.tries = 0;
 
         this.view = tabId();
         this.shown = chatId;
@@ -144,11 +167,10 @@ class Bridge {
     /** Opens the stream. Once: a stream already open stays. */
     connect(): void {
 
-        if (this.source)
+        if (this.socket || this.retry)
             return;
 
-        // A column's frame opens no stream of its own: the browser keeps only 6 connections to one server, and an
-        // Evaluator page opened twice with 3 columns would need 8. Its page's stream carries it.
+        // A column's frame opens no connection of its own: its page's WebSocket carries it (see API.join).
         const page = pageStream();
 
         if (page) {
@@ -164,16 +186,45 @@ class Bridge {
             return;
         }
 
+        this.openSocket();
+    }
+
+    /** The WebSocket's address: this page's id, and the chat it shows. */
+    private socketQuery(): string {
+
         const query = new URLSearchParams({ view: this.view });
 
         if (this.shown)
             query.set("chat", this.shown);
 
-        const source = new EventSource(`/events?${query}`);
+        return `${SOCKET_PATH}?${query}`;
+    }
 
-        this.source = source;
+    /**
+     * Opens the WebSocket. When it closes it is opened again by itself - after a server restart, or a laptop that
+     * woke from sleep - until the server refuses the page (not signed in). Until it is back, nothing is sent.
+     */
+    private openSocket(): void {
 
-        source.onmessage = event => {
+        this.retry = undefined;
+
+        const scheme = location.protocol === "https:" ? "wss:" : "ws:";
+        const socket = new WebSocket(`${scheme}//${location.host}${this.socketQuery()}`);
+
+        let opened = false;
+
+        this.socket = socket;
+
+        socket.onopen = () => {
+
+            opened = true;
+            this.tries = 0;
+        };
+
+        socket.onmessage = event => {
+
+            if (this.socket !== socket || typeof event.data !== "string")
+                return;
 
             let message: { type?: unknown };
 
@@ -189,23 +240,77 @@ class Bridge {
             this.receive(message);
         };
 
-        // The browser reconnects by itself. Until it does, nothing is sent.
-        // A refusal (not signed in) is not retried by the browser.
-        source.onerror = () => {
+        socket.onclose = () => {
 
-            if (source.readyState === EventSource.CLOSED) {
+            // Closed by `show`: a new one is on its way.
+            if (this.socket !== socket)
+                return;
 
-                this.emit({ type: "eesha.note", text: "The server refused this page. Open the link `eesha status` prints." });
-                this.open = false;
+            this.socket = undefined;
 
-            } else {
-
-                this.lost();
-            }
+            this.lost();
 
             for (const [view, column] of this.columns)
                 this.toColumn(view, column, () => column.lost());
+
+            // A WebSocket that would not open says nothing of why: a plain request to its address does.
+            if (opened)
+                this.retryLater();
+            else
+                void this.checkRefused();
         };
+    }
+
+    /**
+     * The WebSocket would not open. Asks its address as a plain request: 401 or 403 - the server refuses this
+     * page, so it stops trying, as the event stream did. No answer - the server is not there yet: tries again.
+     */
+    private async checkRefused(): Promise<void> {
+
+        const view = this.view;
+
+        let status = 0;
+
+        try {
+
+            status = (await fetch(this.socketQuery(), { credentials: "same-origin", cache: "no-store" })).status;
+
+        } catch {
+
+            // The server is not there.
+        }
+
+        // The page moved on meanwhile (`show`), and opened its own.
+        if (view !== this.view || this.socket || this.retry)
+            return;
+
+        if (status === 401 || status === 403) {
+
+            this.emit({ type: "eesha.note", text: "The server refused this page. Open the link `eesha status` prints." });
+            this.open = false;
+
+            return;
+        }
+
+        this.retryLater();
+    }
+
+    private retryLater(): void {
+
+        const wait = Math.min(RETRY_FIRST_MS * 2 ** this.tries, RETRY_MAX_MS);
+
+        this.tries++;
+        this.retry = setTimeout(() => this.openSocket(), wait);
+    }
+
+    /** Back on the network, or the window seen again after sleep: a wait for the next try is cut short. */
+    retryNow(): void {
+
+        if (!this.retry)
+            return;
+
+        clearTimeout(this.retry);
+        this.openSocket();
     }
 
     /** Offered to the column frames in this page - see PageStream. */
@@ -410,6 +515,13 @@ class Bridge {
 }
 
 export const bridge = new Bridge();
+
+window.addEventListener("online", () => bridge.retryNow());
+globalThis.document?.addEventListener("visibilitychange", () => {
+
+    if (document.visibilityState === "visible")
+        bridge.retryNow();
+});
 
 /**
  * Allow once or Deny on a permission card of another session, from the

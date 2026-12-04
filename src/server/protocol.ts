@@ -3,8 +3,9 @@
  * the chat's own messages (src/shared/chatMessages.ts), which pass
  * through unchanged.
  *
- * Server to page: one stream of events per browser tab
- * (`GET /events`). Page to server: plain POSTs, answered with JSON.
+ * Server to page: one WebSocket per browser tab (`GET /socket`; the
+ * older event stream `GET /events` still works). Page to server: plain
+ * POSTs, answered with JSON.
  *
  * No Node imports here - the page is built from this file too.
  */

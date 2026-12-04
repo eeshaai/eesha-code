@@ -71,6 +71,8 @@ import { scheduleProblem, scheduleView } from "./background/scheduleApi";
 import { emptyTrash, moveToTrash, removeOrphanScratch } from "./storage";
 import { buildFromSource, checkForUpdate, installKind, isVersion, noteRebuilt, startUpgradeHelper } from "./update";
 import { packageVersion } from "./version";
+import { acceptWebSocket, isUpgrade, refuseUpgrade } from "./webSocket";
+import type { Duplex } from "stream";
 
 export interface ServerOptions {
 
@@ -117,7 +119,8 @@ interface Tab {
     /** Made by the page, new on every load. */
     id: string;
 
-    response: http.ServerResponse;
+    /** Where this tab's messages go: its WebSocket, or its event stream (/events). A column's is its page's. */
+    stream: TabStream;
 
     /**
      * The page whose stream carries this tab's messages - set for an
@@ -160,6 +163,26 @@ interface ChatEntry {
     /** The id of the open question the chat list was last told about - see `questionChanged`. */
     listedQuestion?: string;
 }
+
+/**
+ * The open connection a page gets its messages on. Two kinds: a WebSocket
+ * (/socket), which the page uses, and the older event stream (/events),
+ * kept working as it was. Chrome counts an event stream in its 6
+ * connections to one server; a WebSocket it does not.
+ */
+interface TabStream {
+
+    /** One message, as JSON. */
+    send(json: string): void;
+
+    /** Keeps the connection open, and finds one that died. */
+    ping(): void;
+
+    end(): void;
+}
+
+/** Where the page opens its WebSocket. */
+export const SOCKET_PATH = "/socket";
 
 /** A view id the page made: letters, digits and dashes. */
 const VIEW_ID = /^[A-Za-z0-9-]{8,64}$/;
@@ -468,6 +491,8 @@ export class EeshaServer implements HostServer, SddServer {
             });
         });
 
+        server.on("upgrade", (request: http.IncomingMessage, socket: Duplex, head: Buffer) => this.upgradeSocket(request, socket, head));
+
         this.http = server;
 
         await new Promise<void>((resolve, reject) => {
@@ -623,6 +648,11 @@ export class EeshaServer implements HostServer, SddServer {
 
             if (url.pathname === "/events")
                 return this.events(request, response, url);
+
+            // The WebSocket's address asked as a plain request: the page does this when its WebSocket would not
+            // open, to tell "not signed in" (401 above) from "the server is not there" (bridge.ts).
+            if (url.pathname === SOCKET_PATH)
+                return sendText(response, 426, "Open this address as a WebSocket.");
 
             if (url.pathname.startsWith("/assets/"))
                 return this.asset(response, decodeURIComponent(url.pathname.slice("/assets/".length)));
@@ -1047,7 +1077,7 @@ export class EeshaServer implements HostServer, SddServer {
                 if (chatId !== undefined && !isChatId(chatId))
                     return sendJson(response, 400, { problem: "Bad session id." });
 
-                this.openTab({ id: view, response: stream.response, via: stream, prompts: new Map() }, chatId);
+                this.openTab({ id: view, stream: stream.stream, via: stream, prompts: new Map() }, chatId);
 
                 return sendJson(response, 200, { ok: true });
             }
@@ -2691,14 +2721,10 @@ export class EeshaServer implements HostServer, SddServer {
      */
     private events(request: http.IncomingMessage, response: http.ServerResponse, url: URL): void {
 
-        const view = url.searchParams.get("view") ?? "";
-        const chatId = url.searchParams.get("chat") ?? undefined;
+        const asked = tabQuery(url);
 
-        if (!VIEW_ID.test(view))
-            return sendText(response, 400, "Bad view id.");
-
-        if (chatId !== undefined && !isChatId(chatId))
-            return sendText(response, 400, "Bad session id.");
+        if ("problem" in asked)
+            return sendText(response, 400, asked.problem);
 
         response.writeHead(200, {
             "Content-Type": "text/event-stream; charset=utf-8",
@@ -2708,16 +2734,81 @@ export class EeshaServer implements HostServer, SddServer {
 
         response.write(": open\n\n");
 
-        const tab: Tab = {
-            id: view,
-            response,
-            prompts: new Map(),
-            ping: setInterval(() => response.write(": ping\n\n"), PING_MS)
+        const stream: TabStream = {
+            send: json => response.write(`data: ${json}\n\n`),
+            ping: () => response.write(": ping\n\n"),
+            end: () => response.end()
         };
+
+        const tab: Tab = { id: asked.view, stream, prompts: new Map(), ping: setInterval(() => stream.ping(), PING_MS) };
 
         request.on("close", () => this.endTab(tab));
 
-        this.openTab(tab, chatId);
+        this.openTab(tab, asked.chatId);
+    }
+
+    /**
+     * A page opening its WebSocket - what it uses in place of /events. The
+     * same checks as /events: our own address, the key cookie, and our own
+     * page. A browser always sends Origin with a WebSocket, and no CORS rule
+     * stops another site from opening one, so Origin must be our own page.
+     */
+    private upgradeSocket(request: http.IncomingMessage, socket: Duplex, head: Buffer): void {
+
+        socket.on("error", () => socket.destroy());
+
+        const port = this.port;
+
+        if (!hostAllowed(request, port))
+            return refuseUpgrade(socket, 403, "Refused: this server only answers to 127.0.0.1 and localhost.");
+
+        const url = new URL(request.url ?? "/", `http://127.0.0.1:${port}`);
+
+        if (url.pathname !== SOCKET_PATH || request.method !== "GET" || !isUpgrade(request))
+            return refuseUpgrade(socket, 404, "Not found.");
+
+        if (!isKey(cookieKey(request), this.options.key))
+            return refuseUpgrade(socket, 401, "Not signed in. Open the link `eesha start` printed - run `eesha status` to see it again.");
+
+        if (!sameSite(request) || !originAllowed(request, port))
+            return refuseUpgrade(socket, 403, "Refused: requests from other sites are not answered.");
+
+        const asked = tabQuery(url);
+
+        if ("problem" in asked)
+            return refuseUpgrade(socket, 400, asked.problem);
+
+        let tab: Tab | undefined;
+
+        // The server ended the tab itself (endTab): it is not ended again when the connection closes.
+        let ending = false;
+
+        const link = acceptWebSocket(request, socket, head, () => {
+
+            if (tab && !ending)
+                this.endTab(tab);
+        });
+
+        if (!link)
+            return;
+
+        const stream: TabStream = {
+            send: json => link.send(json),
+            ping: () => link.ping(),
+            end: () => {
+
+                ending = true;
+                link.close();
+            }
+        };
+
+        tab = { id: asked.view, stream, prompts: new Map(), ping: setInterval(() => stream.ping(), PING_MS) };
+
+        // The browser went while the answer was on its way.
+        if (link.closed)
+            return;
+
+        this.openTab(tab, asked.chatId);
     }
 
     /**
@@ -4209,7 +4300,7 @@ export class EeshaServer implements HostServer, SddServer {
 
         try {
 
-            tab.response.end();
+            tab.stream.end();
 
         } catch {
 
@@ -4265,7 +4356,7 @@ export class EeshaServer implements HostServer, SddServer {
 
         try {
 
-            tab.response.write(`data: ${JSON.stringify(data)}\n\n`);
+            tab.stream.send(JSON.stringify(data));
 
         } catch {
 
@@ -5465,6 +5556,21 @@ function sameAddress(url: URL, address: string): boolean {
 function missingRoute(pathname: string): PageRoute {
 
     return pathname.split("/").filter(Boolean).length === 1 ? { workspace: "" } : { chat: "missing" };
+}
+
+/** A tab's view id and chat id, from the address of /events or /socket. */
+function tabQuery(url: URL): { view: string; chatId: string | undefined } | { problem: string } {
+
+    const view = url.searchParams.get("view") ?? "";
+    const chatId = url.searchParams.get("chat") ?? undefined;
+
+    if (!VIEW_ID.test(view))
+        return { problem: "Bad view id." };
+
+    if (chatId !== undefined && !isChatId(chatId))
+        return { problem: "Bad session id." };
+
+    return { view, chatId };
 }
 
 function sendText(response: http.ServerResponse, status: number, text: string): void {

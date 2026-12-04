@@ -37,6 +37,7 @@ describe("isPagePath", () => {
         expect(isPagePath("/api")).toBe(false);
         expect(isPagePath("/api/chats")).toBe(false);
         expect(isPagePath("/events")).toBe(false);
+        expect(isPagePath("/socket")).toBe(false);
         expect(isPagePath("/control/status")).toBe(false);
         expect(isPagePath("/assets/page.js")).toBe(false);
         expect(isPagePath("//evil.example")).toBe(false);

@@ -129,6 +129,8 @@ import { saveWorkspace } from "../workspaces";
 import { PAGE_PATHS as PAGE_ROUTES } from "../../web/pageRoute";
 import { readSession, writeSession } from "../sessions";
 import { KEY_HEADER } from "../security";
+import { OP_CLOSE } from "../webSocket";
+import { closeCode, openTestSocket, type TestSocket } from "./wsClient";
 
 const KEY = "f".repeat(48);
 
@@ -852,6 +854,116 @@ describe("sessions", () => {
 
         expect(answer.status).toBe(400);
         expect(JSON.parse(answer.text).problem).toContain("No such folder");
+    });
+});
+
+describe("the page's WebSocket", () => {
+
+    /** Opens /socket as the page does: with the key cookie, and from our own page. */
+    async function socket(view: string, chat?: string, headers: Record<string, string> = {}): Promise<TestSocket> {
+
+        const opened = await openTestSocket(port, `/socket?view=${view}${chat ? `&chat=${chat}` : ""}`, {
+            cookie: `eesha_key=${KEY}`,
+            origin: `http://127.0.0.1:${port}`,
+            "sec-fetch-site": "same-origin",
+            ...headers
+        });
+
+        open.push({ close: () => opened.destroy() });
+
+        return opened;
+    }
+
+    it("says hello with the chat it names, passes on what the chat draws, and carries a column's messages", async () => {
+
+        const folder = temporaryFolder();
+
+        saveChat("chat-ws", [folder]);
+
+        const page = await socket("view-ws-0001", "chat-ws");
+
+        expect(page.status).toBe(101);
+
+        const hello = await page.nextMessage("eesha.hello");
+
+        expect(hello.view).toBe("view-ws-0001");
+        expect(hello.chat).toMatchObject({ chatId: "chat-ws", folders: [folder] });
+
+        await post("/api/chat", { view: "view-ws-0001", message: { type: "ready" } });
+
+        const chat = made.find(one => one.chatId === "chat-ws")!;
+
+        expect(chat.received).toEqual([{ type: "ready" }]);
+
+        chat.surface?.post({ type: "busy", running: true });
+
+        expect(await page.nextMessage("busy")).toEqual({ type: "busy", running: true });
+
+        // An Evaluator column rides on this page's WebSocket, as on an event stream.
+        expect((await post("/api/join", { stream: "view-ws-0001", view: "view-ws-col1" })).status).toBe(200);
+
+        const column = await page.nextMessage("eesha.forView");
+
+        expect(column.view).toBe("view-ws-col1");
+        expect((column.message as { type: string }).type).toBe("eesha.hello");
+    });
+
+    it("lets the chat go for another tab when the page closes its WebSocket", async () => {
+
+        saveChat("chat-ws-gone", []);
+
+        const page = await socket("view-ws-gone", "chat-ws-gone");
+
+        await page.nextMessage("eesha.hello");
+
+        page.destroy();
+
+        await vi.waitFor(async () => expect((await post("/api/chat/export", { view: "view-ws-gone" })).status).toBe(409));
+
+        const again = await socket("view-ws-back", "chat-ws-gone");
+
+        expect((await again.nextMessage("eesha.hello")).chat).toMatchObject({ chatId: "chat-ws-gone" });
+    });
+
+    it("ends the old WebSocket when the same page connects again", async () => {
+
+        const first = await socket("view-ws-same");
+
+        await first.nextMessage("eesha.hello");
+
+        const second = await socket("view-ws-same");
+
+        await second.nextMessage("eesha.hello");
+
+        expect(closeCode(await first.next(frame => frame.opcode === OP_CLOSE))).toBe(1000);
+        expect(second.frames.some(frame => frame.opcode === OP_CLOSE)).toBe(false);
+    });
+
+    it("refuses it without the key, from another site, from another host name, and with a bad id", async () => {
+
+        expect((await socket("view-ws-0002", undefined, { cookie: "" })).status).toBe(401);
+        expect((await socket("view-ws-0002", undefined, { cookie: "eesha_key=wrong" })).status).toBe(401);
+
+        expect((await socket("view-ws-0002", undefined, { origin: "https://evil.example" })).status).toBe(403);
+        expect((await socket("view-ws-0002", undefined, { origin: "" })).status).toBe(403);
+        expect((await socket("view-ws-0002", undefined, { "sec-fetch-site": "cross-site" })).status).toBe(403);
+        expect((await socket("view-ws-0002", undefined, { host: `evil.example:${port}` })).status).toBe(403);
+
+        expect((await socket("bad", undefined)).status).toBe(400);
+        expect((await socket("view-ws-0002", "../x")).status).toBe(400);
+
+        const elsewhere = await openTestSocket(port, "/events?view=view-ws-0002", { cookie: `eesha_key=${KEY}`, origin: `http://127.0.0.1:${port}` });
+
+        expect(elsewhere.status).toBe(404);
+
+        // None of them opened a tab.
+        expect((await post("/api/chat/export", { view: "view-ws-0002" })).status).toBe(409);
+    });
+
+    it("answers its address as a plain request: not signed in, or open it as a WebSocket", async () => {
+
+        expect((await call("GET", "/socket?view=view-ws-0003")).status).toBe(401);
+        expect((await call("GET", "/socket?view=view-ws-0003", { cookie: `eesha_key=${KEY}` })).status).toBe(426);
     });
 });
 

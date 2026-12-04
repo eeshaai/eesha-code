@@ -12,8 +12,8 @@
 /** The longest address taken. */
 const LONGEST = 4000;
 
-/** Paths that are no page: the API, the command's routes, the files, the event stream. */
-const NOT_A_PAGE = /^\/(api|control|assets)(\/|$)|^\/events\/?$/;
+/** Paths that are no page: the API, the command's routes, the files, the event stream and the WebSocket. */
+const NOT_A_PAGE = /^\/(api|control|assets)(\/|$)|^\/(events|socket)\/?$/;
 
 /** Whether `pathname` is one of this server's pages, not a route or a file. */
 export function isPagePath(pathname: string): boolean {
