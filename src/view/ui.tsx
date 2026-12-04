@@ -47,7 +47,11 @@ export { Drawer } from "../../SubModules/ui-lib/src/components/primitives/Drawer
 export { FooterItem, FooterMeter, FooterSep } from "../../SubModules/ui-lib/src/components/primitives/FooterItem/FooterItem";
 export { PanelView, PanelHead, PanelButton, PanelBlank, PanelIcon } from "../../SubModules/ui-lib/src/components/primitives/PanelView/PanelView";
 export { FileExplorer, type ExplorerRow, type ExplorerMenuItem, type OpenEditor } from "../../SubModules/ui-lib/src/components/agent/FileExplorer/FileExplorer";
-export { GitPanel, type GitFileAction, type GitGroup, type GitPanelCommit, type GitPanelCommitFile, type GitPanelMenuItem, type GitPanelNote, type GitPanelOpened, type GitPanelPart, type GitPanelRef, type GitPanelRepo, type GitPanelRow, type PathTreeNode } from "../../SubModules/ui-lib/src/components/agent/GitPanel/GitPanel";
+export {
+    GitPanel, type GitFileAction, type GitGroup, type GitPanelBranch, type GitPanelCommit, type GitPanelCommitFile, type GitPanelCommitInfo, type GitPanelCommitList,
+    type GitPanelGraphRow, type GitPanelLaneColor, type GitPanelLaneLine, type GitPanelListAction, type GitPanelListItem, type GitPanelLists, type GitPanelMenuEntry,
+    type GitPanelMenuItem, type GitPanelNote, type GitPanelPart, type GitPanelRef, type GitPanelRepo, type GitPanelRow, type GitPanelStash, type PathTreeNode
+} from "../../SubModules/ui-lib/src/components/agent/GitPanel/GitPanel";
 export { BranchDialog, FormDialog, PickDialog, StashDialog, type BranchPick, type GitFormField } from "../../SubModules/ui-lib/src/components/agent/GitDialogs/GitDialogs";
 export { SessionList, SessionDot, mostUrgent, type SessionGroup, type SessionRow, type SessionState } from "../../SubModules/ui-lib/src/components/agent/SessionList/SessionList";
 export { CommandBlock as CommandBlockView, type CommandRun, type CommandFolder } from "../../SubModules/ui-lib/src/components/agent/CommandBlock/CommandBlock";
@@ -67,6 +71,7 @@ export { ReviewDialog as LibraryReviewDialog } from "../../SubModules/ui-lib/src
 export { SessionSearchDialog, type SessionSearchItem } from "../../SubModules/ui-lib/src/components/agent/SessionSearchDialog/SessionSearchDialog";
 export { FolderDefaultsDialog } from "../../SubModules/ui-lib/src/components/agent/FolderDefaultsDialog/FolderDefaultsDialog";
 export { Menu as LibraryMenu, type MenuEntry } from "../../SubModules/ui-lib/src/components/primitives/Menu/Menu";
+export { ContextMenu, type ContextMenuEntry } from "../../SubModules/ui-lib/src/components/primitives/ContextMenu/ContextMenu";
 export { SavedPermissionsList } from "../../SubModules/ui-lib/src/components/agent/SavedPermissionsList/SavedPermissionsList";
 export { PlanStrip } from "../../SubModules/ui-lib/src/components/agent/PlanStrip/PlanStrip";
 export { ChangedFiles } from "../../SubModules/ui-lib/src/components/agent/ChangedFiles/ChangedFiles";

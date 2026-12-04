@@ -7,7 +7,7 @@ import type { SessionConnector, SessionExtras } from "../view/chat/SessionPanel"
 import { CommandBlockContext } from "../view/commandBlock";
 import { elapsedText } from "../view/templates/runList";
 import { AppHeader, AppShell, Button, Drawer, ElapsedTimer, type FileEntry, type FileSelection, HeaderButton, IconBar, type IconBarItem, languageOf, LibraryMenu, type MenuEntry, Modal, PanelButton, PopoverDefaults, SidePanel, UiIcon } from "../view/ui";
-import { API, type UpgradedView, ChatInfo, ChatMark, ChatRow, type ConnectorCard, folderKey, GitDiffAsk, GitStatus, KiroRow, PromptRequest, ReviewFile, SearchHit, type SessionInfo, type SettingsView, type SpecSessionView, type StyleChat, type Workspace, workspaceKey, worktreeOpen } from "../server/protocol";
+import { API, type UpgradedView, ChatInfo, ChatMark, ChatRow, type ConnectorCard, folderKey, GitDiffAsk, GitStatus, KiroRow, mainFolderOf, PromptRequest, ReviewFile, SearchHit, type SessionInfo, type SettingsView, type SpecSessionView, type StyleChat, type Workspace, workspaceKey, worktreeOpen } from "../server/protocol";
 import { focusSdd } from "../sdd/view/host";
 import { bridge } from "./bridge";
 import ChatList, { useSpecs } from "./ChatList";
@@ -78,6 +78,9 @@ type Shown = { kind: "review"; files: ReviewFile[] };
 
 /** Eesha Code's repository on GitHub, opened by the GitHub mark in the footer. */
 const REPO_URL = "https://github.com/eeshaai/eesha-code";
+
+/** The agent's files with no session: none. One list, so the views do not work them out again on each draw. */
+const NO_AGENT_FILES: readonly AgentFile[] = [];
 
 /** A git diff tab's hover text - what the two sides are, as the Git list says it. */
 /** A workspace as the page shows it with the phase2 flag off: no worktree. The server keeps it. */
@@ -591,6 +594,9 @@ export default function App() {
 
     /** A git step the footer's branch popup asked for: the Git view runs it (GitPane.tsx). */
     const [gitAsk, setGitAsk] = useState<GitAsk | undefined>();
+
+    /** "Reveal in Files view" from the Git panel: the file the Files view shows. A new `at` asks again. */
+    const [revealFile, setRevealFile] = useState<{ path: string; at: number } | undefined>();
 
     /**
      * The page's workspace, for SDD: a workspace page's own; on a
@@ -1201,8 +1207,48 @@ export default function App() {
     /** There is a chat the panels and tabs can show things of. */
     const chatOn = chat !== undefined && !unknown && !moved && !settings;
 
-    /** The session has a folder: Git and AI changes need one. */
+    /** The session has a folder: AI changes needs one. */
     const hasFolder = (chat?.folders.length ?? 0) > 0;
+
+    /** The page's workspace, for the header and the Sessions section: the session's workspace, else "" for No workspace - whatever its folders - else a workspace page's. */
+    const herePlace = chat ? chatPlace ?? "" : workspacePage ? workspaceAt : undefined;
+
+    /** The workspace the header shows: the start page's box starts a session there. */
+    const headerPlace = useShownPlace(chats, workspaces, herePlace);
+
+    /** The start page is shown: no session, no workspace page, not Settings. */
+    const startPage = !settings && !workspacePage && !oldSpecLink && !chatId;
+
+    /**
+     * With no session: the workspace the page shows - a workspace page's
+     * own, or on the start page the one its header shows. Nothing: "No
+     * workspace", or an archived one.
+     */
+    const pageWorkspace = chatOn ? undefined : workspacePage ? sddWorkspace : startPage ? headerPlace.shown.workspace : undefined;
+    const pageWorkspaceOn = pageWorkspace && !pageWorkspace.archived ? pageWorkspace : undefined;
+    const pageWorkspaceKey = pageWorkspaceOn ? workspaceKey(pageWorkspaceOn) : undefined;
+
+    // The Git and Files views' requests name it (bridge.ts `viewBody`). Set while drawing, so the views' first reads
+    // after this draw already carry it.
+    bridge.pageWorkspace = pageWorkspaceKey;
+
+    /** That workspace's folders, its open worktree in place of its main folder - as the server works them out. */
+    const pageFolders = pageWorkspaceOn ? [mainFolderOf(pageWorkspaceOn), ...pageWorkspaceOn.folders.slice(1)] : [];
+
+    /**
+     * Where the Git and Files views work: the session's folders; with no
+     * session, the folders of the workspace the page shows. Nothing:
+     * neither - the views say so. `key` changes when the place does, so
+     * the views read it again.
+     */
+    const viewPlace = chatOn
+        ? { key: [chat!.chatId, chat!.scratch, ...chat!.folders].join("|"), folders: chat!.folders }
+        : pageWorkspaceKey
+            ? { key: `workspace|${pageWorkspaceKey}|${pageFolders.join("|")}`, folders: pageFolders }
+            : undefined;
+
+    /** With no session: a session of the page's workspace is working, so the git buttons that change a repository wait. */
+    const workspaceWorking = pageWorkspaceKey !== undefined && chats.some(row => row.workspace === pageWorkspaceKey && row.working);
 
     /** The editor shows: a tab is open and it was not hidden. */
     const editorShown = chatOn && tabs.tabs.length > 0 && !editorHidden;
@@ -1226,14 +1272,15 @@ export default function App() {
 
     /**
      * The views the icon bar offers now: Specs on a page with a workspace,
-     * Files with a session, Git and AI changes with a session that has a
-     * folder - AI changes needs git, which records each turn.
+     * Files and Git on every page (they say when there is nothing to show),
+     * AI changes with a session that has a folder - it needs git, which
+     * records each turn.
      */
     const views: View[] = [
         "sessions",
         ...(!settings && sddShown ? ["specs" as const] : []),
-        ...(chatOn ? ["files" as const] : []),
-        ...(chatOn && hasFolder ? ["git" as const, "changes" as const] : [])
+        ...(!settings ? ["files" as const, "git" as const] : []),
+        ...(chatOn && hasFolder ? ["changes" as const] : [])
     ];
 
     /** The view the panel shows: the one picked, or Sessions while the picked one is not offered here. */
@@ -1297,15 +1344,15 @@ export default function App() {
     // Files view (its git colors) or a git tab is open, and says when one
     // changed. Turned on again when the stream comes back: the server
     // may have restarted.
-    const watchGit = chatOn && (viewShown("git") || viewShown("files") || tabs.tabs.some(tab => tab.what.kind === "git"));
-    const watchKey = chat ? [chat.chatId, ...chat.folders].join("|") : "";
+    const watchGit = viewPlace !== undefined && (viewShown("git") || viewShown("files") || tabs.tabs.some(tab => tab.what.kind === "git"));
+    const watchKey = viewPlace?.key ?? "";
 
     useEffect(() => {
 
         if (!watchGit)
             return;
 
-        const on = () => void bridge.request(API.gitWatch, { view: bridge.view, on: true });
+        const on = () => void bridge.request(API.gitWatch, bridge.viewBody({ on: true }));
 
         on();
 
@@ -1314,7 +1361,7 @@ export default function App() {
         return () => {
 
             offPage();
-            void bridge.request(API.gitWatch, { view: bridge.view, on: false });
+            void bridge.request(API.gitWatch, bridge.viewBody({ on: false }));
         };
     }, [watchGit, watchKey]);
 
@@ -1583,14 +1630,14 @@ export default function App() {
 
             case "files":
 
-                if (chatOn)
+                if (!settings)
                     pickPanelView("files");
 
                 return;
 
             case "git":
 
-                if (chatOn && hasFolder)
+                if (!settings)
                     pickPanelView("git");
 
                 return;
@@ -1626,7 +1673,7 @@ export default function App() {
 
             case "findFile":
 
-                if (chatOn && hasFolder)
+                if (viewPlace && viewPlace.folders.length)
                     setFindingFile(true);
 
                 return;
@@ -1872,12 +1919,6 @@ export default function App() {
                     </CommandBlockContext.Provider>
                 </PopoverDefaults>
             );
-
-    /** The page's workspace, for the header and the Sessions section: the session's workspace, else "" for No workspace - whatever its folders - else a workspace page's. */
-    const herePlace = chat ? chatPlace ?? "" : workspacePage ? workspaceAt : undefined;
-
-    /** The workspace the header shows: the start page's box starts a session there. */
-    const headerPlace = useShownPlace(chats, workspaces, herePlace);
 
     /**
      * The repository the footer and the header name the branch of: the one the session's
@@ -2285,17 +2326,19 @@ export default function App() {
                                     )
                                     : null}
 
-                                {chatOn && visited.has("files")
+                                {visited.has("files")
                                     ? (
                                         <FilesPane
-                                            chat={chat!}
+                                            {...(viewPlace ? { place: viewPlace } : {})}
+                                            session={chatOn}
                                             hidden={view !== "files"}
                                             current={currentFile}
-                                            running={running}
-                                            agentFiles={agentFiles}
+                                            {...(revealFile ? { reveal: revealFile } : {})}
+                                            running={chatOn ? running : workspaceWorking}
+                                            agentFiles={chatOn ? agentFiles : NO_AGENT_FILES}
                                             tabs={tabs}
                                             onRepos={setRepos}
-                                            onAttach={attach}
+                                            {...(chatOn ? { onAttach: attach } : {})}
                                             onOpen={(entry, keep) => open({ kind: "file", path: entry.relativePath }, entry.name, entry.relativePath, keep)}
                                             onShowTab={id => { setTabs(current => showTab(current, id)); setEditorHidden(false); }}
                                             onKeepTab={id => setTabs(current => keepTab(current, id))}
@@ -2304,21 +2347,36 @@ export default function App() {
                                                 const ask: GitDiffAsk = { side: mark.side, path: mark.path };
                                                 open({ kind: "git", root: mark.root, ask }, fileName(mark.path), `${mark.path} - ${gitWhere(ask)}`, false);
                                             }}
-                                            onShowAgentChange={file => bridge.toChat({ type: "diffFile", changed: { root: file.root, before: file.before, after: file.after }, path: file.file })}
-                                            onAddFolder={() => setEditing(true)}
+                                            {...(chatOn
+                                                ? {
+                                                    onShowAgentChange: (file: AgentFile) => bridge.toChat({ type: "diffFile", changed: { root: file.root, before: file.before, after: file.after }, path: file.file }),
+                                                    onAddFolder: () => setEditing(true)
+                                                }
+                                                : {})}
                                             onFindFile={() => setFindingFile(true)} />
                                     )
                                     : null}
 
-                                {chatOn && hasFolder && visited.has("git")
+                                {visited.has("git")
                                     ? (
                                         <GitPane
-                                            chat={chat!}
+                                            {...(viewPlace ? { place: viewPlace } : {})}
+                                            session={chatOn}
                                             hidden={view !== "git"}
-                                            running={running}
-                                            agentFiles={agentFiles}
+                                            running={chatOn ? running : workspaceWorking}
+                                            agentFiles={chatOn ? agentFiles : NO_AGENT_FILES}
                                             onRepos={setRepos}
                                             onOpenDiff={(diff, keep) => open({ kind: "git", root: diff.root, ask: diff.ask }, diff.title, diff.tip, keep)}
+                                            onOpenFile={(path, keep) => open({ kind: "file", path }, fileName(path), path, keep)}
+                                            onReveal={path => {
+
+                                                // The Files view comes up (out of a maximized editor too) and shows the file.
+                                                if (maximized)
+                                                    setBesideHidden(false);
+
+                                                setPanelState(now => ({ ...now, open: true, view: "files" }));
+                                                setRevealFile({ path, at: Date.now() });
+                                            }}
                                             {...(gitAsk ? { ask: gitAsk } : {})}
                                             onNote={text => addToast(text)} />
                                     )
@@ -2445,11 +2503,11 @@ export default function App() {
                 onOpen={openChat}
                 onClose={() => setSearching(false)} />
 
-            {chat
+            {viewPlace
                 ? (
                     <FindFileDialog
                         show={findingFile}
-                        folders={chat.folders}
+                        folders={viewPlace.folders}
                         onOpen={path => { setFindingFile(false); open({ kind: "file", path }, fileName(path), path, false); }}
                         onClose={() => setFindingFile(false)} />
                 )

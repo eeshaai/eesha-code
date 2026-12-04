@@ -33,6 +33,30 @@ export function pathKey(path: string): string {
     return /^[a-zA-Z]:\//.test(forward) ? forward.toLowerCase() : forward;
 }
 
+/**
+ * The folders to open, top first, to show a file's row: its top folder, then
+ * each folder down to the one that holds it. Each path is written with the
+ * top folder's own slashes, as the server writes the entries. Nothing when no
+ * top folder holds the file.
+ */
+export function foldersTo(path: string, tops: readonly FileEntry[]): { folders: string[]; file: string } | undefined {
+
+    const owner = tops.find(one => one.isDirectory && pathKey(path).startsWith(pathKey(one.relativePath) + "/"));
+
+    if (!owner)
+        return undefined;
+
+    const top = owner.relativePath.replace(/[\\/]+$/, "");
+    const slash = top.includes("\\") ? "\\" : "/";
+    const parts = path.slice(top.length + 1).split(/[\\/]+/).filter(Boolean);
+    const folders = [top];
+
+    for (const part of parts.slice(0, -1))
+        folders.push(`${folders[folders.length - 1]}${slash}${part}`);
+
+    return { folders, file: [top, ...parts].join(slash) };
+}
+
 /** A file's letter in the tree: what git says about it, in the Git panel's letters. */
 export interface GitMark {
 

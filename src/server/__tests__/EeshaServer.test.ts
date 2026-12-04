@@ -1618,6 +1618,116 @@ describe("the git panel", () => {
         expect((await post("/api/git/action", { view: "view-0031", root, action: { kind: "push --force" } })).status).toBe(400);
     });
 
+    it("works in the folders of the workspace the page names with no session: git, files, and nothing for the AI", async () => {
+
+        const [work, other] = [repository(), repository()];
+        const key = folderKey(work);
+
+        // The page names its workspace in each request: a workspace page's own, or the start page header's.
+        const page = { view: "view-0038", pageWorkspace: key };
+
+        fs.writeFileSync(path.join(work, "b.txt"), "new\n");
+
+        await saveWorkspace(server.store, { name: "Git page", folders: [work] });
+
+        await (await events("view-0038")).next("eesha.hello");
+
+        // Its repositories and files, and nothing outside its folders.
+        const status = JSON.parse((await post("/api/git/status", page)).text);
+
+        expect(status.repos).toHaveLength(1);
+        expect(status.repos[0]).toMatchObject({ name: path.basename(work), files: [{ path: "b.txt", index: "?", work: "?" }] });
+
+        const root = status.repos[0].root;
+
+        expect(JSON.parse((await post("/api/files", page)).text).entries).toEqual([{ name: path.basename(work), path: work, folder: true }]);
+        expect(JSON.parse((await post("/api/file", { ...page, path: path.join(work, "b.txt") })).text)).toEqual({ text: "new\n" });
+
+        for (const route of ["/api/files", "/api/file"]) {
+
+            const outside = await post(route, { ...page, path: path.join(other, "a.txt") });
+
+            expect(outside.status).toBe(403);
+            expect(JSON.parse(outside.text)).toEqual({ problem: "Only files inside this workspace are shown here." });
+        }
+
+        expect((await post("/api/git/action", { ...page, root: other, action: { kind: "stageAll" } })).status).toBe(404);
+
+        // The commit message is written by a session's AI: with no session, none.
+        const message = await post("/api/git/message", { ...page, root });
+
+        expect(message.status).toBe(409);
+        expect(JSON.parse(message.text)).toEqual({ problem: "Open a session to write the message with AI." });
+
+        // A session of this workspace is working: buttons that change a repository wait.
+        saveChat("chat-gw", [work], false, key);
+        await (await events("view-0039", "chat-gw")).next("eesha.hello");
+
+        made[made.length - 1].working = true;
+
+        const busy = await post("/api/git/action", { ...page, root, action: { kind: "stageAll" } });
+
+        expect(busy.status).toBe(409);
+        expect(JSON.parse(busy.text).problem).toMatch(/agent is working/);
+
+        made[made.length - 1].working = false;
+
+        expect(JSON.parse((await post("/api/git/action", { ...page, root, action: { kind: "stageAll" } })).text)).toEqual({ ok: true });
+
+        // No workspace named, one not saved, or an archived one: nothing to show.
+        await saveWorkspace(server.store, { name: "Old", folders: [other], archived: true });
+
+        for (const named of [{}, { pageWorkspace: folderKey(temporaryFolder()) }, { pageWorkspace: folderKey(other) }, { pageWorkspace: 5 }]) {
+
+            expect((await post("/api/git/status", { view: "view-0038", ...named })).status).toBe(409);
+            expect((await post("/api/files", { view: "view-0038", ...named })).status).toBe(409);
+        }
+    });
+
+    it("answers the branch's own line 20 at a time for Undo commits till, and refuses a bad count", async () => {
+
+        const work = repository();
+
+        saveChat("chat-g5", [work]);
+
+        await (await events("view-0041", "chat-g5")).next("eesha.hello");
+
+        const root = JSON.parse((await post("/api/git/status", { view: "view-0041" })).text).repos[0].root;
+        const page = JSON.parse((await post("/api/git/commits", { view: "view-0041", root, line: true, limit: 20 })).text);
+
+        expect(page).toMatchObject({ more: false, commits: [{ subject: "first" }] });
+
+        for (const bad of [{ limit: 0 }, { limit: 51 }, { limit: 2.5 }, { limit: "20" }, { line: "yes" }])
+            expect((await post("/api/git/commits", { view: "view-0041", root, ...bad })).status).toBe(400);
+    });
+
+    it("answers Graph's commits a page at a time, and one commit's files with its whole message", async () => {
+
+        const work = repository();
+
+        saveChat("chat-g4", [work]);
+
+        await (await events("view-0033", "chat-g4")).next("eesha.hello");
+
+        const root = JSON.parse((await post("/api/git/status", { view: "view-0033" })).text).repos[0].root;
+        const page = JSON.parse((await post("/api/git/commits", { view: "view-0033", root })).text);
+
+        expect(page).toMatchObject({ more: false, base: "main", commits: [{ subject: "first", parents: [], refs: "HEAD -> refs/heads/main" }] });
+
+        const after = await post("/api/git/commits", { view: "view-0033", root, refs: { kind: "pick", refs: ["main"] }, skip: 1 });
+
+        expect(JSON.parse(after.text)).toEqual({ commits: [], more: false, base: "main" });
+
+        // Only the three kinds, names as strings, and a whole number of commits to skip.
+        for (const bad of [{ refs: { kind: "some" } }, { refs: { kind: "pick", refs: [1] } }, { skip: -1 }, { skip: 1.5 }, { skip: "1" }])
+            expect((await post("/api/git/commits", { view: "view-0033", root, ...bad })).status).toBe(400);
+
+        const details = await post("/api/git/commit-files", { view: "view-0033", root, hash: page.commits[0].hash });
+
+        expect(JSON.parse(details.text)).toEqual({ files: [{ path: "a.txt", status: "A", added: 1, removed: 0 }], message: "first" });
+        expect(JSON.parse((await post("/api/git/commit-files", { view: "view-0033", root, hash: "-x" })).text)).toEqual({ problem: "Not a commit id." });
+    });
+
     it("tells the tab when a file in a watched repository changes, while the panel is open", async () => {
 
         const work = repository();

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
-    branchLabel, commitRefs, groupsOf, letterText, operationText, panelCommit, panelRepo, partsByWho, pathTree, shortAgo, splitPath, syncLabel, syncTitle,
-    type GitPanelFile, type GitRepoStatus
+    branchLabel, commitRefs, groupsOf, laneColorOf, letterText, operationText, panelCommitInfo, panelCommits, panelLists, panelRepo, partsByWho, pathTree,
+    shortAgo, splitPath, syncLabel, syncTitle, type GitPanelFile, type GitRepoStatus
 } from "./gitStatusView";
 
 /*
@@ -54,7 +54,7 @@ describe("labels", () => {
 
     it("says what Sync will do: pull and push counts, Publish with no upstream, nothing with no branch", () => {
 
-        expect(syncLabel({ branch: "main", upstream: "origin/main", ahead: 2, behind: 1 })).toBe("↓1 ↑2");
+        expect(syncLabel({ branch: "main", upstream: "origin/main", ahead: 2, behind: 1 })).toBe("1↓ 2↑");
         expect(syncLabel({ branch: "main", upstream: "origin/main", ahead: 0, behind: 0 })).toBe("Sync");
         expect(syncLabel({ branch: "main", ahead: 0, behind: 0 })).toBe("Publish");
         expect(syncLabel({ ahead: 0, behind: 0 })).toBe("");
@@ -106,23 +106,80 @@ describe("pathTree", () => {
 
 describe("what the panel is handed", () => {
 
-    it("splits a commit's refs into names, and marks the ones on the upstream's remote", () => {
+    it("splits a commit's full ref names into branches, remote branches and tags", () => {
 
-        expect(commitRefs("HEAD -> main, origin/main, tag: v1", "origin/main")).toEqual([
-            { name: "main", remote: false },
-            { name: "origin/main", remote: true },
-            { name: "tag: v1", remote: false }
+        expect(commitRefs("HEAD -> refs/heads/main, refs/remotes/origin/main, refs/remotes/origin/HEAD, tag: refs/tags/v1")).toEqual([
+            { name: "main", kind: "branch" },
+            { name: "origin/main", kind: "remote" },
+            { name: "v1", kind: "tag" }
         ]);
-        expect(commitRefs(undefined, "origin/main")).toEqual([]);
-        expect(commitRefs("origin/main", undefined)).toEqual([{ name: "origin/main", remote: false }]);
+        expect(commitRefs(undefined)).toEqual([]);
+
+        // No branch checked out: git writes a bare HEAD.
+        expect(commitRefs("HEAD, refs/heads/feat/a-b")).toEqual([{ name: "feat/a-b", kind: "branch" }]);
     });
 
-    it("gives a commit its refs and its ago text", () => {
+    it("colours a lane by the refs on its commits: this branch, its upstream, the base", () => {
+
+        const commit = (hash: string, refs?: string) => ({ hash, short: hash, author: "Maya", at: 0, subject: hash, parents: [], ...(refs ? { refs } : {}) });
+        const colorOf = laneColorOf([
+            commit("a", "HEAD -> refs/heads/feat"),
+            commit("b", "refs/remotes/origin/feat"),
+            commit("c", "refs/remotes/origin/main"),
+            commit("d", "refs/heads/other"),
+            commit("e")
+        ], { branch: "feat", upstream: "origin/feat", base: "main" });
+
+        expect(["a", "b", "c", "d", "e"].map(colorOf)).toEqual(["current", "upstream", "base", undefined, undefined]);
+    });
+
+    it("gives Graph's commits their refs, ago text, sync side and graph row", () => {
 
         const now = 10 * 24 * 60 * 60_000;
-        const commit = panelCommit({ hash: "h", short: "h1", author: "Maya", at: now - 5 * 60_000, subject: "First", refs: "origin/main" }, "origin/main", now);
+        const [first, second] = panelCommits([
+            { hash: "b", short: "b1", author: "Maya", at: now - 5 * 60_000, subject: "Second", parents: ["a"], refs: "HEAD -> refs/heads/main", sync: "out" },
+            { hash: "a", short: "a1", author: "Maya", at: now - 60 * 60_000, subject: "First", parents: [] }
+        ], { branch: "main" }, "b", now);
 
-        expect(commit).toMatchObject({ refs: [{ name: "origin/main", remote: true }], ago: "5 min ago" });
+        expect(first).toMatchObject({ refs: [{ name: "main", kind: "branch" }], ago: "5 min ago", sync: "out", graph: { lane: 0, dot: "head", color: "current" } });
+        expect(second.graph).toMatchObject({ lane: 0, dot: "plain", color: "current" });
+        expect(second).not.toHaveProperty("sync");
+    });
+
+    it("adds up a commit's lines and gives its files a tree", () => {
+
+        const info = panelCommitInfo({
+            message: "Subject\n\nBody",
+            files: [{ path: "src/a.ts", status: "M", added: 3, removed: 1 }, { path: "logo.png", status: "A" }]
+        });
+
+        expect(info).toMatchObject({ message: "Subject\n\nBody", added: 3, removed: 1 });
+        expect(info.files?.map(file => file.name)).toEqual(["a.ts", "logo.png"]);
+        expect(info.tree?.map(node => node.name)).toEqual(["src", "logo.png"]);
+    });
+
+    it("lists branches with the one checked out first, remotes by name, and stashes with their age", () => {
+
+        const now = 10 * 24 * 60 * 60_000;
+        const day = 24 * 60 * 60_000;
+        const lists = panelLists({
+            branches: [
+                { name: "old", remote: false, at: now - 5 * day },
+                { name: "new", remote: false, at: now - day, ahead: 1 },
+                { name: "feat", remote: false, current: true, at: now - 3 * day, ahead: 9 },
+                { name: "origin-2/x", remote: true },
+                { name: "origin/main", remote: true }
+            ],
+            tags: ["v2", "v1"],
+            stashes: [{ index: 0, text: "WIP", at: now - 2 * 60 * 60_000 }],
+            remotes: [{ name: "origin", url: "u" }, { name: "origin-2", url: "u2" }]
+        }, { ahead: 2, behind: 1 }, now);
+
+        expect(lists.branches.map(one => [one.name, one.syncLabel])).toEqual([["feat", "1↓ 2↑"], ["new", "1↑"], ["old", ""]]);
+        expect(lists.branches[0].current).toBe(true);
+        expect(lists.remotes.map(one => [one.name, one.branches.map(branch => branch.name)])).toEqual([["origin", ["origin/main"]], ["origin-2", ["origin-2/x"]]]);
+        expect(lists.tags).toEqual(["v1", "v2"]);
+        expect(lists.stashes).toEqual([{ index: 0, text: "WIP", ago: "2 h ago" }]);
     });
 
     it("gives a repository its lists, trees, labels and operation text", () => {

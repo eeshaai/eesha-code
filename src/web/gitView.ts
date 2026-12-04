@@ -1,8 +1,8 @@
 /*
- * The question Discard asks in the Git panel. The rest of what the panel
- * shows is worked out in view/git/gitStatusView.ts; this one is here
- * because it names Eesha Code's own trash folder. It imports nothing, so
- * the server's type check does not pull in the UI library.
+ * The question Discard asks in the Git panel, and a changed file's full
+ * path for "Open File" and "Reveal in Files view". The rest of what the
+ * panel shows is worked out in view/git/gitStatusView.ts. It imports
+ * nothing, so the server's type check does not pull in the UI library.
  */
 
 /** A changed file's row, as the library's Git panel hands it back: only what the question needs. */
@@ -30,6 +30,17 @@ export function discardQuestion(rows: readonly DiscardRow[]): string {
     ].filter(Boolean);
 
     return `${what} ${parts.join(" ")}`;
+}
+
+/**
+ * A file's full path, written with the repository folder's own slashes -
+ * the way the Files view and the file tabs write it, so both open the same tab.
+ */
+export function fullPath(root: string, path: string): string {
+
+    const slash = root.includes("\\") ? "\\" : "/";
+
+    return `${root.replace(/[\\/]+$/, "")}${slash}${path.split("/").join(slash)}`;
 }
 
 /**

@@ -1,4 +1,8 @@
-import type { GitGroup, GitPanelCommit, GitPanelCommitFile, GitPanelPart, GitPanelRepo, GitPanelRow, PathTreeNode } from "../ui";
+import type {
+    GitGroup, GitPanelBranch, GitPanelCommit, GitPanelCommitFile, GitPanelCommitInfo, GitPanelLaneColor, GitPanelLists, GitPanelPart, GitPanelRef, GitPanelRepo,
+    GitPanelRow, PathTreeNode
+} from "../ui";
+import { graphRows } from "./graphLanes";
 
 /*
  * What the Git panel shows for a repository, worked out from its status.
@@ -69,8 +73,14 @@ export interface GitCommitInfo {
 
     subject: string;
 
-    /** The branches and tags pointing at it, as git writes them. */
+    /** Its parents' full ids, first parent first. Empty: the first commit. */
+    parents: readonly string[];
+
+    /** The refs pointing at it, full names: "HEAD -> refs/heads/main, refs/remotes/origin/main, tag: refs/tags/v1". */
     refs?: string;
+
+    /** "in": only on the upstream, not pulled yet. "out": only on the branch, not pushed yet. */
+    sync?: "in" | "out";
 }
 
 /** A file of a commit, as the server sends it. */
@@ -81,6 +91,23 @@ export interface GitCommitFileInfo {
     from?: string;
 
     status: string;
+
+    /** Lines added and removed. Absent for a binary file. */
+    added?: number;
+
+    removed?: number;
+}
+
+/** A repository's branches, tags and stashes, as the server sends them. */
+export interface GitListsInfo {
+
+    branches: readonly { name: string; remote: boolean; current?: boolean; at?: number; ahead?: number; behind?: number }[];
+
+    tags: readonly string[];
+
+    stashes: readonly { index: number; text: string; at: number }[];
+
+    remotes: readonly { name: string; url: string }[];
 }
 
 /** The rows of each list, in path order. `isAgentFile` says which files the agent changed. */
@@ -235,10 +262,7 @@ export function syncLabel(status: Pick<GitRepoStatus, "branch" | "upstream" | "a
     if (!status.upstream)
         return "Publish";
 
-    if (!status.ahead && !status.behind)
-        return "Sync";
-
-    return [status.behind ? `↓${status.behind}` : "", status.ahead ? `↑${status.ahead}` : ""].filter(Boolean).join(" ");
+    return waitingLabel(status.behind, status.ahead) || "Sync";
 }
 
 /** The hover text that goes with `syncLabel`. */
@@ -296,38 +320,151 @@ export function shortAgo(at: number, now: number): string {
 }
 
 /**
- * The refs of a commit as the panel draws them: a name for each, and whether
- * it is a remote branch - it starts with the upstream's remote name, "origin/main".
+ * The refs of a commit as the panel draws them, from git's full names: a
+ * local branch, a remote branch or a tag, each by its short name. A bare
+ * "HEAD" (no branch checked out) and a remote's HEAD ("origin/HEAD", which
+ * only points at another branch) are left out.
  */
-export function commitRefs(refs: string | undefined, upstream: string | undefined): { name: string; remote: boolean }[] {
+export function commitRefs(refs: string | undefined): GitPanelRef[] {
 
-    const remote = upstream?.split("/")[0];
+    const result: GitPanelRef[] = [];
 
-    return (refs ?? "")
-        .split(",")
-        .map(ref => ref.trim())
-        .filter(Boolean)
-        .map(ref => ({ name: ref.replace(/^HEAD -> /, ""), remote: !!remote && ref.startsWith(`${remote}/`) }));
+    for (const one of (refs ?? "").split(",")) {
+
+        const ref = one.trim().replace(/^HEAD -> /, "").replace(/^tag: /, "");
+
+        if (ref.startsWith("refs/heads/"))
+            result.push({ name: ref.slice("refs/heads/".length), kind: "branch" });
+        else if (ref.startsWith("refs/remotes/") && !ref.endsWith("/HEAD"))
+            result.push({ name: ref.slice("refs/remotes/".length), kind: "remote" });
+        else if (ref.startsWith("refs/tags/"))
+            result.push({ name: ref.slice("refs/tags/".length), kind: "tag" });
+    }
+
+    return result;
 }
 
-/** A commit as Graph draws it. */
-export function panelCommit(commit: GitCommitInfo, upstream: string | undefined, now: number): GitPanelCommit {
+/** The names that give a lane its colour: the branch checked out, its upstream, and the base branch Auto took. */
+export interface LaneNames {
 
-    return {
+    branch?: string;
+
+    upstream?: string;
+
+    /** Short local name, "main". Its remote copies ("origin/main") count too. */
+    base?: string;
+}
+
+/**
+ * The colour a commit gives its lane, from the refs on it: this branch,
+ * its upstream, or the base branch (local or on a remote). Nothing for a
+ * commit with none of them.
+ */
+export function laneColorOf(commits: readonly GitCommitInfo[], names: LaneNames): (hash: string) => GitPanelLaneColor | undefined {
+
+    const colors = new Map<string, GitPanelLaneColor>();
+
+    for (const commit of commits) {
+
+        const refs = commitRefs(commit.refs);
+        const has = (kind: GitPanelRef["kind"], test: (name: string) => boolean) => refs.some(ref => ref.kind === kind && test(ref.name));
+
+        const color: GitPanelLaneColor | undefined =
+            names.branch && has("branch", name => name === names.branch) ? "current"
+            : names.upstream && has("remote", name => name === names.upstream) ? "upstream"
+            : names.base && (has("branch", name => name === names.base) || has("remote", name => name.endsWith(`/${names.base}`))) ? "base"
+            : undefined;
+
+        if (color)
+            colors.set(commit.hash, color);
+    }
+
+    return hash => colors.get(hash);
+}
+
+/** Graph's commits as it draws them: each with its badges, its "ago" text and its part of the branch lines. */
+export function panelCommits(commits: readonly GitCommitInfo[], names: LaneNames, head: string | undefined, now: number): GitPanelCommit[] {
+
+    const graph = graphRows(commits, laneColorOf(commits, names), head);
+
+    return commits.map((commit, index) => ({
         hash: commit.hash,
         short: commit.short,
         author: commit.author,
         at: commit.at,
         subject: commit.subject,
-        refs: commitRefs(commit.refs, upstream),
-        ago: shortAgo(commit.at, now)
-    };
+        ago: shortAgo(commit.at, now),
+        refs: commitRefs(commit.refs),
+        graph: graph[index],
+        ...(commit.sync ? { sync: commit.sync } : {})
+    }));
 }
 
 /** A file of a commit as the panel draws it. */
 export function panelCommitFile(file: GitCommitFileInfo): GitPanelCommitFile {
 
     return { ...file, ...splitPath(file.path), statusTitle: letterText(file.status) };
+}
+
+/** What the panel shows about one commit - under its row and on its hover card - from what the server read. */
+export function panelCommitInfo(details: { files: readonly GitCommitFileInfo[]; message: string }): GitPanelCommitInfo {
+
+    const files = details.files.map(panelCommitFile);
+
+    return {
+        files,
+        tree: pathTree(files, file => file.path),
+        message: details.message,
+        added: files.reduce((sum, file) => sum + (file.added ?? 0), 0),
+        removed: files.reduce((sum, file) => sum + (file.removed ?? 0), 0)
+    };
+}
+
+/** "1↓ 2↑": commits to pull, then commits to push. Empty when none wait. */
+export function waitingLabel(behind: number | undefined, ahead: number | undefined): string {
+
+    return [behind ? `${behind}↓` : "", ahead ? `${ahead}↑` : ""].filter(Boolean).join(" ");
+}
+
+/**
+ * The Repositories pane's lists for one repository: local branches with
+ * the one checked out first, then the newest; remote branches grouped by
+ * remote; tags; stashes. The branch checked out takes its counts from the
+ * repository's status, which is read more often than the lists.
+ */
+export function panelLists(lists: GitListsInfo, status: Pick<GitRepoStatus, "ahead" | "behind">, now: number): GitPanelLists {
+
+    const branch = (one: GitListsInfo["branches"][number]): GitPanelBranch => ({
+        name: one.name,
+        remote: one.remote,
+        current: !!one.current,
+        syncLabel: one.current ? waitingLabel(status.behind, status.ahead) : waitingLabel(one.behind, one.ahead),
+        ago: one.at ? shortAgo(one.at, now) : ""
+    });
+
+    const newest = (a: GitListsInfo["branches"][number], b: GitListsInfo["branches"][number]) => (b.at ?? 0) - (a.at ?? 0);
+
+    const local = lists.branches.filter(one => !one.remote);
+    const remote = lists.branches.filter(one => one.remote);
+
+    // A remote's branches start with its name: "origin/main". Longest
+    // name first, so "origin-2" is not taken for "origin".
+    const remoteNames = [...lists.remotes.map(one => one.name)].sort((a, b) => b.length - a.length);
+    const groups = new Map<string, GitPanelBranch[]>();
+
+    for (const one of [...remote].sort((a, b) => a.name.localeCompare(b.name))) {
+
+        const owner = remoteNames.find(name => one.name.startsWith(`${name}/`)) ?? one.name.split("/")[0];
+
+        groups.set(owner, [...groups.get(owner) ?? [], branch(one)]);
+    }
+
+    return {
+        branches: [...local.filter(one => one.current), ...local.filter(one => !one.current).sort(newest)].map(branch),
+        remotes: [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([name, branches]) => ({ name, branches })),
+        tags: [...lists.tags].sort((a, b) => a.localeCompare(b)),
+        stashes: lists.stashes.map(one => ({ index: one.index, text: one.text, ago: shortAgo(one.at, now) }))
+    };
 }
 
 /**

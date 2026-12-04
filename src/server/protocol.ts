@@ -256,6 +256,12 @@ export interface GitBranch {
 
     /** When its last commit was made, in ms - for the newest branches first. */
     at?: number;
+
+    /** Commits on this local branch that its upstream does not have. Only a local branch with an upstream; absent when 0. */
+    ahead?: number;
+
+    /** Commits on its upstream that this local branch does not have. Absent when 0. */
+    behind?: number;
 }
 
 export interface GitLists {
@@ -283,8 +289,45 @@ export interface GitCommit {
 
     subject: string;
 
-    /** The branches and tags pointing at it, as git writes them. */
+    /** Its parents' full ids, first parent first. Empty: the first commit. */
+    parents: string[];
+
+    /**
+     * The refs pointing at it, full names, as `git log --decorate=full`
+     * writes them: "HEAD -> refs/heads/main, refs/remotes/origin/main,
+     * tag: refs/tags/v1.4.0".
+     */
     refs?: string;
+
+    /** "in": only on the upstream, not pulled yet. "out": only on the branch, not pushed yet. */
+    sync?: "in" | "out";
+}
+
+/** Which branches Graph shows. */
+export type GitGraphRefs =
+
+    /** This branch, its upstream, and the base branch (and the base's remote copy). */
+    | { kind: "auto" }
+
+    /** Every branch, remote branch and tag. */
+    | { kind: "all" }
+
+    /** Only these, by short name as git writes them: "main", "origin/main", "v1.4.0". */
+    | { kind: "pick"; refs: string[] };
+
+/** What `API.gitCommits` answers. */
+export interface GitCommitPage {
+
+    commits: GitCommit[];
+
+    /** More commits wait after these. "Load more commits" asks again with `skip`. */
+    more: boolean;
+
+    /**
+     * The base branch, short local name: "main". Auto shows it; every kind
+     * names it, so its lane can take the base colour. None: no base found.
+     */
+    base?: string;
 }
 
 /** One file a commit changed. `status`: A, M, D, R, C or T. */
@@ -295,6 +338,20 @@ export interface GitCommitFile {
     from?: string;
 
     status: string;
+
+    /** Lines added. Absent for a binary file. */
+    added?: number;
+
+    /** Lines removed. Absent for a binary file. */
+    removed?: number;
+}
+
+/** What `API.gitCommitFiles` answers: the commit's files, and its whole message (subject and body). */
+export interface GitCommitDetails {
+
+    files: GitCommitFile[];
+
+    message: string;
 }
 
 /** Which two sides of a file to show. See `fileDiff` in git.ts. */
@@ -351,20 +408,39 @@ export interface GitDiff {
 export type GitAction =
     | { kind: "stage" | "unstage" | "discard" | "takeOurs" | "takeTheirs" | "resolve"; paths: string[] }
     | { kind: "stageAll" | "unstageAll" | "discardAll" | "undoCommit" | "fetch" | "push" | "sync" | "pushTags" | "continue" | "abort" }
-    | { kind: "commit"; message: string; amend?: boolean; all?: boolean }
+
+    /** `then`: after the commit, "push" pushes as Push does, "sync" pulls then pushes as Sync does. */
+    | { kind: "commit"; message: string; amend?: boolean; all?: boolean; then?: "push" | "sync" }
+
+    /** Adds each path as its own line to the repository's top .gitignore, never twice. */
+    | { kind: "ignore"; paths: string[] }
+
     | { kind: "pull"; rebase?: boolean }
     | { kind: "switch"; branch: string; remote?: boolean }
+
+    /** `from`: a branch or a commit id to start from. Absent: the commit checked out. */
     | { kind: "createBranch"; name: string; from?: string }
+
     | { kind: "renameBranch"; from: string; to: string }
     | { kind: "deleteBranch"; name: string; force?: boolean }
     | { kind: "merge" | "rebase"; branch: string }
     | { kind: "stash"; message?: string }
     | { kind: "stashApply" | "stashPop" | "stashDrop"; index: number }
-    | { kind: "createTag"; name: string; message?: string }
+
+    /** `at`: a commit id - the tag goes on that commit instead of on the one checked out. */
+    | { kind: "createTag"; name: string; message?: string; at?: string }
+
     | { kind: "deleteTag"; name: string }
     | { kind: "addRemote"; name: string; url: string }
     | { kind: "removeRemote"; name: string }
-    | { kind: "revert" | "cherryPick" | "checkoutCommit"; hash: string };
+    | { kind: "revert" | "cherryPick" | "checkoutCommit"; hash: string }
+
+    /**
+     * Undo commits till this one, this one too: the branch goes back to
+     * the commit before it. What those commits changed stays, staged - as
+     * "Undo last commit" does. Only a commit on the branch checked out.
+     */
+    | { kind: "undoTo"; hash: string };
 
 /** One file in the Review all window. */
 export interface ReviewFile {
@@ -1810,10 +1886,15 @@ export const API = {
     /** `{ view, id, value }` - the answer to a `eesha.prompt`. `value` absent: backed out. */
     reply: "/api/reply",
     /**
-     * `{ view, path? }` → `{ entries: FileItem[] }` or `{ problem }`. For the
+     * `{ view, pageWorkspace?, path? }` → `{ entries: FileItem[] }` or `{ problem }`. For the
      * files pane. No path: the chat's folders - the scratch folder first
      * when the agent works there. A path: what is in that folder, folders
      * first; `.git` and `node_modules` are left out. Only inside the chat's folders.
+     *
+     * A tab with no session sends `pageWorkspace`: the key of the
+     * workspace the page shows (a workspace page's, or the one the start
+     * page's header shows). The files, file and git routes then work in
+     * that workspace's folders instead of a chat's.
      */
     files: "/api/files",
     /** `{ view, path }` → `{ text }` or `{ problem }`. One file's text for the files pane. Only inside the chat's folders. */
@@ -1837,10 +1918,17 @@ export const API = {
     /** `{ view, root }` → GitLists or `{ problem }`. Branches, tags, stashes and remotes. */
     gitLists: "/api/git/lists",
 
-    /** `{ view, root }` → `{ commits: GitCommit[] }` or `{ problem }`. The last 50 commits. */
+    /**
+     * `{ view, root, refs?: GitGraphRefs, skip?, limit?, line? }` → GitCommitPage or `{ problem }`.
+     * Graph's commits, newest first, 50 at a time. `refs` picks the
+     * branches (Auto when absent); `skip` is how many are shown already,
+     * for "Load more commits". `limit`: fewer than 50 at a time. `line`:
+     * only the branch's own line - the commit checked out and its first
+     * parents - for "Undo commits till"; `refs` is not used then.
+     */
     gitCommits: "/api/git/commits",
 
-    /** `{ view, root, hash }` → `{ files: GitCommitFile[] }` or `{ problem }`. What one commit changed. */
+    /** `{ view, root, hash }` → GitCommitDetails or `{ problem }`. What one commit changed, and its whole message. */
     gitCommitFiles: "/api/git/commit-files",
 
     /** `{ view, root, ask: GitDiffAsk }` → GitDiff or `{ problem }`. */

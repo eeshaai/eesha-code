@@ -68,6 +68,15 @@ class Bridge {
     /** The chat this tab shows - the one the address names. */
     private shown = chatInAddress();
 
+    /**
+     * With no session: the workspace this page shows, by its key - a
+     * workspace page's own, or the one the start page's header shows (a
+     * session started there goes in it). The page sets it each time it
+     * draws. Sent with the Git and Files views' requests (`viewBody`), so
+     * the server knows which folders they work in.
+     */
+    pageWorkspace?: string;
+
     private source?: EventSource;
 
     /** The server said hello on the stream that is open now. */
@@ -125,6 +134,7 @@ class Bridge {
 
         this.view = tabId();
         this.shown = chatId;
+        this.pageWorkspace = undefined;
         this.open = false;
         this.hellos = 0;
         this.waiting = [];
@@ -279,6 +289,12 @@ class Bridge {
         this.sending = this.sending
             .then(() => this.request(API.chat, { view: this.view, message }))
             .catch(() => undefined);
+    }
+
+    /** A Git or Files request's body: this page's id, and with no session the workspace it shows. */
+    viewBody(body: Record<string, unknown> = {}): Record<string, unknown> {
+
+        return { view: this.view, ...(this.pageWorkspace ? { pageWorkspace: this.pageWorkspace } : {}), ...body };
     }
 
     /** One request to the server. Its JSON answer; a `problem` answer is returned, not thrown. */

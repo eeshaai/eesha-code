@@ -8,7 +8,8 @@ import * as path from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
-    checkName, checkPath, commitFiles, commitList, fileDiff, findRepos, GitError, isGitAction, parseStatus, repoLists, repoOf, repoStatus, runAction
+    checkName, checkPath, commitFiles, commitList, fileDiff, findRepos, GitError, isGitAction, isGraphRefs, parseStatus, repoLists, repoOf, repoStatus,
+    runAction
 } from "../git";
 import type { GitRepo } from "../protocol";
 
@@ -88,8 +89,24 @@ describe("checks on what the page sends", () => {
     it("knows the panel's actions and nothing else", () => {
 
         expect(isGitAction({ kind: "stage", paths: ["a"] })).toBe(true);
+        expect(isGitAction({ kind: "ignore", paths: ["a"] })).toBe(true);
         expect(isGitAction({ kind: "rm -rf" })).toBe(false);
         expect(isGitAction(null)).toBe(false);
+    });
+
+    it("knows which branches Graph can show: Auto, All, or a list of at most 200 names", () => {
+
+        expect(isGraphRefs({ kind: "auto" })).toBe(true);
+        expect(isGraphRefs({ kind: "all" })).toBe(true);
+        expect(isGraphRefs({ kind: "pick", refs: ["main", "origin/main"] })).toBe(true);
+        expect(isGraphRefs({ kind: "pick", refs: [] })).toBe(true);
+
+        expect(isGraphRefs({ kind: "pick" })).toBe(false);
+        expect(isGraphRefs({ kind: "pick", refs: [1] })).toBe(false);
+        expect(isGraphRefs({ kind: "pick", refs: Array.from({ length: 201 }, (_, index) => `b${index}`) })).toBe(false);
+        expect(isGraphRefs({ kind: "some" })).toBe(false);
+        expect(isGraphRefs("auto")).toBe(false);
+        expect(isGraphRefs(null)).toBe(false);
     });
 
     it("finds a repository by its root only among those given", () => {
@@ -127,6 +144,56 @@ describe("in a real repository", () => {
 
         fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
         fs.writeFileSync(path.join(root, file), text);
+    };
+
+    /** Commits every change with this message, as a test's setup. Its id. */
+    const commit = (message: string): string => {
+
+        sh(root, "add", "-A");
+        sh(root, "commit", "-q", "-m", message);
+
+        return sh(root, "rev-parse", "HEAD").trim();
+    };
+
+    /** The commits' subjects, A to Z: commits made in the same second come in no set order. */
+    const subjects = (commits: readonly { subject: string }[]): string[] => commits.map(one => one.subject).sort();
+
+    /** A bare repository as the remote "origin", with main pushed to it and tracked. */
+    const addOrigin = (): string => {
+
+        const bare = path.join(base, "remote.git");
+
+        sh(base, "init", "-q", "--bare", "-b", "main", bare);
+        sh(root, "remote", "add", "origin", bare);
+        sh(root, "push", "-q", "-u", "origin", "main");
+
+        // The machine's own pull setting could rebase instead of merging.
+        sh(root, "config", "pull.rebase", "false");
+
+        return bare;
+    };
+
+    /** A commit on the remote's main that the repository has not got yet - made in a second clone. */
+    const pushElsewhere = (bare: string, message: string): void => {
+
+        const other = path.join(base, "other");
+
+        if (fs.existsSync(other))
+            sh(other, "pull", "-q");
+        else {
+
+            // Line endings set before the files are checked out, so none of them looks changed.
+            sh(base, "clone", "-q", "-c", "core.autocrlf=false", bare, other);
+            sh(other, "config", "user.email", "test@example.com");
+            sh(other, "config", "user.name", "Test");
+            sh(other, "config", "commit.gpgsign", "false");
+            sh(other, "config", "pull.rebase", "false");
+        }
+
+        fs.writeFileSync(path.join(other, `${message}.txt`), `${message}\n`);
+        sh(other, "add", "-A");
+        sh(other, "commit", "-q", "-m", message);
+        sh(other, "push", "-q");
     };
 
     beforeEach(() => {
@@ -210,11 +277,11 @@ describe("in a real repository", () => {
 
         expect((await repoStatus(repo)).files).toEqual([]);
 
-        const commits = await commitList(repo);
+        const { commits } = await commitList(repo);
 
         expect(commits.map(one => one.subject)).toEqual(["add b", "first"]);
-        expect(await commitFiles(repo, commits[0].hash)).toEqual([{ path: "b.txt", status: "A" }]);
-        expect(await commitFiles(repo, commits[1].hash)).toEqual([{ path: "a.txt", status: "A" }]);
+        expect(await commitFiles(repo, commits[0].hash)).toEqual({ files: [{ path: "b.txt", status: "A", added: 1, removed: 0 }], message: "add b\n\nThe body." });
+        expect(await commitFiles(repo, commits[1].hash)).toEqual({ files: [{ path: "a.txt", status: "A", added: 1, removed: 0 }], message: "first" });
         expect(await fileDiff(repo, { side: "commit", path: "b.txt", commit: commits[0].hash })).toEqual({ after: "new\n" });
     });
 
@@ -226,8 +293,83 @@ describe("in a real repository", () => {
         await runAction(repo, { kind: "commit", message: "second", all: true }, deps);
         await runAction(repo, { kind: "undoCommit" }, deps);
 
-        expect((await commitList(repo)).map(one => one.subject)).toEqual(["first"]);
+        expect((await commitList(repo)).commits.map(one => one.subject)).toEqual(["first"]);
         expect((await repoStatus(repo)).files).toEqual([{ path: "a.txt", index: "M", work: "." }]);
+    });
+
+    it("undoes the picked commit and every newer one, keeping their changes staged", async () => {
+
+        write("a.txt", "two\n");
+        const second = commit("second");
+
+        write("b.txt", "b\n");
+        commit("third");
+
+        write("c.txt", "c\n");
+        commit("fourth");
+
+        await runAction(repo, { kind: "undoTo", hash: second }, deps);
+
+        expect((await commitList(repo)).commits.map(one => one.subject)).toEqual(["first"]);
+        expect((await repoStatus(repo)).files).toEqual(expect.arrayContaining([
+            { path: "a.txt", index: "M", work: "." },
+            { path: "b.txt", index: "A", work: "." },
+            { path: "c.txt", index: "A", work: "." }
+        ]));
+        expect((await repoStatus(repo)).files).toHaveLength(3);
+        expect(fs.readFileSync(path.join(root, "c.txt"), "utf8")).toBe("c\n");
+    });
+
+    it("undoing the first commit leaves the branch with no commits, and its files staged", async () => {
+
+        const first = sh(root, "rev-parse", "HEAD").trim();
+
+        write("b.txt", "b\n");
+        commit("second");
+
+        await runAction(repo, { kind: "undoTo", hash: first }, deps);
+
+        expect((await commitList(repo)).commits).toEqual([]);
+        expect((await repoStatus(repo)).files).toEqual(expect.arrayContaining([
+            { path: "a.txt", index: "A", work: "." },
+            { path: "b.txt", index: "A", work: "." }
+        ]));
+    });
+
+    it("refuses to undo till a commit that is not on the branch checked out, or an id that is not a commit id", async () => {
+
+        await runAction(repo, { kind: "createBranch", name: "feature" }, deps);
+        write("f.txt", "f\n");
+        const onFeature = commit("on feature");
+
+        sh(root, "switch", "-q", "main");
+
+        await expect(runAction(repo, { kind: "undoTo", hash: onFeature }, deps)).rejects.toThrow("not on the branch checked out");
+        await expect(runAction(repo, { kind: "undoTo", hash: "--hard" }, deps)).rejects.toThrow(GitError);
+        expect((await commitList(repo)).commits.map(one => one.subject)).toEqual(["first"]);
+    });
+
+    it("lists only the branch's own line for Undo commits till: no commit of a merged branch", async () => {
+
+        await runAction(repo, { kind: "createBranch", name: "feature" }, deps);
+        write("f.txt", "f\n");
+        commit("on feature");
+
+        sh(root, "switch", "-q", "main");
+        write("m.txt", "m\n");
+        commit("on main");
+        sh(root, "merge", "-q", "--no-edit", "feature");
+
+        const line = await commitList(repo, { line: true });
+
+        expect(line.commits).toHaveLength(3);
+        expect(line.commits[0].parents).toHaveLength(2);
+        expect(line.commits.slice(1).map(one => one.subject)).toEqual(["on main", "first"]);
+
+        const firstTwo = await commitList(repo, { line: true, limit: 2 });
+
+        expect(firstTwo.more).toBe(true);
+        expect(firstTwo.commits).toHaveLength(2);
     });
 
     it("discards a tracked file back to its last copy, and moves a new file to the trash instead of deleting it", async () => {
@@ -325,5 +467,282 @@ describe("in a real repository", () => {
 
         expect(after.operation).toBeUndefined();
         expect(after.files).toEqual([]);
+    });
+
+    it("lists commits with their parents and the full names of their refs, a page at a time", async () => {
+
+        const first = sh(root, "rev-parse", "HEAD").trim();
+
+        write("a.txt", "two\n");
+        const second = commit("second");
+
+        write("a.txt", "three\n");
+        commit("third");
+        sh(root, "tag", "v1");
+
+        const page = await commitList(repo, { limit: 2 });
+
+        expect(page.more).toBe(true);
+        expect(page.commits.map(one => one.subject)).toEqual(["third", "second"]);
+        expect(page.commits[0].parents).toEqual([second]);
+        expect(page.commits[0].refs).toContain("HEAD -> refs/heads/main");
+        expect(page.commits[0].refs).toContain("tag: refs/tags/v1");
+        expect(page.commits[1]).toMatchObject({ parents: [first] });
+        expect(page.commits[1].refs).toBeUndefined();
+
+        const next = await commitList(repo, { limit: 2, skip: 2 });
+
+        expect(next).toEqual({ commits: [expect.objectContaining({ hash: first, subject: "first", parents: [] })], more: false, base: "main" });
+    });
+
+    it("lists a merge commit's parents, its first parent first", async () => {
+
+        await runAction(repo, { kind: "createBranch", name: "feature" }, deps);
+        write("f.txt", "f\n");
+        const onFeature = commit("on feature");
+
+        sh(root, "switch", "-q", "main");
+        write("m.txt", "m\n");
+        const onMain = commit("on main");
+
+        sh(root, "merge", "-q", "--no-edit", "feature");
+
+        expect((await commitList(repo)).commits[0].parents).toEqual([onMain, onFeature]);
+    });
+
+    it("lists no commit in a repository with none", async () => {
+
+        const empty = path.join(base, "empty");
+
+        fs.mkdirSync(empty);
+        sh(empty, "init", "-q", "-b", "main");
+
+        expect(await commitList({ root: empty, name: "empty" })).toEqual({ commits: [], more: false });
+    });
+
+    it("Auto shows this branch and the base branch, and names the base; on the base, only the base", async () => {
+
+        await runAction(repo, { kind: "createBranch", name: "feature" }, deps);
+        write("f.txt", "f\n");
+        commit("on feature");
+
+        sh(root, "switch", "-q", "main");
+        write("m.txt", "m\n");
+        commit("on main");
+
+        sh(root, "switch", "-q", "feature");
+
+        const onFeature = await commitList(repo, { refs: { kind: "auto" } });
+
+        expect(subjects(onFeature.commits)).toEqual(["first", "on feature", "on main"]);
+        expect(onFeature.base).toBe("main");
+
+        sh(root, "switch", "-q", "main");
+
+        const onMain = await commitList(repo);
+
+        expect(subjects(onMain.commits)).toEqual(["first", "on main"]);
+        expect(onMain.base).toBe("main");
+    });
+
+    it("Auto takes the base from the remote's HEAD, and its remote copy stands in when there is no local one", async () => {
+
+        addOrigin();
+
+        sh(root, "switch", "-q", "-c", "develop");
+        write("d.txt", "d\n");
+        commit("on develop");
+        sh(root, "push", "-q", "-u", "origin", "develop");
+        sh(root, "remote", "set-head", "origin", "develop");
+
+        sh(root, "switch", "-q", "main");
+        sh(root, "branch", "-q", "-D", "develop");
+        write("m.txt", "m\n");
+        commit("on main");
+
+        sh(root, "switch", "-q", "-c", "feature", "HEAD~1");
+        write("f.txt", "f\n");
+        commit("on feature");
+
+        const page = await commitList(repo);
+
+        expect(page.base).toBe("develop");
+        expect(subjects(page.commits)).toEqual(["first", "on develop", "on feature"]);
+    });
+
+    it("All shows every branch and tag; Pick only the names that exist, and the commit checked out when none do", async () => {
+
+        sh(root, "switch", "-q", "-c", "side");
+        write("s.txt", "s\n");
+        commit("on side");
+        sh(root, "tag", "t1");
+
+        // Only the tag keeps "on side" now.
+        sh(root, "switch", "-q", "main");
+        sh(root, "branch", "-q", "-D", "side");
+        write("m.txt", "m\n");
+        commit("on main");
+
+        expect(subjects((await commitList(repo)).commits)).toEqual(["first", "on main"]);
+
+        const all = await commitList(repo, { refs: { kind: "all" } });
+
+        expect(subjects(all.commits)).toEqual(["first", "on main", "on side"]);
+        expect(all.commits.find(one => one.subject === "on side")?.refs).toBe("tag: refs/tags/t1");
+
+        const pick = async (refs: string[]): Promise<string[]> => subjects((await commitList(repo, { refs: { kind: "pick", refs } })).commits);
+
+        expect(await pick(["t1"])).toEqual(["first", "on side"]);
+        expect(await pick(["t1", "no-such-branch"])).toEqual(["first", "on side"]);
+        expect(await pick(["no-such-branch"])).toEqual(["first", "on main"]);
+        expect(await pick([])).toEqual(["first", "on main"]);
+
+        await expect(pick(["--all"])).rejects.toThrow(GitError);
+    });
+
+    it("marks commits not pulled and not pushed yet, and says how far each local branch is from its upstream", async () => {
+
+        const bare = addOrigin();
+
+        pushElsewhere(bare, "theirs");
+        write("a.txt", "ours\n");
+        commit("ours");
+        sh(root, "fetch", "-q");
+        sh(root, "branch", "-q", "--track", "level", "origin/main");
+
+        const { commits } = await commitList(repo);
+
+        expect(commits.find(one => one.subject === "ours")?.sync).toBe("out");
+        expect(commits.find(one => one.subject === "theirs")?.sync).toBe("in");
+        expect(commits.find(one => one.subject === "first")?.sync).toBeUndefined();
+
+        const { branches } = await repoLists(repo);
+        const named = (name: string) => branches.find(one => one.name === name);
+
+        expect(named("main")).toMatchObject({ upstream: "origin/main", ahead: 1, behind: 1 });
+        expect(named("level")).toMatchObject({ upstream: "origin/main" });
+        expect(named("level")?.ahead).toBeUndefined();
+        expect(named("level")?.behind).toBeUndefined();
+        expect(named("origin/main")?.ahead).toBeUndefined();
+    });
+
+    it("says how many lines each file of a commit gained and lost, none for a binary file, and gives the whole message", async () => {
+
+        write("big.txt", Array.from({ length: 50 }, (_, index) => `line ${index}\n`).join(""));
+        commit("add big");
+
+        write("a.txt", "uno\ntwo\n");
+        fs.writeFileSync(path.join(root, "bin.dat"), Buffer.from([0, 1, 2, 0]));
+        sh(root, "mv", "big.txt", "moved.txt");
+        fs.appendFileSync(path.join(root, "moved.txt"), "one more\n");
+
+        const hash = commit("change things\n\nWhy: a test.");
+        const details = await commitFiles(repo, hash);
+
+        expect(details.message).toBe("change things\n\nWhy: a test.");
+        expect(details.files).toHaveLength(3);
+        expect(details.files).toEqual(expect.arrayContaining([
+            { path: "a.txt", status: "M", added: 2, removed: 1 },
+            { path: "bin.dat", status: "A" },
+            { path: "moved.txt", from: "big.txt", status: "R", added: 1, removed: 0 }
+        ]));
+
+        await expect(commitFiles(repo, "-x")).rejects.toThrow("Not a commit id.");
+    });
+
+    it("adds paths to the top .gitignore: makes it, keeps its last line whole, never writes a line twice", async () => {
+
+        const file = path.join(root, ".gitignore");
+
+        await runAction(repo, { kind: "ignore", paths: ["b.txt", "logs/x.log", "b.txt"] }, deps);
+        expect(fs.readFileSync(file, "utf8")).toBe("b.txt\nlogs/x.log\n");
+
+        fs.writeFileSync(file, "dist");
+        await runAction(repo, { kind: "ignore", paths: ["dist", "b.txt"] }, deps);
+        expect(fs.readFileSync(file, "utf8")).toBe("dist\nb.txt\n");
+
+        await runAction(repo, { kind: "ignore", paths: ["b.txt"] }, deps);
+        expect(fs.readFileSync(file, "utf8")).toBe("dist\nb.txt\n");
+
+        // The file's own line ends are kept; a name starting with # stays a name, not a comment.
+        fs.writeFileSync(file, "dist\r\n");
+        await runAction(repo, { kind: "ignore", paths: ["#notes.md"] }, deps);
+        expect(fs.readFileSync(file, "utf8")).toBe("dist\r\n\\#notes.md\r\n");
+
+        write("#notes.md", "notes\n");
+        expect((await repoStatus(repo)).ignored).toContain("#notes.md");
+
+        await expect(runAction(repo, { kind: "ignore", paths: ["../outside.txt"] }, deps)).rejects.toThrow(GitError);
+    });
+
+    it("pushes after a commit, publishing a new branch, and pulls then pushes after a commit with sync", async () => {
+
+        const bare = addOrigin();
+        const onRemote = (branch: string): string => sh(bare, "rev-parse", `refs/heads/${branch}`).trim();
+
+        await runAction(repo, { kind: "createBranch", name: "feature" }, deps);
+        write("f.txt", "f\n");
+        await runAction(repo, { kind: "commit", message: "on feature", all: true, then: "push" }, deps);
+
+        expect(onRemote("feature")).toBe(sh(root, "rev-parse", "HEAD").trim());
+        expect(sh(root, "rev-parse", "--abbrev-ref", "feature@{u}").trim()).toBe("origin/feature");
+
+        await runAction(repo, { kind: "switch", branch: "main" }, deps);
+        pushElsewhere(bare, "theirs");
+        write("a.txt", "ours\n");
+        await runAction(repo, { kind: "commit", message: "ours", all: true, then: "sync" }, deps);
+
+        expect(onRemote("main")).toBe(sh(root, "rev-parse", "HEAD").trim());
+        expect(sh(root, "log", "--format=%s").split(/\r?\n/)).toEqual(expect.arrayContaining(["ours", "theirs"]));
+    });
+
+    it("tells which files clash when a pull stops on a conflict", async () => {
+
+        const bare = addOrigin();
+
+        // Both sides add the same file with other text.
+        write("theirs.txt", "ours\n");
+        commit("ours");
+        pushElsewhere(bare, "theirs");
+
+        await expect(runAction(repo, { kind: "pull" }, deps)).rejects.toThrow(/CONFLICT.*theirs\.txt/);
+    });
+
+    it("says the commit is made when the push after it fails, and refuses any other step after a commit", async () => {
+
+        write("a.txt", "two\n");
+
+        await expect(runAction(repo, { kind: "commit", message: "second", all: true, then: "push" }, deps))
+            .rejects.toThrow(/The commit is made, but the push after it failed/);
+        expect(sh(root, "log", "-1", "--format=%s").trim()).toBe("second");
+
+        write("a.txt", "three\n");
+
+        await expect(runAction(repo, { kind: "commit", message: "third", all: true, then: "reset" as never }, deps)).rejects.toThrow(GitError);
+        expect(sh(root, "log", "-1", "--format=%s").trim()).toBe("second");
+    });
+
+    it("puts a tag on a commit that is not the one checked out, and starts a branch from a commit id", async () => {
+
+        const first = sh(root, "rev-parse", "HEAD").trim();
+
+        write("a.txt", "two\n");
+        commit("second");
+
+        await runAction(repo, { kind: "createTag", name: "v0", at: first }, deps);
+        await runAction(repo, { kind: "createTag", name: "v0-notes", message: "the old one", at: first.slice(0, 10) }, deps);
+
+        expect(sh(root, "rev-parse", "v0^{commit}").trim()).toBe(first);
+        expect(sh(root, "rev-parse", "v0-notes^{commit}").trim()).toBe(first);
+        expect(sh(root, "cat-file", "-t", "v0-notes").trim()).toBe("tag");
+
+        await expect(runAction(repo, { kind: "createTag", name: "bad", at: "HEAD~1" }, deps)).rejects.toThrow("Not a commit id.");
+
+        await runAction(repo, { kind: "createBranch", name: "from-first", from: first }, deps);
+
+        const status = await repoStatus(repo);
+
+        expect(status.branch).toBe("from-first");
+        expect(status.commit).toBe(first);
     });
 });

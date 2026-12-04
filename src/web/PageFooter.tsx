@@ -296,7 +296,7 @@ export default function PageFooter(props: PageFooterProps) {
 
         setBranches({ root: repoRoot });
 
-        void bridge.request<Partial<GitLists>>(API.gitLists, { view: bridge.view, root: repoRoot })
+        void bridge.request<Partial<GitLists>>(API.gitLists, bridge.viewBody({ root: repoRoot }))
             .then(answer => { if (!gone) setBranches({ root: repoRoot, ...(answer.branches ? { list: answer.branches } : { problem: answer.problem ?? "Could not read the branches." }) }); })
             .catch(() => { if (!gone) setBranches({ root: repoRoot, problem: "Could not reach the server." }); });
 

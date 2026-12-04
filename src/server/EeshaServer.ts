@@ -37,7 +37,7 @@ import { Memory, MEMORY_TOOL_PREFIX, type SessionPlace } from "./memory/Memory";
 import { SKILL_TOOL_NAME, Skills } from "./skills/Skills";
 import { MemoryStore } from "./memory/memoryStore";
 import { gitReposIn, isInside, listFiles, listFolders, workingFoldersHere } from "./folders";
-import { commitFiles, commitList, fileDiff, findRepos, GitError, isGitAction, repoLists, repoOf, repoStatus, RepoWatch, runAction } from "./git";
+import { COMMIT_LIMIT, commitFiles, commitList, fileDiff, findRepos, GitError, isGitAction, isGraphRefs, repoLists, repoOf, repoStatus, RepoWatch, runAction } from "./git";
 import { pullRequestPrompt, writeCommitMessage } from "./gitMessage";
 import { deleteInKiro, KiroList, kiroSessionOf, renameInKiro } from "./kiroList";
 import { eeshaPath, readJson } from "./paths";
@@ -1999,10 +1999,32 @@ export class EeshaServer implements HostServer, SddServer {
 
             case API.files: {
 
-                const entry = this.tabOf(body.view)?.chat;
+                const scope = this.viewScope(this.tabOf(body.view), body);
+                const entry = scope?.entry;
 
-                if (!entry)
-                    return sendJson(response, 409, { problem: "This tab shows no session - reload the page." });
+                if (!scope)
+                    return sendJson(response, 409, { problem: "This tab shows no session and no workspace - reload the page." });
+
+                // A workspace page with no session: its folders, and only inside them.
+                if (!entry) {
+
+                    if (body.path === undefined)
+                        return sendJson(response, 200, { entries: scope.folders.map(folder => ({ name: path.basename(folder) || folder, path: folder, folder: true })) });
+
+                    const inside = insideFolders(scope.folders, body.path);
+
+                    if (typeof inside !== "string")
+                        return sendJson(response, 403, inside);
+
+                    try {
+
+                        return sendJson(response, 200, { entries: await listFiles(inside) });
+
+                    } catch (error) {
+
+                        return sendJson(response, 200, { problem: (error as Error).message });
+                    }
+                }
 
                 const host = entry.host;
 
@@ -2049,6 +2071,19 @@ export class EeshaServer implements HostServer, SddServer {
                         return sendJson(response, 403, { problem: "Only files inside this workspace are shown here." });
 
                     return sendJson(response, 200, readShown(file));
+                }
+
+                // A workspace page with no session: a file inside its folders.
+                const scope = !entry ? this.viewScope(this.tabOf(body.view), body) : undefined;
+
+                if (scope) {
+
+                    const inside = insideFolders(scope.folders, body.path);
+
+                    if (typeof inside !== "string")
+                        return sendJson(response, 403, inside);
+
+                    return sendJson(response, 200, readShown(inside));
                 }
 
                 if (!entry)
@@ -2310,10 +2345,10 @@ export class EeshaServer implements HostServer, SddServer {
     private async git(response: http.ServerResponse, route: string, body: Record<string, unknown>): Promise<void> {
 
         const tab = this.tabOf(body.view);
-        const entry = tab?.chat;
+        const scope = this.viewScope(tab, body);
 
-        if (!tab || !entry)
-            return sendJson(response, 409, { problem: "This tab shows no session - reload the page." });
+        if (!tab || !scope)
+            return sendJson(response, 409, { problem: "This tab shows no session and no workspace - reload the page." });
 
         if (route === API.gitMessage && body.stop === true) {
 
@@ -2322,7 +2357,7 @@ export class EeshaServer implements HostServer, SddServer {
             return sendJson(response, 200, { ok: true });
         }
 
-        const repos = await findRepos(entry.host.userFolders());
+        const repos = await findRepos(scope.folders);
 
         if (route === API.gitWatch) {
 
@@ -2366,7 +2401,7 @@ export class EeshaServer implements HostServer, SddServer {
         const repo = repoOf(repos, body.root);
 
         if (!repo)
-            return sendJson(response, 404, { problem: "That repository is not in this session's workspace any more." });
+            return sendJson(response, 404, { problem: "That repository is not in these folders any more." });
 
         try {
 
@@ -2375,11 +2410,27 @@ export class EeshaServer implements HostServer, SddServer {
                 case API.gitLists:
                     return sendJson(response, 200, await repoLists(repo));
 
-                case API.gitCommits:
-                    return sendJson(response, 200, { commits: await commitList(repo) });
+                case API.gitCommits: {
+
+                    // Absent: Auto, from the newest commit. `line`: only the branch's own line, for "Undo commits till".
+                    const refs = body.refs ?? { kind: "auto" };
+                    const skip = body.skip ?? 0;
+                    const limit = body.limit ?? COMMIT_LIMIT;
+
+                    if (!isGraphRefs(refs) || typeof skip !== "number" || !Number.isInteger(skip) || skip < 0 || skip > 100_000)
+                        return sendJson(response, 400, { problem: "Say which branches and which commits to show." });
+
+                    if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > COMMIT_LIMIT)
+                        return sendJson(response, 400, { problem: "Say how many commits to show." });
+
+                    if (body.line !== undefined && typeof body.line !== "boolean")
+                        return sendJson(response, 400, { problem: "Say how many commits to show." });
+
+                    return sendJson(response, 200, await commitList(repo, { refs, skip, limit, ...(body.line === true ? { line: true } : {}) }));
+                }
 
                 case API.gitCommitFiles:
-                    return sendJson(response, 200, { files: await commitFiles(repo, typeof body.hash === "string" && /^[0-9a-f]{4,64}$/i.test(body.hash) ? body.hash : "-") });
+                    return sendJson(response, 200, await commitFiles(repo, typeof body.hash === "string" ? body.hash : ""));
 
                 case API.gitDiff: {
 
@@ -2393,8 +2444,8 @@ export class EeshaServer implements HostServer, SddServer {
 
                 case API.gitAction: {
 
-                    if (entry.controller.working)
-                        return sendJson(response, 409, { problem: "The agent is working. Wait for it to finish, or stop it, then try again." });
+                    if (this.workingIn(scope))
+                        return sendJson(response, 409, { problem: "An agent is working in these folders. Wait for it to finish, or stop it, then try again." });
 
                     if (!isGitAction(body.action))
                         return sendJson(response, 400, { problem: "Not a git action." });
@@ -2405,6 +2456,12 @@ export class EeshaServer implements HostServer, SddServer {
                 }
 
                 case API.gitMessage: {
+
+                    // The message is written by the session's own AI: with no session there is none.
+                    const entry = scope.entry;
+
+                    if (!entry)
+                        return sendJson(response, 409, { problem: "Open a session to write the message with AI." });
 
                     if (tab.gitJob)
                         return sendJson(response, 409, { problem: "Already writing a message - click the AI button again to stop it." });
@@ -2676,6 +2733,41 @@ export class EeshaServer implements HostServer, SddServer {
     private tabOf(view: unknown): Tab | undefined {
 
         return typeof view === "string" ? this.tabs.get(view) : undefined;
+    }
+
+    /**
+     * Where this tab's Git and Files views work: its session's folders, or,
+     * with no session, the folders of the workspace the page shows - the
+     * request's `pageWorkspace`, by its key: a workspace page's own, or the
+     * one the start page's header shows. Its open worktree is in place of
+     * its main folder, as a new session there gets. `entry`: the session,
+     * when there is one. Nothing: neither, or a workspace that is not saved
+     * or is archived.
+     */
+    private viewScope(tab: Tab | undefined, body: Record<string, unknown>): { folders: string[]; entry?: ChatEntry; workspace?: string } | undefined {
+
+        if (!tab)
+            return undefined;
+
+        if (tab.chat)
+            return { folders: tab.chat.host.userFolders(), entry: tab.chat };
+
+        const key = typeof body.pageWorkspace === "string" && body.pageWorkspace.length <= 4096 ? body.pageWorkspace : undefined;
+        const workspace = key ? workspaceByKey(this.store, key) : undefined;
+
+        if (!workspace || workspace.archived || !workspace.folders[0])
+            return undefined;
+
+        return { folders: sessionFolders(workspace.folders[0], workspace), workspace: workspaceKey(workspace) };
+    }
+
+    /** An agent is working where the scope's repositories are: its session's, or with no session any session of its workspace. */
+    private workingIn(scope: { entry?: ChatEntry; workspace?: string }): boolean {
+
+        if (scope.entry)
+            return scope.entry.controller.working;
+
+        return [...this.chats].some(one => one.controller.working && one.host.workspaceKey() === scope.workspace);
     }
 
     /** The workspace of the session this tab shows, if it is in one. */
@@ -5288,6 +5380,20 @@ function paneTarget(host: ServerChatHost, value: unknown): string | { problem: s
 
     if (!host.folders().some(folder => isInside(folder, resolved)))
         return { problem: "Only files inside this session's workspace are shown here." };
+
+    return resolved;
+}
+
+/** The same check for a workspace page with no session: a full path inside one of its folders. */
+function insideFolders(folders: readonly string[], value: unknown): string | { problem: string } {
+
+    if (typeof value !== "string" || !path.isAbsolute(value))
+        return { problem: "Not a full path." };
+
+    const resolved = path.resolve(value);
+
+    if (!folders.some(folder => isInside(folder, resolved)))
+        return { problem: "Only files inside this workspace are shown here." };
 
     return resolved;
 }

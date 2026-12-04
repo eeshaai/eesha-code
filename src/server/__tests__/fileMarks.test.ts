@@ -3,7 +3,7 @@ import "./homeGuard";
 
 import { describe, expect, it } from "vitest";
 
-import { agentTree, foldersAbove, gitIgnored, gitMarks, isIgnored, pathKey, pathParts } from "../../web/fileMarks";
+import { agentTree, foldersAbove, foldersTo, gitIgnored, gitMarks, isIgnored, pathKey, pathParts } from "../../web/fileMarks";
 import type { GitStatus } from "../protocol";
 
 /*
@@ -141,5 +141,41 @@ describe("pathParts", () => {
     it("cuts the whole path for a file in none of the folders", () => {
 
         expect(pathParts("D:\\Other\\x.ts", ["C:\\work\\app"])).toEqual(["D:", "Other", "x.ts"]);
+    });
+});
+
+describe("foldersTo", () => {
+
+    /** A Windows path, written here with forward slashes to keep it easy to read. */
+    const win = (path: string): string => path.split("/").join("\\");
+
+    const tops = [
+        { name: "app", relativePath: win("C:/work/app"), isDirectory: true },
+        { name: "notes.md", relativePath: win("C:/work/notes.md"), isDirectory: false }
+    ];
+
+    it("lists the folders to open, top first, written with the top folder's slashes", () => {
+
+        expect(foldersTo(win("C:/work/app/src/lib/a.ts"), tops)).toEqual({
+            folders: [win("C:/work/app"), win("C:/work/app/src"), win("C:/work/app/src/lib")],
+            file: win("C:/work/app/src/lib/a.ts")
+        });
+    });
+
+    it("finds the top folder whatever the case and the slashes of the path", () => {
+
+        expect(foldersTo("c:/Work/APP/a.ts", tops)).toEqual({ folders: [win("C:/work/app")], file: win("C:/work/app/a.ts") });
+    });
+
+    it("writes the folders with forward slashes when the top folder has them", () => {
+
+        expect(foldersTo("/home/me/app/src/a.ts", [{ name: "app", relativePath: "/home/me/app", isDirectory: true }]))
+            .toEqual({ folders: ["/home/me/app", "/home/me/app/src"], file: "/home/me/app/src/a.ts" });
+    });
+
+    it("gives nothing for a file no top folder holds", () => {
+
+        expect(foldersTo(win("D:/other/a.ts"), tops)).toBeUndefined();
+        expect(foldersTo(win("C:/work/notes.md/x"), tops)).toBeUndefined();
     });
 });

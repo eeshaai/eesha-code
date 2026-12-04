@@ -80,7 +80,7 @@ export interface EditorHelp {
 
 async function readFile(file: string): Promise<string> {
 
-    const answer = await bridge.request<{ text?: string }>(API.file, { view: bridge.view, path: file });
+    const answer = await bridge.request<{ text?: string }>(API.file, bridge.viewBody({ path: file }));
 
     if (answer.text === undefined)
         throw new Error(answer.problem ?? "Could not read the file.");
@@ -103,7 +103,7 @@ function useGitDiff(root: string | undefined, ask: GitDiffAsk | undefined): { di
 
         try {
 
-            const answer = await bridge.request<Partial<GitDiff>>(API.gitDiff, { view: bridge.view, root, ask });
+            const answer = await bridge.request<Partial<GitDiff>>(API.gitDiff, bridge.viewBody({ root, ask }));
 
             if (answer.problem) {
 

@@ -141,7 +141,7 @@ export default function FindFileDialog({ show, folders, onOpen, onClose }: {
 
             try {
 
-                const answer = await bridge.request<{ repos?: GitStatus[] }>(API.gitStatus, { view: bridge.view });
+                const answer = await bridge.request<{ repos?: GitStatus[] }>(API.gitStatus, bridge.viewBody());
 
                 ignored = gitIgnored(answer.repos ?? []);
 
@@ -169,7 +169,7 @@ export default function FindFileDialog({ show, folders, onOpen, onClose }: {
                 read += wave.length;
 
                 const answers = await Promise.all(wave.map(folder =>
-                    bridge.request<{ entries?: FileItem[] }>(API.files, { view: bridge.view, path: folder.path })
+                    bridge.request<{ entries?: FileItem[] }>(API.files, bridge.viewBody({ path: folder.path }))
                         .then(answer => answer.entries, () => undefined)));
 
                 answers.forEach((entries, index) => {

@@ -3,7 +3,8 @@ import * as fs from "fs";
 import * as path from "path";
 
 import type {
-    GitAction, GitBranch, GitCommit, GitCommitFile, GitDiff, GitDiffAsk, GitFile, GitLists, GitOperation, GitRepo, GitStatus
+    GitAction, GitBranch, GitCommit, GitCommitDetails, GitCommitFile, GitCommitPage, GitDiff, GitDiffAsk, GitFile, GitGraphRefs, GitLists,
+    GitOperation, GitRepo, GitStatus
 } from "./protocol";
 import { inWorktrees } from "./paths";
 
@@ -29,8 +30,11 @@ const NETWORK_MS = 10 * 60_000;
 /** The largest file side the panel shows in a diff. */
 const MAX_SIDE_BYTES = 2 * 1024 * 1024;
 
-/** How many commits the Commits list shows. */
+/** How many commits Graph reads at a time - one page; "Load more commits" reads the next. */
 export const COMMIT_LIMIT = 50;
+
+/** The most commits read to mark which ones are not pulled or not pushed yet. */
+const SYNC_LIMIT = 1000;
 
 /** A failed git call: its own words, first. */
 export class GitError extends Error { }
@@ -58,7 +62,10 @@ export function git(cwd: string, args: string[], options: { timeout?: number; ra
 
             if (error) {
 
-                const said = String(stderr || stdout || "").trim();
+                // Git puts part of a failure on each stream: a pull that stops
+                // on a conflict writes the fetch lines to stderr and the
+                // "CONFLICT" lines to stdout. Both are kept, stderr first.
+                const said = [stderr, stdout].map(one => String(one ?? "").trim()).filter(Boolean).join("\n");
 
                 reject(new GitError(said || error.message));
 
@@ -362,19 +369,32 @@ function records(text: string): string[][] {
     return text.split(RECORD).map(one => one.replace(/^\r?\n/, "")).filter(Boolean).map(one => one.split(UNIT));
 }
 
+/**
+ * How far a local branch is from its upstream, from git's
+ * `%(upstream:track,nobracket)`: "ahead 1, behind 2", "ahead 1",
+ * "behind 2", "gone" or "". A count of 0 is left out.
+ */
+function trackOf(text: string | undefined): { ahead?: number; behind?: number } {
+
+    const ahead = Number(/ahead (\d+)/.exec(text ?? "")?.[1] ?? 0);
+    const behind = Number(/behind (\d+)/.exec(text ?? "")?.[1] ?? 0);
+
+    return { ...(ahead ? { ahead } : {}), ...(behind ? { behind } : {}) };
+}
+
 /** Branches, tags, stashes and remotes - for the branch window and the panel's menus. */
 export async function repoLists(repo: GitRepo): Promise<GitLists> {
 
     const refs = await git(repo.root, [
         "for-each-ref",
-        `--format=%(refname)${UNIT}%(refname:short)${UNIT}%(objectname:short)${UNIT}%(upstream:short)${UNIT}%(HEAD)${UNIT}%(symref)${UNIT}%(committerdate:unix)${RECORD}`,
+        `--format=%(refname)${UNIT}%(refname:short)${UNIT}%(objectname:short)${UNIT}%(upstream:short)${UNIT}%(HEAD)${UNIT}%(symref)${UNIT}%(committerdate:unix)${UNIT}%(upstream:track,nobracket)${RECORD}`,
         "refs/heads", "refs/remotes", "refs/tags"
     ], {});
 
     const branches: GitBranch[] = [];
     const tags: string[] = [];
 
-    for (const [full, short, commit, upstream, head, symref, date] of records(refs)) {
+    for (const [full, short, commit, upstream, head, symref, date, track] of records(refs)) {
 
         if (full.startsWith("refs/tags/")) {
 
@@ -393,7 +413,8 @@ export async function repoLists(repo: GitRepo): Promise<GitLists> {
             commit,
             ...(upstream ? { upstream } : {}),
             ...(head === "*" ? { current: true } : {}),
-            ...(Number(date) > 0 ? { at: Number(date) * 1000 } : {})
+            ...(Number(date) > 0 ? { at: Number(date) * 1000 } : {}),
+            ...(upstream ? trackOf(track) : {})
         });
     }
 
@@ -423,23 +444,202 @@ export async function repoLists(repo: GitRepo): Promise<GitLists> {
     return { branches, tags, stashes, remotes };
 }
 
-/** The last commits on the current branch, newest first. Empty for a repository with no commit. */
-export async function commitList(repo: GitRepo, limit = COMMIT_LIMIT): Promise<GitCommit[]> {
+/** A local or remote branch, as Graph needs it to pick Auto's branches. */
+interface BranchRef {
 
-    let text: string;
+    /** Full name: "refs/heads/main", "refs/remotes/origin/main", "refs/remotes/origin/HEAD". */
+    full: string;
+
+    /** Its upstream's full name. Empty: none. It may be gone. */
+    upstream: string;
+
+    /** What a symbolic ref like origin/HEAD points at, full name. Empty: not one. */
+    symref: string;
+
+    /** The branch checked out. */
+    current: boolean;
+}
+
+async function branchRefs(root: string): Promise<BranchRef[]> {
+
+    const text = await git(root, ["for-each-ref", `--format=%(refname)${UNIT}%(upstream)${UNIT}%(symref)${UNIT}%(HEAD)${RECORD}`, "refs/heads", "refs/remotes"], {});
+
+    return records(text).map(([full, upstream, symref, head]) => ({ full, upstream: upstream ?? "", symref: symref ?? "", current: head === "*" }));
+}
+
+/**
+ * The base branch other branches start from: the branch a remote's HEAD
+ * points at (origin's first), else a local "main", else "master". Its
+ * short local name, and the refs that stand for it - the local branch
+ * and its remote copy, those that exist.
+ */
+function baseOf(refs: readonly BranchRef[]): { name: string; revs: string[] } | undefined {
+
+    const have = new Set(refs.map(one => one.full));
+
+    const remoteHeads = refs
+        .filter(one => one.symref && one.full.startsWith("refs/remotes/") && one.full.endsWith("/HEAD"))
+        .sort((a, b) => Number(b.full === "refs/remotes/origin/HEAD") - Number(a.full === "refs/remotes/origin/HEAD"));
+
+    for (const one of remoteHeads) {
+
+        // "refs/remotes/origin/" - the remote's own branches start with it.
+        const prefix = one.full.slice(0, -"HEAD".length);
+
+        if (!one.symref.startsWith(prefix))
+            continue;
+
+        const name = one.symref.slice(prefix.length);
+        const revs = [`refs/heads/${name}`, one.symref].filter(rev => have.has(rev));
+
+        if (revs.length)
+            return { name, revs };
+    }
+
+    for (const name of ["main", "master"]) {
+
+        const local = refs.find(one => one.full === `refs/heads/${name}`);
+
+        if (local)
+            return { name, revs: [local.full, ...(have.has(local.upstream) ? [local.upstream] : [])] };
+    }
+
+    return undefined;
+}
+
+/** `name` is a ref or id that gives a commit. */
+async function isCommit(root: string, name: string): Promise<boolean> {
 
     try {
 
-        text = await git(repo.root, ["log", `-n${limit}`, `--format=%H${UNIT}%h${UNIT}%an${UNIT}%at${UNIT}%s${UNIT}%D${RECORD}`], {});
+        await git(root, ["rev-parse", "--verify", "--quiet", `${name}^{commit}`], {});
+
+        return true;
 
     } catch {
 
-        return [];
+        return false;
+    }
+}
+
+/** The refs of a Pick that exist, a few at a time. The commit checked out when none do. */
+async function pickedRevs(root: string, names: readonly string[]): Promise<string[]> {
+
+    const wanted = [...new Set(names.map(one => checkName(one, "branch or tag name")))];
+    const found: string[] = [];
+
+    for (let at = 0; at < wanted.length; at += 8) {
+
+        const batch = wanted.slice(at, at + 8);
+        const there = await Promise.all(batch.map(name => isCommit(root, name)));
+
+        found.push(...batch.filter((_name, index) => there[index]));
     }
 
-    return records(text).map(([hash, short, author, at, subject, refs]) => ({
-        hash, short, author, at: Number(at) * 1000, subject, ...(refs ? { refs } : {})
+    return found.length ? found : ["HEAD"];
+}
+
+/** The ids in a range, as `git rev-list` gives them - at most `SYNC_LIMIT`. None when git cannot say. */
+async function idsIn(root: string, range: string): Promise<Set<string>> {
+
+    try {
+
+        const text = await git(root, ["rev-list", "-n", String(SYNC_LIMIT), range, "--"], {});
+
+        return new Set(text.split(/\r?\n/).map(line => line.trim()).filter(Boolean));
+
+    } catch {
+
+        return new Set();
+    }
+}
+
+/** Whether a value the page sent says which branches Graph shows - see `GitGraphRefs`. Each picked name is checked as the commits are read. */
+export function isGraphRefs(value: unknown): value is GitGraphRefs {
+
+    if (typeof value !== "object" || value === null)
+        return false;
+
+    const { kind, refs } = value as { kind?: unknown; refs?: unknown };
+
+    if (kind === "auto" || kind === "all")
+        return true;
+
+    return kind === "pick" && Array.isArray(refs) && refs.length <= 200 && refs.every(one => typeof one === "string");
+}
+
+/**
+ * Graph's commits, newest first in git's date order (a commit always
+ * comes before its parents), one page at a time:
+ * - Auto: the commit checked out, its upstream, and the base branch with
+ *   its remote copy. Only the first two when this branch is the base.
+ * - All: every branch, remote branch and tag, and the commit checked out.
+ * - Pick: the refs named that exist; the commit checked out when none do.
+ * When the branch has an upstream, a commit only on the upstream is
+ * "in" and one only on the branch is "out". A repository with no commit
+ * has none.
+ */
+export async function commitList(repo: GitRepo, options: { refs?: GitGraphRefs; skip?: number; limit?: number; line?: boolean } = {}): Promise<GitCommitPage> {
+
+    const root = repo.root;
+
+    if (!await hasHead(root))
+        return { commits: [], more: false };
+
+    const refs = options.refs ?? { kind: "auto" };
+    const skip = options.skip ?? 0;
+    const limit = options.limit ?? COMMIT_LIMIT;
+
+    const branches = await branchRefs(root);
+    const have = new Set(branches.map(one => one.full));
+    const current = branches.find(one => one.current);
+    const upstream = current && have.has(current.upstream) ? current.upstream : undefined;
+    const base = baseOf(branches);
+
+    let revs: string[];
+
+    // The branch's own line, for "Undo commits till": the commit checked out and its first parents only.
+    if (options.line)
+        revs = ["--first-parent", "HEAD"];
+
+    else if (refs.kind === "all")
+        revs = ["--branches", "--remotes", "--tags", "HEAD"];
+
+    else if (refs.kind === "pick")
+        revs = await pickedRevs(root, refs.refs);
+
+    else {
+
+        const onBase = current !== undefined && base !== undefined && current.full === `refs/heads/${base.name}`;
+
+        revs = ["HEAD", ...(upstream ? [upstream] : []), ...(base && !onBase ? base.revs : [])];
+    }
+
+    // One more than a page: when it comes, more wait.
+    const text = await git(root, [
+        "log", "--date-order", "--decorate=full", `-n${limit + 1}`, `--skip=${skip}`,
+        `--format=%H${UNIT}%h${UNIT}%an${UNIT}%at${UNIT}%s${UNIT}%P${UNIT}%D${RECORD}`,
+        ...revs, "--"
+    ], {});
+
+    const [incoming, outgoing] = upstream
+        ? await Promise.all([idsIn(root, `HEAD..${upstream}`), idsIn(root, `${upstream}..HEAD`)])
+        : [new Set<string>(), new Set<string>()];
+
+    const read = records(text);
+
+    const commits = read.slice(0, limit).map(([hash, short, author, at, subject, parents, decorations]): GitCommit => ({
+        hash,
+        short,
+        author,
+        at: Number(at) * 1000,
+        subject,
+        parents: (parents ?? "").split(" ").filter(Boolean),
+        ...(decorations ? { refs: decorations } : {}),
+        ...(incoming.has(hash) ? { sync: "in" as const } : outgoing.has(hash) ? { sync: "out" as const } : {})
     }));
+
+    return { commits, more: read.length > limit, ...(base ? { base: base.name } : {}) };
 }
 
 /** A commit's first parent, or nothing for a root commit. */
@@ -450,15 +650,54 @@ async function parentOf(root: string, hash: string): Promise<string | undefined>
     return line[1];
 }
 
-/** What one commit changed, against its first parent. */
-export async function commitFiles(repo: GitRepo, hash: string): Promise<GitCommitFile[]> {
+/**
+ * `git diff-tree -z --numstat` read into the lines each file gained and
+ * lost, by its path (the new path of a renamed file). A binary file shows
+ * "-": it gets no numbers.
+ */
+function lineCounts(text: string): Map<string, { added?: number; removed?: number }> {
 
-    const parent = await parentOf(repo.root, hash);
+    const parts = text.split("\0");
+    const counts = new Map<string, { added?: number; removed?: number }>();
 
-    const text = await git(repo.root, parent
-        ? ["diff-tree", "-r", "-z", "--name-status", "-M", parent, hash]
-        : ["diff-tree", "-r", "-z", "--name-status", "--root", hash], {});
+    let index = 0;
 
+    while (index < parts.length) {
+
+        const match = /^(\d+|-)\t(\d+|-)\t(.*)$/s.exec(parts[index++]);
+
+        if (!match)
+            continue;
+
+        let file = match[3];
+
+        // A rename or a copy: the path is empty here, then come the old path and the new one.
+        if (!file) {
+
+            index++;
+            file = parts[index++] ?? "";
+        }
+
+        counts.set(file, match[1] === "-" || match[2] === "-" ? {} : { added: Number(match[1]), removed: Number(match[2]) });
+    }
+
+    return counts;
+}
+
+/** What one commit changed, against its first parent, with the lines each file gained and lost, and the commit's whole message. */
+export async function commitFiles(repo: GitRepo, hash: string): Promise<GitCommitDetails> {
+
+    const id = checkHash(hash);
+    const parent = await parentOf(repo.root, id);
+    const sides = parent ? ["-M", parent, id] : ["--root", id];
+
+    const [text, numbers, message] = await Promise.all([
+        git(repo.root, ["diff-tree", "-r", "-z", "--name-status", ...sides], {}),
+        git(repo.root, ["diff-tree", "-r", "-z", "--numstat", "--no-commit-id", ...sides], {}),
+        git(repo.root, ["log", "-1", "--format=%B", id, "--"], {})
+    ]);
+
+    const counts = lineCounts(numbers);
     const parts = text.split("\0");
     const files: GitCommitFile[] = [];
 
@@ -483,7 +722,7 @@ export async function commitFiles(repo: GitRepo, hash: string): Promise<GitCommi
             files.push({ path: parts[index++], status: status[0] });
     }
 
-    return files;
+    return { files: files.map(file => ({ ...file, ...counts.get(file.path) })), message: message.trimEnd() };
 }
 
 // -------------------------------------------------------------------
@@ -773,6 +1012,9 @@ export async function runAction(repo: GitRepo, action: GitAction, deps: ActionDe
 
             const message = checkMessage(action.message, !action.amend);
 
+            if (action.then !== undefined && action.then !== "push" && action.then !== "sync")
+                throw new GitError("After a commit the panel can only push or sync.");
+
             if (action.all)
                 await run(["add", "-A"]);
 
@@ -786,7 +1028,63 @@ export async function runAction(repo: GitRepo, action: GitAction, deps: ActionDe
             else
                 args.push("--no-edit");
 
-            return shortText(await run(args));
+            const committed = await run(args);
+
+            if (!action.then)
+                return shortText(committed);
+
+            // The commit is made by now. A failed pull or push says so, so
+            // the person does not think the commit failed and make it again.
+            try {
+
+                const pulled = action.then === "sync" ? await run(["pull", "--no-edit"], NETWORK_MS) : "";
+                const pushed = await push(root);
+
+                return shortText(`${committed}\n${pulled}\n${pushed}`);
+
+            } catch (error) {
+
+                throw new GitError(`The commit is made, but the ${action.then} after it failed. ${(error as Error).message}`);
+            }
+        }
+
+        case "ignore": {
+
+            const paths = checkPaths(root, action.paths);
+            const file = path.join(root, ".gitignore");
+
+            let text = "";
+
+            try {
+
+                text = await fs.promises.readFile(file, "utf8");
+
+            } catch {
+
+                // No .gitignore yet: it is made.
+            }
+
+            const eol = text.includes("\r\n") ? "\r\n" : "\n";
+            const have = new Set(text.split(/\r?\n/).map(line => line.trimEnd()));
+            const lines: string[] = [];
+
+            for (const one of paths) {
+
+                // A line starting with # is a comment and one starting with
+                // ! takes a file back in: a backslash keeps it a plain path.
+                const line = /^[#!]/.test(one) ? `\\${one}` : one;
+
+                if (have.has(line))
+                    continue;
+
+                have.add(line);
+                lines.push(line);
+            }
+
+            if (lines.length)
+                await fs.promises.appendFile(file, `${text && !text.endsWith("\n") ? eol : ""}${lines.join(eol)}${eol}`);
+
+            return undefined;
         }
 
         case "undoCommit": {
@@ -808,6 +1106,37 @@ export async function runAction(repo: GitRepo, action: GitAction, deps: ActionDe
             // The first commit has no parent to go back to: the branch is
             // emptied, and its files stay staged.
             await run(hasParent ? ["reset", "--soft", "HEAD~1"] : ["update-ref", "-d", "HEAD"]);
+
+            return undefined;
+        }
+
+        case "undoTo": {
+
+            const id = checkHash(action.hash);
+
+            // Only a commit the branch holds: one git would not find going back from HEAD is refused.
+            try {
+
+                await run(["merge-base", "--is-ancestor", id, "HEAD"]);
+
+            } catch {
+
+                throw new GitError("That commit is not on the branch checked out, so it cannot be undone from here.");
+            }
+
+            let parent: string | undefined;
+
+            try {
+
+                parent = (await run(["rev-parse", "--verify", "--quiet", `${id}^`])).trim();
+
+            } catch {
+
+                parent = undefined;
+            }
+
+            // Undoing till the first commit empties the branch: every file stays staged.
+            await run(parent ? ["reset", "--soft", parent] : ["update-ref", "-d", "HEAD"]);
 
             return undefined;
         }
@@ -944,6 +1273,9 @@ export async function runAction(repo: GitRepo, action: GitAction, deps: ActionDe
 
             const name = checkName(action.name, "tag name");
 
+            // A commit id: the tag goes there. None: on the commit checked out.
+            const at = action.at !== undefined ? [checkHash(action.at)] : [];
+
             await run(["check-ref-format", `refs/tags/${name}`]);
 
             const message = typeof action.message === "string" ? action.message.trim() : "";
@@ -951,7 +1283,7 @@ export async function runAction(repo: GitRepo, action: GitAction, deps: ActionDe
             if (message.length > 100_000 || message.includes("\0"))
                 throw new GitError("That message is too long.");
 
-            await run(message ? ["tag", "-a", name, "-m", message] : ["tag", name]);
+            await run(message ? ["tag", "-a", name, "-m", message, ...at] : ["tag", name, ...at]);
 
             return undefined;
         }
@@ -1004,11 +1336,11 @@ export async function runAction(repo: GitRepo, action: GitAction, deps: ActionDe
 export function isGitAction(value: unknown): value is GitAction {
 
     const kinds: readonly GitAction["kind"][] = [
-        "stage", "stageAll", "unstage", "unstageAll", "discard", "discardAll", "commit", "undoCommit",
+        "stage", "stageAll", "unstage", "unstageAll", "discard", "discardAll", "commit", "ignore", "undoCommit",
         "fetch", "pull", "push", "sync", "pushTags", "switch", "createBranch", "renameBranch", "deleteBranch",
         "merge", "rebase", "continue", "abort", "stash", "stashApply", "stashPop", "stashDrop", "createTag",
         "deleteTag", "addRemote", "removeRemote", "revert", "cherryPick", "checkoutCommit", "takeOurs",
-        "takeTheirs", "resolve"
+        "takeTheirs", "resolve", "undoTo"
     ];
 
     return typeof value === "object" && value !== null && (kinds as readonly unknown[]).includes((value as { kind?: unknown }).kind);
