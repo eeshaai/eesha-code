@@ -49,6 +49,7 @@ export interface SettingMatch extends SettingRow {
 const FIXED: readonly SettingRow[] = [
     { key: "theme", section: "general", label: "Theme", where: "Look", words: "dark light colour color system appearance" },
     { key: "textSize", section: "general", label: "Text size", where: "Look", words: "font size zoom bigger smaller" },
+    { key: "windows", section: "general", label: "Open pages in", where: "Look", words: "window app tab browser chrome edge new address bar" },
     { key: "workingFolders", section: "general", label: "Working folders", words: "folder directory code repos" },
     { key: "port", section: "general", label: "Port", words: "server free start link" },
     { key: "settingsJson", section: "general", label: "settings.json", words: "file text json edit raw mcp servers" },

@@ -119,6 +119,21 @@ describe("a simple control's change", () => {
         expect(written()).toEqual({ eesha: { theme: "light", fontSize: 15 } });
     });
 
+    it("writes where pages open, app window by default, and refuses another value", async () => {
+
+        await saveSettingsText(JSON.stringify({ eesha: { theme: "light" } }));
+
+        expect((await settingsView(7420, new Set())).windows).toBe("app");
+
+        expect(await changeSettings({ windows: "tab" })).toEqual({ ok: true });
+        expect(written()).toEqual({ eesha: { theme: "light", windows: "tab" } });
+        expect((await settingsView(7420, new Set())).windows).toBe("tab");
+
+        expect(await changeSettings({ windows: "popup" as never })).toHaveProperty("problem");
+        expect(written()).toEqual({ eesha: { theme: "light", windows: "tab" } });
+        expect(await saveSettingsText(JSON.stringify({ eesha: { windows: "popup" } }))).toHaveProperty("problem");
+    });
+
     it("writes the working folders, each once, drops the key for an empty list, and refuses a path that is not full", async () => {
 
         await saveSettingsText(JSON.stringify({ eesha: { theme: "light" } }));

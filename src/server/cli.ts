@@ -9,6 +9,7 @@ import { runMcpBridge } from "./connectors/mcpBridge";
 import { remotesOf } from "./connectors/remotes";
 import { checkThisMachine, doctorLine, doctorReport } from "./doctor";
 import { openAppWindow } from "../core/process/appWindow";
+import { openInBrowser } from "../core/process/openInBrowser";
 import { EXPLORER_PATH } from "../shared/explorerAddress";
 import { eeshaHome, eeshaPath } from "./paths";
 import { ensureKey, KEY_HEADER } from "./security";
@@ -50,7 +51,7 @@ const USAGE = `Eesha Code - a session with AI coding agents in its own window.
   eesha --version          Print the version.
 
 Files: ${eeshaHome()}
-Settings: ${eeshaPath("settings.json")} - "eesha": { "port": 7420, "theme": "dark", "fontSize": 16 }`;
+Settings: ${eeshaPath("settings.json")} - "eesha": { "port": 7420, "theme": "dark", "fontSize": 16, "windows": "app" }`;
 
 /** What the server said about itself, or nothing when it does not answer. */
 interface Status {
@@ -171,13 +172,15 @@ function wait(ms: number): Promise<void> {
 
 /**
  * Opens the link in an app window: Chrome or Edge with no address bar
- * or tabs. With neither on this machine, in the default browser.
+ * or tabs. With neither on this machine, in the default browser. With
+ * `eesha.windows` set to "tab", always in the default browser.
  */
 function openWindow(url: string): void {
 
     const failed = () => console.log("Could not open the browser - open the link above yourself.");
+    const open = readServerSettings().windows === "tab" ? openInBrowser : openAppWindow;
 
-    if (!openAppWindow(url, failed))
+    if (!open(url, failed))
         failed();
 }
 

@@ -21,6 +21,11 @@ import { eeshaPath, readJson } from "./paths";
  * `runtimes`: per runtime id, the runtime's own tools to turn off, by its
  * own names - the name in brackets on a tool call's log line.
  *
+ * `windows`: where Eesha Code's pages open. "app" (the default): Chrome
+ * or Edge with no address bar or tabs (core/process/appWindow.ts), for
+ * `eesha start` and `eesha open` and for a link opened in a new window.
+ * "tab": a normal browser tab, as any web page.
+ *
  * `askBeforeWakeups`: with the `backgroundTasks` feature flag on, the AI
  * sets a wakeup with no question asked - the chat shows a line and the
  * strip has Cancel. True: each wakeup it sets is asked first, in the tab
@@ -50,6 +55,11 @@ export type Theme = "dark" | "light" | "system";
 
 const THEMES: readonly Theme[] = ["dark", "light", "system"];
 
+/** Where Eesha Code's pages open - see the note at the top. */
+export type WindowMode = "app" | "tab";
+
+export const WINDOW_MODES: readonly WindowMode[] = ["app", "tab"];
+
 /** What one runtime's sessions may use - `eesha.runtimes.<id>`. */
 export interface RuntimeTools {
 
@@ -65,6 +75,9 @@ export interface ServerSettings {
 
     /** The page's text size in px - see FONT_SIZE. */
     fontSize: number;
+
+    /** Where Eesha Code's pages open - see the note at the top. */
+    windows: WindowMode;
 
     /** Where the person keeps their code: full paths, each once, in the file's order. Ones that do not exist now are kept. */
     workingFolders: string[];
@@ -127,6 +140,16 @@ export function serverSettingsFrom(json: unknown): ServerSettings {
             problems.push(`eesha.fontSize must be a whole number from ${FONT_SIZE.min} to ${FONT_SIZE.max} - using ${FONT_SIZE.default}.`);
     }
 
+    let windows: WindowMode = "app";
+
+    if (own.windows !== undefined) {
+
+        if (WINDOW_MODES.includes(own.windows as WindowMode))
+            windows = own.windows as WindowMode;
+        else
+            problems.push("eesha.windows must be \"app\" or \"tab\" - using app.");
+    }
+
     const workingFolders = workingFoldersFrom(own.workingFolders, problems);
 
     const runtimes = runtimeToolsFrom(own.runtimes, problems);
@@ -141,7 +164,7 @@ export function serverSettingsFrom(json: unknown): ServerSettings {
             problems.push("eesha.askBeforeWakeups must be true or false - using false.");
     }
 
-    return { port, theme, fontSize, workingFolders, runtimes, askBeforeWakeups, problems };
+    return { port, theme, fontSize, windows, workingFolders, runtimes, askBeforeWakeups, problems };
 }
 
 /** Why `value` cannot be `eesha.workingFolders`, or nothing when it can. */

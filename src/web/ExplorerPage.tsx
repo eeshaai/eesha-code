@@ -10,6 +10,7 @@ import { folderIn, foldersDownTo, treeRows } from "./explorerTree";
 import { settingsAddress } from "./pageRoute";
 import { NAV_MAX, NAV_MIN, PAGE_MIN, PAGE_WIDTH } from "./sideState";
 import { applyFontSize, applyTheme } from "./theme";
+import { applyWindows } from "./windowMode";
 
 /*
  * File explorer: a page of its own to look at code, with no session and
@@ -66,6 +67,9 @@ function useLook(): void {
 
                 case "eesha.fontSize":
                     return applyFontSize(message.fontSize);
+
+                case "eesha.windows":
+                    return applyWindows(message.windows);
             }
         });
 

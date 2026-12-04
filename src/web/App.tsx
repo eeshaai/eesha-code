@@ -50,6 +50,7 @@ import WorkspacePicker, { useShownPlace } from "./WorkspacePicker";
 import { exportName } from "./exportName";
 import { isMac, modName, shortcutList, shortcutOf, typesText } from "./shortcuts";
 import { applyFontSize, applyTheme } from "./theme";
+import { applyWindows } from "./windowMode";
 import UpdateDialog from "./UpdateDialog";
 import WorkspaceDialog from "./WorkspaceDialog";
 import { FinishWorkItem, WorktreeLine } from "./WorktreeLine";
@@ -824,6 +825,9 @@ export default function App() {
 
                 case "eesha.fontSize":
                     return applyFontSize(message.fontSize);
+
+                case "eesha.windows":
+                    return applyWindows(message.windows);
 
                 case "eesha.phase2":
                     return setPhase2(message.on);

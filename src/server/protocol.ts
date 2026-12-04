@@ -33,6 +33,9 @@ export type ToPage =
     /** The text size was changed on the settings page: every tab shows it at once. */
     | { type: "eesha.fontSize"; fontSize: number }
 
+    /** Where pages open was changed on the settings page: every tab uses it from the next click. */
+    | { type: "eesha.windows"; windows: WindowChoice }
+
 
     /** A short notice - a toast. */
     | { type: "eesha.note"; text: string }
@@ -470,6 +473,9 @@ export interface ReviewFile {
 /** The page's colours: dark, light, or the computer's own setting. */
 export type ThemeChoice = "dark" | "light" | "system";
 
+/** Where Eesha Code's pages open: an app window (no address bar or tabs), or a normal browser tab. */
+export type WindowChoice = "app" | "tab";
+
 /** What the settings page shows - `POST /api/settings`. */
 export interface SettingsView {
 
@@ -486,6 +492,9 @@ export interface SettingsView {
 
     /** The page's text size in px. */
     fontSize: number;
+
+    /** `eesha.windows` - where Eesha Code's pages open. */
+    windows: WindowChoice;
 
     /** The port in the file - used from the next start. */
     port: number;
@@ -582,6 +591,9 @@ export interface SettingsChange {
 
     /** The page's text size in px, 12 to 24. */
     fontSize?: number;
+
+    /** Where Eesha Code's pages open. */
+    windows?: WindowChoice;
 
     port?: number;
 

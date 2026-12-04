@@ -10,6 +10,7 @@ import EvalVariantFields, { askOf, draftOf, newDraft, setupLine, type VariantDra
 import { columnAddress, evalAddress, type EvalShown, evalShownOfAddress, settingsAddress } from "./pageRoute";
 import { PAGE_MIN, PAGE_WIDTH } from "./sideState";
 import { applyFontSize, applyTheme } from "./theme";
+import { applyWindows } from "./windowMode";
 
 /*
  * The Evaluator. It sends one message to a few variants - a runtime, a
@@ -74,6 +75,9 @@ function useServer(onChange: (name?: string) => void): void {
 
                 case "eesha.fontSize":
                     return applyFontSize(message.fontSize);
+
+                case "eesha.windows":
+                    return applyWindows(message.windows);
 
                 case "eesha.evalChanged":
                     return onChange(message.name);

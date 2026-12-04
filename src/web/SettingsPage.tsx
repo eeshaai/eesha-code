@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { FeatureSettings, GeneralSettings, type HookDraft, type HookMomentChoice, HooksSettings, type IconName, Modal, RuntimeSettings, SettingsFrame, SettingsIntro, StorageSettings } from "../view/ui";
-import { API, SettingsChange, SettingsView, ThemeChoice } from "../server/protocol";
+import { API, SettingsChange, SettingsView, ThemeChoice, WindowChoice } from "../server/protocol";
 import { bridge } from "./bridge";
 import ConnectorsPage from "./ConnectorsPage";
 import EnvironmentSettings from "./EnvironmentSettings";
@@ -77,6 +77,12 @@ const THEMES: { value: ThemeChoice; label: string }[] = [
     { value: "dark", label: "Dark" },
     { value: "light", label: "Light" },
     { value: "system", label: "Follow the system" }
+];
+
+/** Where Eesha Code's pages open - `eesha.windows`. */
+const WINDOWS: { value: WindowChoice; label: string }[] = [
+    { value: "app", label: "App window" },
+    { value: "tab", label: "Browser tab" }
 ];
 
 type Clearing = "trash" | "scratch";
@@ -655,6 +661,9 @@ export default function SettingsPage({ section: asked, phase2 }: {
                         fontDefault={FONT_DEFAULT}
                         sizeLocked={sizeLocked}
                         onFontSize={pickSize}
+                        windowChoices={WINDOWS}
+                        windowChoice={view.windows}
+                        onWindowChoice={windows => change({ windows: windows as WindowChoice })}
                         port={port}
                         portChanged={portChanged}
                         runningPort={view.runningPort}

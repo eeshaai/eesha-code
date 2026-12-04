@@ -99,6 +99,7 @@ async function main(): Promise<void> {
         port: settings.port,
         theme: settings.theme,
         fontSize: settings.fontSize,
+        windows: settings.windows,
         key: ensureKey(),
         webRoot: path.join(__dirname, "web"),
         workerPath: path.join(__dirname, "pluginWorker.js"),

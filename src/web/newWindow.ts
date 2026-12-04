@@ -1,4 +1,5 @@
 import { isPagePath } from "../shared/windowAddress";
+import { windowsInTabs } from "./windowMode";
 
 /*
  * A click that asks for a new tab or window on a link to one of this
@@ -78,7 +79,8 @@ export function openNewWindows(open: (address: string) => void): () => void {
 
     const onClick = (event: MouseEvent): void => {
 
-        if (event.defaultPrevented)
+        // Pages open in browser tabs (windowMode.ts): the browser keeps the click.
+        if (event.defaultPrevented || windowsInTabs())
             return;
 
         const link = (event.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;

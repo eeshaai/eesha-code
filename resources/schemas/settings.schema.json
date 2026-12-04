@@ -277,6 +277,12 @@
           "default": 16,
           "description": "The page's text size in px, a whole number from 11 to 24. Changed on Eesha Code's settings page, it shows at once; changed in this file, on the next start. Default: 16."
         },
+        "windows": {
+          "type": "string",
+          "enum": ["app", "tab"],
+          "default": "app",
+          "description": "Where Eesha Code's pages open. \"app\": Chrome or Edge with no address bar or tabs, for eesha start and eesha open and for a link opened in a new window. \"tab\": a normal browser tab, as any web page. Changed on Eesha Code's settings page, it counts from the next page opened; changed in this file, on the next start. Default: \"app\"."
+        },
         "askBeforeWakeups": {
           "type": "boolean",
           "default": false,

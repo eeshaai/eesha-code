@@ -4,6 +4,7 @@ import ChatPane from "../view/chat/ChatPane";
 import { PopoverDefaults } from "../view/ui";
 import { bridge } from "./bridge";
 import { applyFontSize, applyTheme } from "./theme";
+import { applyWindows } from "./windowMode";
 
 /*
  * One variant's chat with nothing around it - what an evaluation's page
@@ -49,6 +50,9 @@ export default function EvalColumn(): React.JSX.Element {
 
                 case "eesha.fontSize":
                     return applyFontSize(message.fontSize);
+
+                case "eesha.windows":
+                    return applyWindows(message.windows);
 
                 case "eesha.unknownChat":
                     return setGone("This variant's session is not here. The Evaluator may be turned off, or the evaluation was removed.");

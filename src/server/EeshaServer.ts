@@ -61,7 +61,7 @@ import { archiveWorkspace, checkStartPick, checkWorkspace, defaultWorkspaceName,
 import { machinesFor, testMachine } from "./machines";
 import { checkWorktree, commitWorktree, copySetupFiles, dropOldDiscarded, finishWorktree, isUnder, makeSessionBranch, makeWorktree, mergeWorktree, pushWorktree, remakeWorktree, removeWorktreeFolder, updateWorktree, WORKTREE_LIMIT, worktreeFolders, worktreeOffer, worktreeView } from "./worktrees";
 import { WorktreeSetups } from "./worktreeSetup";
-import { readServerSettings, sameFolder, serverSettingsFrom, FONT_SIZE, type Theme } from "./settings";
+import { readServerSettings, sameFolder, serverSettingsFrom, FONT_SIZE, type Theme, type WindowMode } from "./settings";
 import { shellEnv } from "./shellEnv";
 import { addHook, addMachine, addRuntime, backgroundOn, changeSettings, editMachine, evalsOn, freePort, hooksInForce, machinesInForce, type NewHook, type NewMachine, type NewRuntime, phase2On, removeHook, removeMachine, removeRuntime, saveSettingsText, settingsView } from "./settingsPage";
 import { Background, stampText } from "./background/Background";
@@ -82,6 +82,9 @@ export interface ServerOptions {
 
     /** The page's text size in px. Default 13. */
     fontSize?: number;
+
+    /** Where pages open: an app window or a browser tab. Default app. */
+    windows?: WindowMode;
 
     /** See security.ts. */
     key: string;
@@ -390,6 +393,9 @@ export class EeshaServer implements HostServer, SddServer {
     /** The page's text size in px - the same way. */
     private fontSize: number;
 
+    /** Where pages open - the same way. */
+    private windows: WindowMode;
+
     /** The Evaluator is on (`features.evals`) - read at start and when the settings page writes. */
     private evals = false;
 
@@ -429,6 +435,7 @@ export class EeshaServer implements HostServer, SddServer {
 
         this.theme = options.theme;
         this.fontSize = options.fontSize ?? FONT_SIZE.default;
+        this.windows = options.windows ?? "app";
         this.store = options.store;
         this.workerPath = options.workerPath;
         this.logPlace = options.logPlace;
@@ -765,7 +772,7 @@ export class EeshaServer implements HostServer, SddServer {
             "Cache-Control": "no-store"
         });
 
-        const themed = html.replaceAll("__THEME__", this.theme).replaceAll("__FONT_SIZE__", String(this.fontSize));
+        const themed = html.replaceAll("__THEME__", this.theme).replaceAll("__FONT_SIZE__", String(this.fontSize)).replaceAll("__WINDOWS__", this.windows);
 
         // In the head, before the scripts read it.
         const meta = route ? `<meta name="eesha-route" content="${attributeText(JSON.stringify(route))}">\n` : "";
@@ -1098,6 +1105,10 @@ export class EeshaServer implements HostServer, SddServer {
 
                 if (!link)
                     return sendJson(response, 400, { problem: "Send an address of this page." });
+
+                // Pages open in browser tabs (eesha.windows): the page opens a tab itself.
+                if (this.windows === "tab")
+                    return sendJson(response, 200, { problem: "Pages open in browser tabs." });
 
                 return sendJson(response, 200, openAppWindow(link) ? { ok: true } : { problem: "Could not open a window." });
             }
@@ -2655,7 +2666,14 @@ export class EeshaServer implements HostServer, SddServer {
      */
     private settingsWritten(): void {
 
-        const { theme, fontSize } = serverSettingsFrom(readJson(eeshaPath("settings.json")));
+        const { theme, fontSize, windows } = serverSettingsFrom(readJson(eeshaPath("settings.json")));
+
+        if (windows !== this.windows) {
+
+            this.windows = windows;
+
+            this.toAll({ type: "eesha.windows", windows });
+        }
 
         if (theme !== this.theme) {
 

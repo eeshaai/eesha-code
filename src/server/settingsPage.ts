@@ -11,7 +11,7 @@ import { defaultRuntimeOf, startRuntime } from "../chat/chatRules";
 import { checkRuntimes, foundOnly } from "./doctor";
 import { eeshaHome, eeshaPath, writeAtomic } from "./paths";
 import type { SettingsChange, SettingsView, ThemeChoice } from "./protocol";
-import { serverSettingsFrom, FONT_SIZE, isFontSize, readServerSettings, workingFoldersProblem } from "./settings";
+import { serverSettingsFrom, FONT_SIZE, isFontSize, readServerSettings, WINDOW_MODES, workingFoldersProblem } from "./settings";
 import { probeAcp, type ProbeResult } from "./runtimeProbe";
 import { scratchStats, trashStats } from "./storage";
 
@@ -123,6 +123,7 @@ export async function settingsView(runningPort: number, inUse: ReadonlySet<strin
         text: fileText(),
         theme: own.theme,
         fontSize: own.fontSize,
+        windows: own.windows,
         port: own.port,
         runningPort,
         workingFolders: own.workingFolders,
@@ -301,6 +302,14 @@ export async function changeSettings(change: SettingsChange): Promise<{ problem:
             return { problem: `The text size is a whole number from ${FONT_SIZE.min} to ${FONT_SIZE.max}.` };
 
         json.eesha = { ...section(json, "eesha"), fontSize: change.fontSize };
+    }
+
+    if (change.windows !== undefined) {
+
+        if (!WINDOW_MODES.includes(change.windows))
+            return { problem: "Pages open in an app window or a browser tab." };
+
+        json.eesha = { ...section(json, "eesha"), windows: change.windows };
     }
 
     if (change.port !== undefined) {

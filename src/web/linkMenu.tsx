@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 
 import { ContextMenu, type ContextMenuEntry } from "../view/ui";
 import { newWindowAddress } from "./newWindow";
+import { windowsInTabs } from "./windowMode";
 
 /*
  * Our own right-click menu on a link to one of this server's pages, in
@@ -96,7 +97,8 @@ export function startLinkMenu(openWindow: (address: string) => void): void {
 
     addEventListener("contextmenu", event => {
 
-        if (event.defaultPrevented)
+        // Pages open in browser tabs (windowMode.ts): the browser's own menu.
+        if (event.defaultPrevented || windowsInTabs())
             return;
 
         const link = (event.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
