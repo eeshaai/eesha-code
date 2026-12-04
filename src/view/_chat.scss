@@ -460,6 +460,24 @@
     padding: var(--spacing-xs) var(--spacing-sm);
 }
 
+// A sub agent's rows folded into one line under its name - see
+// SubagentFold in ChatView.tsx. Opened, its rows sit under the line with a
+// line down their left from under the arrow, at the size and colour they
+// have outside the fold (the fold's own body is small grey text, made for
+// a thought). The line is the strong border colour: the plain one is lost
+// against the dark background, and a fold can be long.
+.chat-subagent .ee-thinking__body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-md);
+    margin-left: 5px;
+    padding-left: var(--spacing-md);
+    border-left: 2px solid var(--color-border-strong);
+    color: inherit;
+    font-size: inherit;
+    white-space: normal;
+}
+
 // Above the oldest turn drawn: the button that draws earlier ones.
 .chat-view__earlier {
     display: flex;

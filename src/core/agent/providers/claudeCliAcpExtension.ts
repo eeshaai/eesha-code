@@ -34,8 +34,59 @@ export const claudeCliExtension: AcpExtension = {
 
     sessionMeta: setup => claudeCliSessionMeta(setup),
 
-    toolName: toolCall => claudeCliToolName(toolCall)
+    toolName: toolCall => claudeCliToolName(toolCall),
+
+    subagents: {
+        from: update => claudeCliSubagentOf(update),
+        started: update => claudeCliSubagentStarted(update)
+    }
 };
+
+/** Claude Code's own data on a standard update: `_meta.claudeCode`. */
+function claudeCodeMeta(update: unknown): Record<string, unknown> | undefined {
+
+    const meta = (update as { _meta?: { claudeCode?: unknown } } | undefined)?._meta?.claudeCode;
+
+    return meta && typeof meta === "object" ? meta as Record<string, unknown> : undefined;
+}
+
+/**
+ * The sub agent that sent an update, by the id of the call that started
+ * it. claude-agent-acp puts that id in `_meta.claudeCode.parentToolUseId`
+ * on a sub agent's text, thinking and tool calls, and sends them in the
+ * main session (0.109.0, read from its own code).
+ *
+ * Exported for tests.
+ */
+export function claudeCliSubagentOf(update: unknown): string | undefined {
+
+    const id = claudeCodeMeta(update)?.parentToolUseId;
+
+    return typeof id === "string" && id ? id : undefined;
+}
+
+/**
+ * The sub agent a call starts: Claude's `Agent` tool (`Task` in older
+ * Claude Code), whose call id is the id the sub agent's lines carry.
+ * Its input names the kind of sub agent (`Explore`). The input can come
+ * after the call's first update, so a later update of the same call
+ * still gives the name.
+ *
+ * Exported for tests.
+ */
+export function claudeCliSubagentStarted(update: unknown): { id: string; name?: string } | undefined {
+
+    const call = update as { toolCallId?: unknown; rawInput?: { subagent_type?: unknown } } | undefined;
+    const id = typeof call?.toolCallId === "string" ? call.toolCallId : "";
+    const kind = call?.rawInput?.subagent_type;
+    const name = typeof kind === "string" && kind.trim() ? kind.trim() : undefined;
+    const tool = claudeCliToolName(call as { _meta?: unknown } | undefined);
+
+    if (!id || (!name && tool !== "Agent" && tool !== "Task"))
+        return undefined;
+
+    return name ? { id, name } : { id };
+}
 
 /**
  * Claude's own name for a tool call (`Read`, `Bash`) - claude-agent-acp

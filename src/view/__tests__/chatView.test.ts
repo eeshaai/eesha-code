@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { LogLine, addModelSpend, addSpend, isQuota } from "../../core/models/run";
-import { RETRY_MESSAGE, contextSegments, effortChoiceOf, hiddenInThread, isAccountUsage, threadRows, jumpTargets, listedModelOf, modeChoiceOf, modelOptionsOf, pickWith, retrySend, retryTurnId, shortPaths, showsResume, resolveAnswer, spendText, turnsFrom, turnStatus } from "../ChatView";
+import { RETRY_MESSAGE, contextSegments, effortChoiceOf, hiddenInThread, isAccountUsage, threadRows, jumpTargets, listedModelOf, modeChoiceOf, modelOptionsOf, pickWith, retrySend, retryTurnId, shortPaths, showsResume, resolveAnswer, spendText, subagentSummary, threadBlocks, turnsFrom, turnStatus } from "../ChatView";
 import { LogEntry, withLine } from "../templates/logEntry";
 
 /**
@@ -226,6 +226,124 @@ describe("threadRows", () => {
         ]);
 
         expect(threadRows(open, true, false).map(turn => turn.shape)).toEqual(["tools", "ask", "tools"]);
+    });
+});
+
+/**
+ * A sub agent's back-to-back rows fold into one line under its name: what
+ * it said, thought and ran. The main agent's rows stay as they are.
+ */
+describe("threadBlocks", () => {
+
+    const rowsOf = (entries: Array<Partial<LogEntry> & { category: string; message: string }>) =>
+        threadRows(turnsFrom(entries.map((one, index) => entry(one, index))), false, true);
+
+    const speakers = (rows: ReturnType<typeof rowsOf>) => rows.map(row => `${row.shape}:${row.agent ?? "main"}`);
+
+    it("folds a sub agent's text and tool calls, and leaves the main agent's rows alone", () => {
+
+        const rows = rowsOf([
+            { category: "prompt", message: "Summarize each file" },
+            { category: "tool.start", message: "agent", tool: "agent", callId: "s" },
+            { category: "message", message: "Reading the files.", agent: "Explore" },
+            { category: "tool.start", message: "read", tool: "read", callId: "r", agent: "Explore" },
+            { category: "tool.end", message: "", tool: "read", callId: "r", ok: true, agent: "Explore" },
+            { category: "message", message: "prices.ts sums prices.", agent: "Explore" },
+            { category: "tool.end", message: "", tool: "agent", callId: "s", ok: true },
+            { category: "message", message: "Here is what each file does." }
+        ]);
+
+        expect(speakers(rows)).toEqual(["user:main", "tools:main", "ai:Explore", "tools:Explore", "ai:Explore", "ai:main"]);
+
+        expect(threadBlocks(rows)).toEqual([
+            { kind: "row", at: 0 },
+            { kind: "row", at: 1 },
+            { kind: "subagent", agent: "Explore", from: 2, to: 4, nth: 0 },
+            { kind: "row", at: 5 }
+        ]);
+    });
+
+    it("keeps a sub agent's failure outside the fold, in view", () => {
+
+        const rows = rowsOf([
+            { category: "message", message: "Reading.", agent: "Explore" },
+            { category: "error", message: "Explore ran out of time.", agent: "Explore" },
+            { category: "message", message: "Trying again.", agent: "Explore" }
+        ]);
+
+        expect(speakers(rows)).toEqual(["ai:Explore", "failed:Explore", "ai:Explore"]);
+
+        expect(threadBlocks(rows)).toEqual([
+            { kind: "subagent", agent: "Explore", from: 0, to: 0, nth: 0 },
+            { kind: "row", at: 1 },
+            { kind: "subagent", agent: "Explore", from: 2, to: 2, nth: 1 }
+        ]);
+    });
+
+    it("starts a new fold when another sub agent speaks", () => {
+
+        const rows = rowsOf([
+            { category: "message", message: "Reading.", agent: "Explore" },
+            { category: "message", message: "Planning.", agent: "Plan" }
+        ]);
+
+        expect(threadBlocks(rows).map(block => block.kind === "subagent" && `${block.agent}#${block.nth}`)).toEqual(["Explore#0", "Plan#1"]);
+    });
+
+    it("counts folds from the first row when the earlier rows are not drawn", () => {
+
+        const rows = rowsOf([
+            { category: "message", message: "Reading.", agent: "Explore" },
+            { category: "tool.start", message: "read", tool: "read", callId: "r", agent: "Explore" },
+            { category: "message", message: "Done." },
+            { category: "message", message: "Planning.", agent: "Plan" }
+        ]);
+
+        // From row 1: the first fold is cut there and keeps its number.
+        expect(threadBlocks(rows, 1)).toEqual([
+            { kind: "subagent", agent: "Explore", from: 1, to: 1, nth: 0 },
+            { kind: "row", at: 2 },
+            { kind: "subagent", agent: "Plan", from: 3, to: 3, nth: 1 }
+        ]);
+    });
+});
+
+/** The closed line of a sub agent's fold, after its name. */
+describe("subagentSummary", () => {
+
+    const turnsOf = (entries: Array<Partial<LogEntry> & { category: string; message: string }>) =>
+        turnsFrom(entries.map((one, index) => entry({ agent: "Explore", ...one }, index)));
+
+    it("says it is working, and the newest call, while a call is open", () => {
+
+        const turns = turnsOf([
+            { category: "message", message: "Reading the files." },
+            { category: "tool.start", message: "glob", tool: "glob", callId: "g" },
+            { category: "tool.end", message: "", tool: "glob", callId: "g", ok: true },
+            { category: "tool.start", message: "read", tool: "read", callId: "r" }
+        ]);
+
+        expect(subagentSummary(turns, true)).toEqual({ text: "working · 2 tool calls · last: read", live: true });
+    });
+
+    it("says its calls and the first line of what it said last, once done", () => {
+
+        const turns = turnsOf([
+            { category: "tool.start", message: "read", tool: "read", callId: "r" },
+            { category: "tool.end", message: "", tool: "read", callId: "r", ok: true },
+            { category: "message", message: "\nprices.ts sums prices.\nutils.ts formats them." }
+        ]);
+
+        expect(subagentSummary(turns, true)).toEqual({ text: "1 tool call · prices.ts sums prices.", live: false });
+    });
+
+    it("is not working once the chat's turn ended, even with a call left open", () => {
+
+        const turns = turnsOf([
+            { category: "tool.start", message: "read", tool: "read", callId: "r" }
+        ]);
+
+        expect(subagentSummary(turns, false)).toEqual({ text: "1 tool call", live: false });
     });
 });
 

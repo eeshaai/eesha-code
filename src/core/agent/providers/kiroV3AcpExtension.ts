@@ -165,8 +165,57 @@ export const kiroV3Extension: AcpExtension = {
 
     sessionMeta: setup => kiroV3SessionMeta(setup),
 
-    toolName: (toolCall, request) => kiroV3ToolName(toolCall, request)
+    toolName: (toolCall, request) => kiroV3ToolName(toolCall, request),
+
+    subagents: {
+        from: update => kiroV3SubagentOf(update),
+        started: update => kiroV3SubagentStarted(update)
+    }
 };
+
+/** Kiro's own data on a standard update: `_meta.kiro`. */
+function kiroV3Meta(update: unknown): Record<string, unknown> | undefined {
+
+    const kiro = (update as { _meta?: { kiro?: unknown } } | undefined)?._meta?.kiro;
+
+    return kiro && typeof kiro === "object" ? kiro as Record<string, unknown> : undefined;
+}
+
+/**
+ * The sub agent that sent an update. Kiro puts the sub agent's id in
+ * `_meta.kiro.agentSubtaskId` on its text and its tool calls, and sends
+ * them in the main session (kiro-cli 3.8.2, seen live and in its code).
+ *
+ * Exported for tests.
+ */
+export function kiroV3SubagentOf(update: unknown): string | undefined {
+
+    const id = kiroV3Meta(update)?.agentSubtaskId;
+
+    return typeof id === "string" && id ? id : undefined;
+}
+
+/**
+ * The sub agent a call starts. Kiro marks that call with
+ * `_meta.kiro.kind` "agent-subtask" and the new sub agent's id; the
+ * call's input names the sub agent (`general-task-execution`).
+ *
+ * Exported for tests.
+ */
+export function kiroV3SubagentStarted(update: unknown): { id: string; name?: string } | undefined {
+
+    if (kiroV3Meta(update)?.kind !== "agent-subtask")
+        return undefined;
+
+    const id = kiroV3SubagentOf(update);
+
+    if (!id)
+        return undefined;
+
+    const name = (update as { rawInput?: { name?: unknown } } | undefined)?.rawInput?.name;
+
+    return typeof name === "string" && name.trim() ? { id, name: name.trim() } : { id };
+}
 
 /** The steering entry our standing instructions go in - see {@link kiroV3SessionMeta}. */
 export const KIRO_V3_STEERING_NAME = "eesha";

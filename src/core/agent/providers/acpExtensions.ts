@@ -4,6 +4,7 @@ import type { LiveOutputPiece } from "../liveOutput";
 import type { AcpPermissionToolCall } from "./acpApproval";
 import type { AcpPromptResponse, AcpUsage } from "./AcpProvider";
 import type { AcpMcpServer } from "./mcpServers";
+import type { AcpSubagentMarks } from "./acpSubagents";
 import { claudeCliExtension } from "./claudeCliAcpExtension";
 import { copilotCliExtension } from "./copilotCliAcpExtension";
 import { kiroV3Extension } from "./kiroV3AcpExtension";
@@ -275,6 +276,15 @@ export interface AcpExtension {
      * tell - the title is used then.
      */
     toolName?(toolCall: AcpPermissionToolCall | undefined, request?: unknown): string | undefined;
+
+    /**
+     * How this runtime marks the lines its sub agents send in the main
+     * session (Kiro's `agentSubtaskId`, claude-agent-acp's
+     * `parentToolUseId`). With it, the chat shows a sub agent's text and
+     * tool calls under the sub agent's name, apart from the main agent's.
+     * Without it, every line is the main agent's.
+     */
+    readonly subagents?: AcpSubagentMarks;
 }
 
 /** What a session is told and what it may not use - see {@link AcpExtension.sessionMeta}. */

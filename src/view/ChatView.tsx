@@ -14,7 +14,7 @@ import { cleanText, LogEntry } from "./templates/logEntry";
 import { elapsedText } from "./templates/runList";
 import { pathLabel } from "./text/changedFiles";
 import { joinMultiAnswer } from "./text/multiAnswer";
-import { thinkingSummary } from "./text/plainLine";
+import { plainLine, thinkingSummary } from "./text/plainLine";
 import { prettyJson } from "./text/prettyJson";
 import { AiChoiceMessage, AiSource, StageAi } from "../shared/runMessages";
 import type { AgentModeOption, ContextWindowSegment, McpServerOption, ModelOption, PromptInputAttachment, ProviderPart, PromptInputReference, Question, QuestionAnswer, ToolOption, ToolSelection } from "./ui";
@@ -1740,6 +1740,93 @@ export function namesSpeaker(turns: readonly Turn[], index: number): boolean {
     const before = turns[index - 1];
 
     return !before || before.agent !== turn.agent;
+}
+
+/**
+ * What the thread draws, in order: a row on its own, or a sub agent's
+ * back-to-back rows folded into one line under its name (see
+ * {@link SubagentFold}). `at`, `from` and `to` are indexes into `rows`.
+ *
+ * `nth` counts the folds from the thread's first row, drawn or not. It is
+ * the fold's key, so a fold stays open while its rows change (a live row
+ * gets its final id) and when earlier turns are drawn.
+ */
+export type ThreadBlock =
+    | { kind: "row"; at: number }
+    | { kind: "subagent"; agent: string; from: number; to: number; nth: number };
+
+/**
+ * The rows a sub agent's fold holds: what it said, thought and ran. A
+ * question it asks or a failure stays outside, in view.
+ */
+const FOLDED_SHAPES: ReadonlySet<Turn["shape"]> = new Set(["ai", "thought", "tools"]);
+
+/**
+ * `rows` from `from` on, with each run of back-to-back rows from one sub
+ * agent made one block. The main agent's rows, and a sub agent's rows of
+ * any other shape, stay one block each. A run that starts before `from`
+ * is cut there and keeps its `nth`.
+ */
+export function threadBlocks(rows: readonly Turn[], from = 0): ThreadBlock[] {
+
+    const blocks: ThreadBlock[] = [];
+    let folds = 0;
+    let folding: string | undefined;
+
+    for (let at = 0; at < rows.length; at++) {
+
+        const turn = rows[at];
+        const folded = turn.agent && FOLDED_SHAPES.has(turn.shape) ? turn.agent : undefined;
+        const goesOn = folded !== undefined && folded === folding;
+
+        if (folded !== undefined && !goesOn)
+            folds++;
+
+        folding = folded;
+
+        if (at < from)
+            continue;
+
+        const last = blocks[blocks.length - 1];
+
+        if (folded === undefined)
+            blocks.push({ kind: "row", at });
+        else if (goesOn && last?.kind === "subagent")
+            last.to = at;
+        else
+            blocks.push({ kind: "subagent", agent: folded, from: at, to: at, nth: folds - 1 });
+    }
+
+    return blocks;
+}
+
+/**
+ * The closed line of a sub agent's fold, after its name. While it works:
+ * "working", its tool calls so far and the newest one. Once done: its tool
+ * calls and the first line of what it said last.
+ *
+ * @param running Whether the chat's turn is still running. A call with no
+ *                end after the turn ended is not work going on.
+ */
+export function subagentSummary(turns: readonly Turn[], running: boolean): { text: string; live: boolean } {
+
+    const calls = turns.flatMap(turn => turn.shape === "tools" ? turn.calls : []);
+    const count = calls.length ? `${calls.length} tool ${calls.length === 1 ? "call" : "calls"}` : "";
+
+    const live = running && turns.some(turn =>
+        turn.shape === "tools" ? turn.calls.some(call => !call.outcome) : "live" in turn && turn.live === true);
+
+    if (live) {
+
+        const newest = calls[calls.length - 1];
+
+        return { text: ["working", count, newest ? `last: ${newest.name}` : ""].filter(Boolean).join(" · "), live };
+    }
+
+    const said = [...turns].reverse().find(turn => turn.shape === "ai");
+    const firstLine = said?.shape === "ai" ? said.text.split("\n").find(line => line.trim()) ?? "" : "";
+
+    return { text: [count, plainLine(firstLine)].filter(Boolean).join(" · "), live };
 }
 
 /**
@@ -3859,6 +3946,40 @@ function reuseTurns(previous: readonly Turn[], next: Turn[]): Turn[] {
 }
 
 /**
+ * A sub agent's back-to-back rows as one line under its name, closed
+ * until clicked. The line says what it is doing, or what it came back
+ * with (see {@link subagentSummary}). Opened, its rows are drawn as they
+ * are without the fold.
+ */
+function SubagentFold({ agent, turns, running, children }: {
+    agent: string;
+
+    /** The rows it holds, for the closed line. */
+    turns: readonly Turn[];
+
+    /** Whether the chat's turn is still running. */
+    running: boolean;
+
+    /** The rows it holds, drawn. */
+    children: React.ReactNode;
+}) {
+
+    const { text, live } = subagentSummary(turns, running);
+
+    return (
+        <ChatTurn shape="subagent">
+            <ThinkingBlock
+                className="chat-subagent"
+                text=""
+                label={agent}
+                summary={text}
+                live={live}
+                renderText={() => children} />
+        </ChatTurn>
+    );
+}
+
+/**
  * One row of the thread. Memoized: with every finished turn kept as
  * the same object between renders (see `reuseTurns`) and the callbacks
  * kept stable (see `ChatView`), a streamed chunk re-draws only the row
@@ -4459,6 +4580,42 @@ export default function ChatView({
         measureJumps();
     };
 
+    // One row of the thread, at its index in `rows`. `named` is false for
+    // a row inside a sub agent's fold: the fold's line already names it.
+    const drawRow = (at: number, named: boolean) => {
+
+        const turn = rows[at];
+
+        return (
+            <TurnRow
+                key={turn.id}
+                turn={turn}
+                named={named}
+                stamped={turn.id === stampedId}
+                askLive={askLive}
+                canAnswer={onAnswer !== undefined}
+
+                // Only the prompt can be rerun; an answer
+                // on the same side is not the instruction.
+                onRerun={turn.shape === "user" && turn.prompt && onRerun ? rerun : undefined}
+
+                // The person's messages, while the agent is
+                // not working - going back mid-turn would cut
+                // a conversation still being written.
+                onGoBack={turn.shape === "user" && turn.prompt && onGoBack && running !== true ? goBack : undefined}
+
+                onOpenFile={onOpenFile ? openFile : undefined}
+                onRetry={turn.id === retryId ? retry : undefined}
+                retryAgain={turn.id === retryId && retryWith?.again}
+
+                // A call runs only inside a running turn.
+                onStopCall={turn.shape === "tools" && onStopCommand && running === true ? askStop : undefined}
+                onOpenToolText={turn.shape === "tools" && onOpenToolText ? openToolText : undefined}
+                onWatch={turn.shape === "tools" && runHost && running === true ? watch : undefined}
+                watched={turn.shape === "tools" ? shownRun : undefined} />
+        );
+    };
+
     return (
         <div className="chat-view" ref={bodyRef} onScroll={onScroll}>
 
@@ -4482,35 +4639,19 @@ export default function ChatView({
                     </div>
                 )}
 
-                {rows.slice(drawFrom).map((turn, at) => (
-
-                            <TurnRow
-                                key={turn.id}
-                                turn={turn}
-                                named={namesSpeaker(rows, drawFrom + at)}
-                                stamped={turn.id === stampedId}
-                                askLive={askLive}
-                                canAnswer={onAnswer !== undefined}
-
-                                // Only the prompt can be rerun; an answer
-                                // on the same side is not the instruction.
-                                onRerun={turn.shape === "user" && turn.prompt && onRerun ? rerun : undefined}
-
-                                // The person's messages, while the agent is
-                                // not working - going back mid-turn would cut
-                                // a conversation still being written.
-                                onGoBack={turn.shape === "user" && turn.prompt && onGoBack && running !== true ? goBack : undefined}
-
-                                onOpenFile={onOpenFile ? openFile : undefined}
-                                onRetry={turn.id === retryId ? retry : undefined}
-                                retryAgain={turn.id === retryId && retryWith?.again}
-
-                                // A call runs only inside a running turn.
-                                onStopCall={turn.shape === "tools" && onStopCommand && running === true ? askStop : undefined}
-                                onOpenToolText={turn.shape === "tools" && onOpenToolText ? openToolText : undefined}
-                                onWatch={turn.shape === "tools" && runHost && running === true ? watch : undefined}
-                                watched={turn.shape === "tools" ? shownRun : undefined} />
-                ))}
+                {/* The rows, with each sub agent's back-to-back rows
+                    folded into one line under its name. */}
+                {threadBlocks(rows, drawFrom).map(block => block.kind === "row"
+                    ? drawRow(block.at, namesSpeaker(rows, block.at))
+                    : (
+                        <SubagentFold
+                            key={`subagent:${block.nth}`}
+                            agent={block.agent}
+                            turns={rows.slice(block.from, block.to + 1)}
+                            running={running === true}>
+                            {rows.slice(block.from, block.to + 1).map((_, offset) => drawRow(block.from + offset, false))}
+                        </SubagentFold>
+                    ))}
 
                 {/* The watched command, in the drawer's Run tab. */}
                 {runHost && watched && watchedCall && createPortal(

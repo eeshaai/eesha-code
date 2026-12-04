@@ -50,6 +50,7 @@ import {
     stoppedCommandText
 } from "../AgentSession";
 import { LiveOutput, LiveOutputPiece } from "../liveOutput";
+import { AcpSpeaker, AcpSubagents } from "./acpSubagents";
 
 /**
  * Any agent that speaks the Agent Client Protocol, as an
@@ -2319,6 +2320,9 @@ export class AcpAgentSession implements AgentSession {
 
     private readonly translator = new AcpEventTranslator();
 
+    /** Which sub agent sent each update, from the marks the runtime's extension reads - see `acpSubagents.ts`. */
+    private readonly subagents: AcpSubagents;
+
     /** The person's `afterTool` hooks, from our permission check - set by the provider when there is one. */
     public afterTool?: PermissionGate["afterTool"];
 
@@ -2402,6 +2406,7 @@ export class AcpAgentSession implements AgentSession {
     ) {
 
         this.id = activeSession.sessionId;
+        this.subagents = new AcpSubagents(extensions.find(extension => extension.subagents)?.subagents);
         this.extensionView = { ...this.extensionView, sessionId: this.id };
         this.resumeFailure = resumeFailure;
         this.resumed = resumed ?? (resumeFailure !== undefined ? false : undefined);
@@ -3304,14 +3309,28 @@ ${message.prompt}` };
                     commandsFrom(message.update.availableCommands),
                     this.extensions.flatMap(extension => extension.blockedCommands ?? [])));
 
-            // What the agent wrote before this call is finished, so it
-            // goes out first and the text after the call starts fresh
+            // The sub agent that sent this update, if one did.
+            const speaker = this.subagents.speaker(message.update);
+
+            // What this call's maker wrote before the call is finished, so
+            // it goes out first and the text after the call starts fresh
             // below it - see `AcpEventTranslator.settle`.
             if (message.update.sessionUpdate === "tool_call")
-                for (const event of this.translator.settle())
+                for (const event of this.translator.settle(speaker?.id ?? MAIN_SPEAKER))
                     this.publish(event);
 
-            const translated = this.translator.translate(message.update);
+            // A sub agent is done writing when the call that started it
+            // ends. Its answer goes out now, so it is not held back
+            // until the turn ends, behind what the main agent writes next.
+            const ended = asText((message.update as { status?: unknown }).status);
+            const finished = this.subagents.startedBy(asText(message.update.toolCallId));
+
+            if (message.update.sessionUpdate === "tool_call_update" && finished
+                && (ended === "completed" || ended === "failed" || ended === "cancelled"))
+                for (const event of this.translator.settle(finished))
+                    this.publish(event);
+
+            const translated = this.translator.translate(message.update, speaker);
             const event = translated?.kind === "tool.start"
                 ? withToolName(withLiveOutput(translated, message.update, this.extensions), message.update as AcpPermissionToolCall, this.extensions)
                 : translated;
@@ -3640,6 +3659,20 @@ export function acpOutputText(content: unknown, rawOutput: unknown): string | un
     }
 }
 
+/** The key of the main agent's text buffer in {@link AcpEventTranslator}. A sub agent's is its id. */
+export const MAIN_SPEAKER = "";
+
+/** The text one speaker has written since its buffer was last settled. */
+interface AcpWriting {
+
+    /** The sub agent's name, put on its finished text. Absent for the main agent. */
+    agent?: string;
+
+    message: string;
+
+    reasoning: string;
+}
+
 /**
  * ACP's `session/update` in the engine's terms.
  *
@@ -3656,7 +3689,14 @@ export function acpOutputText(content: unknown, rawOutput: unknown): string | un
  */
 export class AcpEventTranslator {
 
-    private message = "";
+    /**
+     * The text each speaker is writing: the main agent's under
+     * {@link MAIN_SPEAKER}, a sub agent's under its id. One buffer for all
+     * of them joined a sub agent's answer and the main agent's into one
+     * paragraph. In the order each speaker started writing, which is the
+     * order {@link settle} gives them out.
+     */
+    private readonly writing = new Map<string, AcpWriting>();
 
     /**
      * What vendor messages charged this turn, and their note - see
@@ -3671,10 +3711,12 @@ export class AcpEventTranslator {
     /** How many model calls the vendor messages said this turn made - 0 when none said. */
     private callCount = 0;
 
-    private reasoning = "";
-
-    /** When each channel last published a delta - see {@link DELTA_INTERVAL_MS}. */
-    private readonly lastDelta = { message: 0, reasoning: 0 };
+    /**
+     * When each speaker's channels last published a delta - see
+     * {@link DELTA_INTERVAL_MS}. Kept when a buffer is settled, so text
+     * right after a tool call is throttled the same as before it.
+     */
+    private readonly lastDelta = new Map<string, { message: number; reasoning: number }>();
 
     /**
      * @param now Injected so a test can pin the throttle rather than
@@ -3682,21 +3724,41 @@ export class AcpEventTranslator {
      */
     constructor(private readonly now: () => number = () => Date.now()) { }
 
-    /**
-     * The buffer so far as a `delta`, or nothing while the throttle
-     * holds. Each carries the whole of the channel's text, so a dropped
-     * one costs nothing - the next supersedes it.
-     */
-    private painting(channel: DeltaChannel, name: string, raw: unknown): AgentEvent | undefined {
+    /** The speaker's buffer, started empty on its first piece of text. */
+    private bufferOf(speaker: AcpSpeaker | undefined): AcpWriting {
 
+        const key = speaker?.id ?? MAIN_SPEAKER;
+        const found = this.writing.get(key);
+
+        if (found)
+            return found;
+
+        const started: AcpWriting = { ...(speaker ? { agent: speaker.name } : {}), message: "", reasoning: "" };
+
+        this.writing.set(key, started);
+
+        return started;
+    }
+
+    /**
+     * The speaker's buffer so far as a `delta`, or nothing while the
+     * throttle holds. Each carries the whole of the channel's text, so a
+     * dropped one costs nothing - the next supersedes it.
+     */
+    private painting(channel: DeltaChannel, name: string, raw: unknown, speaker: AcpSpeaker | undefined): AgentEvent | undefined {
+
+        const key = speaker?.id ?? MAIN_SPEAKER;
+        const last = this.lastDelta.get(key) ?? { message: 0, reasoning: 0 };
         const now = this.now();
 
-        if (now - this.lastDelta[channel] < DELTA_INTERVAL_MS)
+        this.lastDelta.set(key, last);
+
+        if (now - last[channel] < DELTA_INTERVAL_MS)
             return undefined;
 
-        this.lastDelta[channel] = now;
+        last[channel] = now;
 
-        return { name, raw, kind: "delta", channel, text: this[channel] };
+        return { name, raw, kind: "delta", channel, text: this.bufferOf(speaker)[channel] };
     }
 
     /** Tool calls in flight, by ACP's own `toolCallId` - the name a completion update does not always repeat. */
@@ -3788,30 +3850,41 @@ export class AcpEventTranslator {
     /** Called before each new `prompt()`, so a turn's buffers start empty. */
     reset(): void {
 
-        this.message = "";
-        this.reasoning = "";
+        this.writing.clear();
     }
 
     /**
      * The text written so far as finished `reasoning` / `message`
-     * events, with both buffers emptied.
+     * events, with those buffers emptied: one speaker's, by its key
+     * ({@link MAIN_SPEAKER} for the main agent), or every speaker's when
+     * no key is given. A sub agent's events carry its name.
      *
      * Called before a tool call is published, not only at the turn's
      * end. Without it the text written after the call would join the text
      * written before it: the live paragraph would keep growing above the tool
      * row, and the whole turn's text would be stored after every tool call.
      */
-    settle(): AgentEvent[] {
+    settle(speaker?: string): AgentEvent[] {
 
         const events: AgentEvent[] = [];
 
-        if (this.reasoning)
-            events.push({ name: "agent_thought_chunk", raw: undefined, kind: "reasoning", text: this.reasoning });
+        for (const key of speaker === undefined ? [...this.writing.keys()] : [speaker]) {
 
-        if (this.message)
-            events.push({ name: "agent_message_chunk", raw: undefined, kind: "message", text: this.message });
+            const writing = this.writing.get(key);
 
-        this.reset();
+            if (!writing)
+                continue;
+
+            const agent = writing.agent ? { agent: writing.agent } : {};
+
+            if (writing.reasoning)
+                events.push({ name: "agent_thought_chunk", raw: undefined, kind: "reasoning", text: writing.reasoning, ...agent });
+
+            if (writing.message)
+                events.push({ name: "agent_message_chunk", raw: undefined, kind: "message", text: writing.message, ...agent });
+
+            this.writing.delete(key);
+        }
 
         return events;
     }
@@ -3888,7 +3961,19 @@ export class AcpEventTranslator {
         return events;
     }
 
-    translate(update: AcpSessionUpdate): AgentEvent | undefined {
+    /**
+     * One update as an event, or nothing. `speaker` is the sub agent that
+     * sent it (see `AcpSubagents`), left out for the main agent: its text
+     * goes in its own buffer, and every event carries its name.
+     */
+    translate(update: AcpSessionUpdate, speaker?: AcpSpeaker): AgentEvent | undefined {
+
+        const event = this.translateOne(update, speaker);
+
+        return event && speaker ? { ...event, agent: speaker.name } : event;
+    }
+
+    private translateOne(update: AcpSessionUpdate, speaker: AcpSpeaker | undefined): AgentEvent | undefined {
 
         switch (update.sessionUpdate) {
 
@@ -3897,18 +3982,18 @@ export class AcpEventTranslator {
                 if (update.content?.type !== "text")
                     return undefined;
 
-                this.message += update.content.text;
+                this.bufferOf(speaker).message += update.content.text;
 
-                return this.painting("message", "agent_message_chunk", update);
+                return this.painting("message", "agent_message_chunk", update, speaker);
 
             case "agent_thought_chunk":
 
                 if (update.content?.type !== "text")
                     return undefined;
 
-                this.reasoning += update.content.text;
+                this.bufferOf(speaker).reasoning += update.content.text;
 
-                return this.painting("reasoning", "agent_thought_chunk", update);
+                return this.painting("reasoning", "agent_thought_chunk", update, speaker);
 
             case "tool_call": {
 

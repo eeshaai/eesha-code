@@ -6,10 +6,12 @@ import {
     AcpActiveSession, AcpAgentContext, AcpAgentSession, AcpConnection, AcpPromptResponse, AcpRequestOptions, AcpSessionMessage,
     acpStderrStream, acpTokens, describeAcpCost, describeAcpSession, describeAcpUsage, describeCharge, describeStopReason, forwardableMcpServers,
     isKnownAcpNoise, loadSession, offersLoad, awaitConfigOptions, sdkMessage, settingsStillMissing, startTimesLine, takesImages,
-    AcpEventTranslator, acpFailureReason
+    AcpEventTranslator, AcpSessionUpdate, acpFailureReason
 } from "../AcpProvider";
 import { ACP_EXTENSIONS, AcpExtension, extensionsFor } from "../acpExtensions";
-import { readKiroV3Info } from "../kiroV3AcpExtension";
+import { UNNAMED_SUBAGENT } from "../acpSubagents";
+import { claudeCliExtension } from "../claudeCliAcpExtension";
+import { kiroV3Extension, readKiroV3Info } from "../kiroV3AcpExtension";
 import { readCopilotEvent } from "../copilotCliAcpExtension";
 import { McpResolution } from "../mcpConfig";
 import { AgentEvent, describeEvent } from "../../AgentSession";
@@ -2224,5 +2226,130 @@ describe("A failed ACP call's reason", () => {
     it("leaves a call that worked as before: every field of what came back", () => {
 
         expect(ended({ status: "completed", rawOutput: { items: 3 }, content: text("3 items") })).toMatchObject({ detail: "items=3" });
+    });
+});
+
+describe("a sub agent's lines in an ACP session", () => {
+
+    /** One turn of `updates`, through a session whose extension reads `marks`; what it published. */
+    async function turn(marks: AcpExtension["subagents"], updates: readonly Record<string, unknown>[]): Promise<AgentEvent[]> {
+
+        const fake = fakeActiveSession("S1");
+        const { connection } = fakeConnection();
+        const s = new AcpAgentSession(
+            fakeChild() as never, connection, connection.agent, fake.session, undefined, undefined, undefined,
+            [{ vendor: "Test", subagents: marks }]);
+
+        const events: AgentEvent[] = [];
+        s.on(e => events.push(e));
+
+        const waiting = s.sendAndWait({ prompt: "go" });
+
+        await vi.waitFor(() => expect(fake.promptCalls).toHaveLength(1));
+
+        for (const update of updates)
+            fake.push({ kind: "session_update", update: update as unknown as AcpSessionUpdate });
+
+        fake.resolvePrompt({ stopReason: "end_turn" });
+
+        await waiting;
+
+        return events;
+    }
+
+    /** Each text and tool line as [kind, who, text], the main agent's who left undefined. */
+    const lines = (events: readonly AgentEvent[]) => events
+        .filter(e => e.kind === "message" || e.kind === "tool.start" || e.kind === "tool.end")
+        .map(e => [e.kind, e.agent, e.kind === "message" ? e.text : undefined]);
+
+    const text = (value: string, meta?: unknown) => ({
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: value },
+        ...(meta ? { _meta: meta } : {})
+    });
+
+    /*
+     * The Kiro run that showed the problem: its sub agent's answer and the
+     * main agent's came out as one paragraph, "...prices array.Here's what
+     * each file does:".
+     */
+    it("keeps a Kiro sub agent's answer apart from the main agent's, under the sub agent's name", async () => {
+
+        const subtask = { kiro: { agentSubtaskId: "sub-1" } };
+
+        const events = await turn(kiroV3Extension.subagents, [
+            {
+                sessionUpdate: "tool_call",
+                toolCallId: "invoke_subagent_1",
+                title: "Sub-agent: general-task-execution",
+                status: "pending",
+                rawInput: { name: "general-task-execution", prompt: "Read every file" },
+                _meta: { kiro: { kind: "agent-subtask", agentSubtaskId: "sub-1" } }
+            },
+            text("prices.ts: sums a list of prices.", subtask),
+            { sessionUpdate: "tool_call_update", toolCallId: "invoke_subagent_1", status: "completed", rawOutput: "done", _meta: subtask },
+            text("Here's what each file does.")
+        ]);
+
+        expect(lines(events)).toEqual([
+            ["tool.start", undefined, undefined],
+            ["message", "general-task-execution", "prices.ts: sums a list of prices."],
+            ["tool.end", undefined, undefined],
+            ["message", undefined, "Here's what each file does."]
+        ]);
+    });
+
+    it("puts the kind of a Claude sub agent on its tool calls and its text", async () => {
+
+        const parent = { claudeCode: { parentToolUseId: "toolu_agent" } };
+
+        const events = await turn(claudeCliExtension.subagents, [
+            {
+                sessionUpdate: "tool_call",
+                toolCallId: "toolu_agent",
+                title: "Agent",
+                status: "pending",
+                rawInput: { subagent_type: "Explore", description: "Summarize each file" },
+                _meta: { claudeCode: { toolName: "Agent" } }
+            },
+            {
+                sessionUpdate: "tool_call",
+                toolCallId: "toolu_read",
+                title: "Read README.md",
+                status: "pending",
+                rawInput: { file_path: "README.md" },
+                _meta: { claudeCode: { toolName: "Read", parentToolUseId: "toolu_agent" } }
+            },
+            { sessionUpdate: "tool_call_update", toolCallId: "toolu_read", status: "completed", rawOutput: "# Demo", _meta: parent },
+            text("README.md is a short readme.", parent),
+            { sessionUpdate: "tool_call_update", toolCallId: "toolu_agent", status: "completed", rawOutput: "done" },
+            text("The sub agent read the files.")
+        ]);
+
+        expect(lines(events)).toEqual([
+            ["tool.start", undefined, undefined],
+            ["tool.start", "Explore", undefined],
+            ["tool.end", "Explore", undefined],
+            ["message", "Explore", "README.md is a short readme."],
+            ["tool.end", undefined, undefined],
+            ["message", undefined, "The sub agent read the files."]
+        ]);
+    });
+
+    it("keeps the main agent's text before its own tool call, with a sub agent still writing", async () => {
+
+        const subtask = { kiro: { agentSubtaskId: "sub-1" } };
+
+        const events = await turn(kiroV3Extension.subagents, [
+            text("Let me look.", undefined),
+            text("half an answer", subtask),
+            { sessionUpdate: "tool_call", toolCallId: "t1", title: "ls", status: "pending" }
+        ]);
+
+        expect(lines(events)).toEqual([
+            ["message", undefined, "Let me look."],
+            ["tool.start", undefined, undefined],
+            ["message", UNNAMED_SUBAGENT, "half an answer"]
+        ]);
     });
 });
