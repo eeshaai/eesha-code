@@ -15,6 +15,7 @@ import { CommandBlock } from "./CommandBlock";
 import { type Aliases, baseName, folderName, listOrder, namesOf, NO_ALIASES } from "./chatGroups";
 import { PromptDialog, ReviewDialog, ShortcutsDialog, Toast, Toasts } from "./Dialogs";
 import EditorArea, { type DiffLayout, type EditorHelp } from "./EditorArea";
+import EeshaLogo from "./EeshaLogo";
 import { closeTab, EditorTab, keepTab, NO_TABS, openTab, showTab, tabId, TabsState, TabWhat, toolTabTitle, type TurnDiff } from "./editorTabs";
 import type { ToolTextAsk } from "../server/protocol";
 import { gitMarks, pathKey, pathParts } from "./fileMarks";
@@ -2156,8 +2157,7 @@ export default function App() {
             name="Eesha Code"
             href="/"
             hrefTitle="Open the start page"
-            // The prompt sign (>_) on its own: the icon set's terminal icon has a box around it, too busy in a 20px square.
-            logo={<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" strokeWidth="2.4"><path d="M7 8l4 4-4 4 M13 16h5" /></svg>}
+            logo={<EeshaLogo />}
             end={
                 <>
                     <HeaderButton label="Search sessions" title={`Search sessions (${mod}+K)`} aria-haspopup="dialog" icon="search" onClick={() => setSearching(true)} />

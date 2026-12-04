@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { AppHeader, AppShell, Button, HeaderButton } from "../view/ui";
 import { type AiOptions, API, EVAL_NAME, EVAL_VARIANTS_MAX, type EvalRow, type EvalTask, type EvalVariantView, type EvalView } from "../server/protocol";
 import { bridge } from "./bridge";
+import EeshaLogo from "./EeshaLogo";
 import EvalHelp from "./EvalHelp";
 import EvalReport from "./EvalReport";
 import EvalVariantFields, { askOf, draftOf, newDraft, setupLine, type VariantDraft } from "./EvalVariantFields";
@@ -42,7 +43,7 @@ function header(): React.JSX.Element {
             name="Eesha Code"
             href="/"
             hrefTitle="Open the start page"
-            logo={<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" strokeWidth="2.4"><path d="M7 8l4 4-4 4 M13 16h5" /></svg>}
+            logo={<EeshaLogo />}
             end={
                 <>
                     <HeaderButton label="Evaluator" href={evalAddress()} current icon="diff" />

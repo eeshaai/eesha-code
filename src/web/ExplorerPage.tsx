@@ -4,6 +4,7 @@ import { AppHeader, AppShell, EditorFile, EditorGap, EditorIconButton, EditorPat
 import { API, type FileItem } from "../server/protocol";
 import { explorerAddress } from "../shared/explorerAddress";
 import { bridge } from "./bridge";
+import EeshaLogo from "./EeshaLogo";
 import { closeTab, type EditorTab, keepTab, NO_TABS, openTab, showTab, type TabsState } from "./editorTabs";
 import { folderIn, foldersDownTo, treeRows } from "./explorerTree";
 import { settingsAddress } from "./pageRoute";
@@ -240,7 +241,7 @@ export default function ExplorerPage({ folder }: { folder?: string }): React.JSX
             name="Eesha Code"
             href="/"
             hrefTitle="Open the start page"
-            logo={<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" strokeWidth="2.4"><path d="M7 8l4 4-4 4 M13 16h5" /></svg>}
+            logo={<EeshaLogo />}
             end={
                 <>
                     <HeaderButton label="File explorer: read only, no session" href={explorerAddress()} current icon="folder-open" />

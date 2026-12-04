@@ -59,6 +59,9 @@
     --eesha-value-number: #b5cea8;
     // The brighter text for headings, the open session and dialog titles.
     --eesha-text-strong: #e7e7e7;
+    // The logo's c, top to bottom (EeshaLogo.tsx).
+    --eesha-logo-c-top: #ffffff;
+    --eesha-logo-c-bottom: #9aa0aa;
     color-scheme: dark;
 }
 
@@ -101,6 +104,8 @@
     --eesha-value-other: rgba(108, 108, 108, 0.8);
     --eesha-value-number: #098658;
     --eesha-text-strong: #1f1f1f;
+    --eesha-logo-c-top: #5a5f68;
+    --eesha-logo-c-bottom: #0e0f12;
     color-scheme: light;
 }
 
