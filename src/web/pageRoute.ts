@@ -20,6 +20,9 @@
  *   /eval                the Evaluator: every evaluation, and a form to
  *                        make one.
  *   /eval/<name>         one evaluation: its variants' chats side by side.
+ *   /explorer            File explorer: folders and files, read only, with
+ *                        no session. `?path=<folder>` opens the tree down
+ *                        to that folder (shared/explorerAddress.ts).
  *   /?chat=<id>&column=1 one variant's chat with nothing around it - what
  *                        an evaluation's page shows in each column's frame.
  *
@@ -46,8 +49,8 @@
  * Settings sections does not load the page again (`goTo`): the address
  * changes, a Back entry is added, and the page is drawn afresh for the
  * new address - as a reload would, without one. Back and Forward move the
- * same way. Moving to or from the Evaluator or an older `/sdd` link is a
- * real page load, and so is an address the page cannot read itself (the
+ * same way. Moving to or from the Evaluator, File explorer or an older
+ * `/sdd` link is a real page load, and so is an address the page cannot read itself (the
  * server then says what it shows).
  *
  * A move from one Settings section to another is lighter still: only the
@@ -56,6 +59,7 @@
  */
 
 import type { ChatRow, Workspace } from "../server/protocol";
+import { EXPLORER_PATH } from "../shared/explorerAddress";
 import { chatPath, type PageRoute, resolveAddress, workspaceParts, workspacePath } from "../shared/pageAddress";
 
 /** The sessions and workspaces addresses are made from - see `setAddressBook`. */
@@ -205,7 +209,7 @@ export const WORKSPACE_PATH = "/workspace";
 export const EVAL_PATH = "/eval";
 
 /** Every path the server sends the page for. */
-export const PAGE_PATHS: readonly string[] = ["/", ...SETTINGS_PATHS, SDD_PATH, WORKSPACE_PATH, EVAL_PATH];
+export const PAGE_PATHS: readonly string[] = ["/", ...SETTINGS_PATHS, SDD_PATH, WORKSPACE_PATH, EVAL_PATH, EXPLORER_PATH];
 
 /**
  * What one evaluation's page shows, said in its address:
@@ -435,7 +439,7 @@ function loadsItself(pathname: string): boolean {
 
     const path = pathname.replace(/\/+$/, "") || "/";
 
-    return evalOfAddress(path) !== undefined || path === SDD_PATH;
+    return evalOfAddress(path) !== undefined || path === SDD_PATH || path === EXPLORER_PATH;
 }
 
 /**

@@ -67,7 +67,7 @@ test("the Git view lists a new file, shows its diff, and commits it", async ({ p
     await expect(page.getByText("Staged")).toHaveCount(0);
 });
 
-test("the file explorer opens a file", async ({ page }) => {
+test("the Files view opens a file", async ({ page }) => {
 
     await openSession(page);
     await openSection(page, "Files");

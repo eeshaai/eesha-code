@@ -11,33 +11,19 @@ import "./page.scss";
 import "./frame.scss";
 import "./sideViews.scss";
 
-import { API } from "../server/protocol";
-
 import App from "./App";
 import EvalColumn from "./EvalColumn";
 import EvalPage from "./EvalPage";
+import ExplorerPage from "./ExplorerPage";
+import { explorerOfAddress } from "../shared/explorerAddress";
 import { chatInAddress, columnInAddress, evalInAddress, followHistory, followLinks, onPageMove } from "./pageRoute";
 import { startLinkMenu } from "./linkMenu";
 import { openNewWindows } from "./newWindow";
+import { openWindow } from "./openWindow";
 import { specLine } from "./sddLine";
 import { dropUnfilledFontSize } from "./theme";
 
 dropUnfilledFontSize();
-
-/**
- * Opens an address of this page in a new app window, which the server
- * opens. When the server cannot, a normal browser tab, as before.
- */
-function openWindow(address: string): void {
-
-    void bridge.request(API.openWindow, { address })
-        .catch(() => ({ problem: "The server did not answer." }))
-        .then(answer => {
-
-            if (answer.problem)
-                window.open(address, "_blank", "noopener");
-        });
-}
 
 // Ctrl, Shift or the middle button on a link to one of this server's
 // pages: a new app window (newWindow.ts). A right-click on one: our own
@@ -47,8 +33,10 @@ startLinkMenu(openWindow);
 
 // The Evaluator has its own two pages, apart from the session page: one
 // evaluation (or the list of them), and one variant's chat in a column's
-// frame. Every other address is the session page.
+// frame. File explorer is a page of its own too. Every other address is
+// the session page.
 const evaluation = evalInAddress();
+const explorer = explorerOfAddress(location.pathname, location.search);
 
 /**
  * The session page. A move to another session, a workspace page or the
@@ -98,6 +86,8 @@ const page = columnInAddress()
     ? <EvalColumn />
     : evaluation
         ? <EvalPage name={evaluation.name} />
-        : <Pages />;
+        : explorer
+            ? <ExplorerPage folder={explorer.folder} />
+            : <Pages />;
 
 createRoot(document.getElementById("root")!).render(page);

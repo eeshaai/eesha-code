@@ -29,7 +29,7 @@ import { type ChatRow, type Workspace, workspaceKey } from "../server/protocol";
 export const NO_WORKSPACE_PART = "no-workspace";
 
 /** First parts that are never a workspace's: the page's own paths and the server's. */
-const TAKEN = new Set(["settings", "sdd", "workspace", "eval", "events", "assets", "api", "control", NO_WORKSPACE_PART]);
+const TAKEN = new Set(["settings", "sdd", "workspace", "eval", "explorer", "events", "assets", "api", "control", NO_WORKSPACE_PART]);
 
 /** Whether an address's first part is one the page or the server uses itself - never a workspace. */
 export function isOwnPart(part: string): boolean {

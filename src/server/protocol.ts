@@ -1909,6 +1909,16 @@ export const API = {
     file: "/api/file",
 
     /**
+     * `{ path? }` → `{ entries: FileItem[] }` or `{ problem }`. For File
+     * explorer, which needs no session. No path: the drives (`/` off
+     * Windows). A full path: what is in that folder, as `files` lists it.
+     */
+    explorerFiles: "/api/explorer/files",
+
+    /** `{ path }` → `{ text }` or `{ problem }`. One file's text for File explorer: any full path. */
+    explorerFile: "/api/explorer/file",
+
+    /**
      * `{ view, chatId, callId, part, arg? }` → `{ text }` or `{ problem }`.
      * The whole text of one tool call, for its tab in the editor: `part`
      * is `input` or `output`, and `arg` picks one argument of the input.

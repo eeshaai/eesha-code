@@ -9,6 +9,7 @@ import { runMcpBridge } from "./connectors/mcpBridge";
 import { remotesOf } from "./connectors/remotes";
 import { checkThisMachine, doctorLine, doctorReport } from "./doctor";
 import { openAppWindow } from "../core/process/appWindow";
+import { EXPLORER_PATH } from "../shared/explorerAddress";
 import { eeshaHome, eeshaPath } from "./paths";
 import { ensureKey, KEY_HEADER } from "./security";
 import { readServerFile, removeServerFile } from "./serverFile";
@@ -22,7 +23,7 @@ import { packageVersion } from "./version";
  *   eesha stop               stops it - every turn in flight is stopped too
  *   eesha restart [--open] [--force]  stops it and starts it again; refuses while a turn runs or a background job runs, unless --force
  *   eesha status             says whether it runs, and prints the link again
- *   eesha open               opens the page in an app window
+ *   eesha open [folder]      opens the page in an app window; with a folder, File explorer opened down to it
  *   eesha run                runs the server in this terminal; Ctrl+C stops it
  *   eesha doctor             says which runtimes' programs are on this machine
  *   eesha connect <ado|github>  signs in through az or gh, and connects
@@ -39,7 +40,9 @@ const USAGE = `Eesha Code - a session with AI coding agents in its own window.
                            Refuses while a session works or a background job
                            runs, unless --force.
   eesha status             Say whether the server runs, and print its link.
-  eesha open               Open the page in its own window.
+  eesha open [folder]      Open the page in its own window. With a folder: open
+                           File explorer at that folder, to read its files
+                           with no session. Starts the server when needed.
   eesha run                Run the server in this terminal. Ctrl+C stops it.
   eesha doctor             Say which runtimes' programs are on this machine.
   eesha connect ado        Sign in to Azure DevOps through az, and connect it.
@@ -78,6 +81,12 @@ function outputFile(): string {
 function link(port: number, key: string): string {
 
     return `http://127.0.0.1:${port}/?key=${key}`;
+}
+
+/** File explorer's link, with the key, the tree opened down to `folder`. */
+function explorerLink(port: number, key: string, folder: string): string {
+
+    return `http://127.0.0.1:${port}${EXPLORER_PATH}?${new URLSearchParams({ key, path: folder })}`;
 }
 
 /** One request to the server's control address, with the key. */
@@ -388,20 +397,60 @@ async function status(): Promise<number> {
     return 0;
 }
 
-async function openPage(): Promise<number> {
+/**
+ * Opens the page. With a folder (a relative one is from here): File
+ * explorer, with the tree opened down to it, and the server started
+ * first when it is not running.
+ */
+async function openPage(folder?: string): Promise<number> {
 
     const key = ensureKey();
 
-    const found = await running(key);
+    if (folder === undefined) {
 
-    if (!found) {
+        const found = await running(key);
 
-        console.log("Not running. Start it with: eesha start");
+        if (!found) {
+
+            console.log("Not running. Start it with: eesha start");
+
+            return 1;
+        }
+
+        openWindow(link(found.port, key));
+
+        return 0;
+    }
+
+    const full = path.resolve(folder);
+
+    if (!fs.statSync(full, { throwIfNoEntry: false })?.isDirectory()) {
+
+        console.error(`No folder ${full}. Nothing opened.`);
 
         return 1;
     }
 
-    openWindow(link(found.port, key));
+    let found = await running(key);
+
+    if (!found) {
+
+        console.log("Eesha Code was not running. Starting it.");
+
+        const started = await start(false);
+
+        if (started !== 0)
+            return started;
+
+        found = await running(key);
+
+        if (!found)
+            return 1;
+    }
+
+    openWindow(explorerLink(found.port, key, full));
+
+    console.log(`Opened ${full} in File explorer.`);
 
     return 0;
 }
@@ -520,7 +569,7 @@ async function main(): Promise<number> {
             return status();
 
         case "open":
-            return openPage();
+            return openPage(rest[0]);
 
         case "run":
             return runHere();

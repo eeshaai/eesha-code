@@ -7,6 +7,8 @@ import { answerAsk, bridge } from "./bridge";
 import { type Aliases, folderName, specHref } from "./chatGroups";
 import { useSpecs } from "./ChatList";
 import { type GitStep, type ListedBranch, recentBranches } from "./gitView";
+import { explorerAddress } from "../shared/explorerAddress";
+import { openWindow } from "./openWindow";
 import { chatAddress } from "./pageRoute";
 import { RECENT_SHOWN, type RecentPlace, recentKey } from "./recent";
 import { askText, chatsOfSpec, phaseIdOf, phaseLines } from "./sideViewFacts";
@@ -15,8 +17,10 @@ import { PHASE_LOOK } from "./SpecsPane";
 /*
  * The page's footer: what is happening now. Three parts:
  * 1. Left - where you are: Recent (a clock: the last sessions and specs
- *    you opened, to go back to one), the session's folders and its
- *    branch. The branch popup has the git steps used most.
+ *    you opened, to go back to one), File explorer (an open folder: it
+ *    opens in a new app window, to look at any folder with no session), the
+ *    session's folders and its branch. The branch popup has the git
+ *    steps used most.
  * 2. Middle - what needs you: the other sessions that wait or work, and
  *    the spec this session works on.
  * 3. Right - health and cost: the chat's own items (context, usage, MCP,
@@ -245,6 +249,13 @@ export default function PageFooter(props: PageFooterProps) {
                     : <p className="eesha-foot-note">Sessions and specs you open show here, the newest first, so you can go back to one.</p>
             }}>
             <UiIcon name="history" size="sm" />
+        </FooterItem>
+    );
+
+    /** File explorer, in a new app window each click. An open folder: the session's folders item has a closed one. */
+    const explorerItem = (
+        <FooterItem label="File explorer" title="File explorer: opens in a new window" onClick={() => openWindow(explorerAddress())}>
+            <UiIcon name="folder-open" size="sm" />
         </FooterItem>
     );
 
@@ -547,7 +558,7 @@ export default function PageFooter(props: PageFooterProps) {
         )
         : null;
 
-    const start = <>{recentItem}{foldersItem || branchItem ? <FooterSep /> : null}{foldersItem}{branchItem}</>;
+    const start = <>{recentItem}{explorerItem}{foldersItem || branchItem ? <FooterSep /> : null}{foldersItem}{branchItem}</>;
     const middle = othersItem || specItem ? <>{othersItem}{othersItem && specItem ? <FooterSep /> : null}{specItem}</> : undefined;
 
     return (

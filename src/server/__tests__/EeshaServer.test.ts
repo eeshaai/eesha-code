@@ -363,6 +363,33 @@ describe("who may talk to the server", () => {
             expect((await post("/api/window", { address })).status).toBe(400);
     });
 
+    it("takes the key on File explorer's link too, and keeps its folder", async () => {
+
+        expect((await call("GET", "/explorer?key=wrong&path=D%3A%5C")).status).toBe(403);
+
+        const answer = await call("GET", `/explorer?key=${KEY}&path=D%3A%5CWork`);
+
+        expect(answer.status).toBe(302);
+        expect(answer.headers.location).toBe("/explorer?path=D%3A%5CWork");
+        expect(String(answer.headers["set-cookie"])).toContain(`eesha_key=${KEY}`);
+
+        expect((await call("GET", "/explorer?path=D%3A%5CWork", { cookie: `eesha_key=${KEY}` })).status).toBe(200);
+    });
+
+    it("answers File explorer with no session, and only its own page", async () => {
+
+        const top = await post("/api/explorer/files", {});
+
+        expect(top.status).toBe(200);
+        expect(JSON.parse(top.text).entries.length).toBeGreaterThan(0);
+
+        expect(JSON.parse((await post("/api/explorer/file", { path: "relative.txt" })).text)).toEqual({ problem: "Not a full file path." });
+
+        const { origin: _origin, ...noOrigin } = page();
+
+        expect((await call("POST", "/api/explorer/file", noOrigin, { path: __filename })).status).toBe(403);
+    });
+
     it("refuses a change that does not come from its own page", async () => {
 
         const { origin: _origin, ...noOrigin } = page();

@@ -37,6 +37,7 @@ import { Memory, MEMORY_TOOL_PREFIX, type SessionPlace } from "./memory/Memory";
 import { SKILL_TOOL_NAME, Skills } from "./skills/Skills";
 import { MemoryStore } from "./memory/memoryStore";
 import { gitReposIn, isInside, listFiles, listFolders, workingFoldersHere } from "./folders";
+import { explorerFile, explorerFiles } from "./explorer";
 import { COMMIT_LIMIT, commitFiles, commitList, fileDiff, findRepos, GitError, isGitAction, isGraphRefs, repoLists, repoOf, repoStatus, RepoWatch, runAction } from "./git";
 import { pullRequestPrompt, writeCommitMessage } from "./gitMessage";
 import { deleteInKiro, KiroList, kiroSessionOf, renameInKiro } from "./kiroList";
@@ -222,7 +223,8 @@ export const PAGE_PATHS: ReadonlySet<string> = new Set([
     "/settings/storage",
     "/sdd",
     "/workspace",
-    "/eval"
+    "/eval",
+    "/explorer"
 ]);
 
 /** The longest a variant's mode or effort is. */
@@ -2117,6 +2119,13 @@ export class EeshaServer implements HostServer, SddServer {
 
                 return sendJson(response, 200, readShown(file));
             }
+
+            // File explorer: no session, read only (explorer.ts).
+            case API.explorerFiles:
+                return sendJson(response, 200, await explorerFiles(body.path));
+
+            case API.explorerFile:
+                return sendJson(response, 200, explorerFile(body.path));
 
             case API.toolText: {
 
