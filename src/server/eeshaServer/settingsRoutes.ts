@@ -15,6 +15,7 @@ import { addHook, addMachine, addRuntime, backgroundOn, changeSettings, editMach
 import { emptyTrash, removeOrphanScratch } from "../storage";
 import { buildFromSource, checkForUpdate, installKind, isVersion, noteRebuilt, startUpgradeHelper } from "../update";
 import type { EeshaServer } from "../EeshaServer";
+import { isChatProof } from "../security";
 import { readJsonBody, sendJson } from "./replies";
 
 /*
@@ -50,6 +51,11 @@ export async function connectorControl(server: EeshaServer, request: http.Incomi
         return sendJson(response, 400, { problem: "Send the tool's name." });
 
     const chatId = typeof body.chat === "string" ? body.chat : undefined;
+
+    // Only the `eesha mcp` started for that session carries its proof, so
+    // one session cannot act as another (chatProof in security.ts).
+    if (chatId !== undefined && !isChatProof(body.proof, server.options.key, chatId))
+        return sendJson(response, 200, { text: "Refused: this call does not come from the session it names.", isError: true });
 
     const entry = chatId ? [...server.chats].find(one => one.controller.chatId === chatId) : undefined;
 

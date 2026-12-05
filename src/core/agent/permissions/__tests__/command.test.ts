@@ -2,7 +2,7 @@ import * as path from "path";
 
 import { describe, expect, it } from "vitest";
 
-import { cdTarget, cleanCommand, commandChoices, commandMatches, splitChain } from "../command";
+import { cdTarget, cleanCommand, commandChoices, commandMatches, pathsNamedIn, splitChain } from "../command";
 
 /*
  * Shell commands as our permission check reads them:
@@ -183,5 +183,36 @@ describe("cdTarget", () => {
         expect(cdTarget("cd $env:TEMP", from, path.resolve)).toBeUndefined();
         expect(cdTarget("cd -", from, path.resolve)).toBeUndefined();
         expect(cdTarget("npm test", from, path.resolve)).toBeUndefined();
+    });
+});
+
+describe("pathsNamedIn", () => {
+
+    it("puts the home folder back wherever a command names it", () => {
+
+        const home = "C:\\Users\\sj";
+
+        for (const text of ["type ~\\.ssh\\id_rsa", "type $HOME\\.ssh\\id_rsa", "type ${env:USERPROFILE}\\.ssh\\id_rsa", "type %USERPROFILE%\\.ssh\\id_rsa"])
+            expect(pathsNamedIn(text, home, true), text).toContain("C:\\Users\\sj\\.ssh\\id_rsa");
+    });
+
+    it("takes a quoted path whole, spaces and all", () => {
+
+        expect(pathsNamedIn('type "C:\\Users\\Jo Do\\.aws\\credentials"', "C:\\Users\\Jo Do", true)).toContain("C:\\Users\\Jo Do\\.aws\\credentials");
+    });
+
+    it("reads Git Bash's /c/ drive form on Windows", () => {
+
+        expect(pathsNamedIn("cat /c/Users/sj/.ssh/id_rsa", "C:\\Users\\sj", true)).toContain("C:\\Users\\sj\\.ssh\\id_rsa");
+    });
+
+    it("finds full paths on Mac and Linux, not addresses", () => {
+
+        expect(pathsNamedIn("cat ~/.ssh/id_rsa && curl https://example.com/x", "/home/sj", false)).toEqual(["/home/sj/.ssh/id_rsa"]);
+    });
+
+    it("does not take a longer variable for the home folder", () => {
+
+        expect(pathsNamedIn("ls $HOMEBREW_PREFIX/bin", "/home/sj", false)).toEqual([]);
     });
 });

@@ -1,7 +1,8 @@
 import * as http from "http";
 import * as readline from "readline";
 
-import { ensureKey, KEY_HEADER } from "../security";
+import { EnvService } from "../../core/env/envService";
+import { CHAT_PROOF_ENV, ensureKey, KEY_HEADER } from "../security";
 import { readServerFile } from "../serverFile";
 import { packageVersion } from "../version";
 
@@ -16,6 +17,17 @@ import { packageVersion } from "../version";
  */
 
 export const CONNECTORS_SERVER_NAME = "eesha-connectors";
+
+/**
+ * How a runtime starts `eesha mcp` for one session: with the session's
+ * id, and its proof in the environment (security.ts, chatProof). The
+ * proof goes in the environment, not the arguments, because any program
+ * can read another program's arguments from the process list.
+ */
+export function connectorsServer(cliPath: string, chatId: string, proof: string): { command: string; args: string[]; env: Record<string, string> } {
+
+    return { command: process.execPath, args: [cliPath, "mcp", "--chat", chatId], env: { [CHAT_PROOF_ENV]: proof } };
+}
 
 /** A tool call may wait for the person to answer the write question. */
 const CALL_MS = 30 * 60_000;
@@ -128,6 +140,7 @@ export function runMcpBridge(chatId: string): Promise<number> {
 
                     const result = await post("/control/connectors/call", {
                         chat: chatId,
+                        proof: EnvService.machine()[CHAT_PROOF_ENV],
                         name: params?.name,
                         arguments: params?.arguments ?? {}
                     }, CALL_MS) as { text: string; isError?: boolean };

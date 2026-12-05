@@ -81,6 +81,7 @@ beforeEach(() => {
         // Off: these tests are about other things.
         memory: new Memory({ store: new MemoryStore(":memory:"), readChoices: () => ({ access: "off", askOnSave: false, claudeMemoryOff: false }) }),
         cliPath: "unused",
+        chatProof: () => "unused",
         pluginNonce: "test-nonce",
         newPhaseChat: async () => "chat-1",
         phaseChat: () => undefined,

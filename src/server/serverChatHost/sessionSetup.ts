@@ -9,7 +9,7 @@ import { PluginHost } from "../../core/plugins/PluginHost";
 import { buildRegistry } from "../../plugins";
 import type { FileMatch, PathMatch } from "../../shared/composeFiles";
 import { pathsIn } from "../connectors/Connectors";
-import { CONNECTORS_SERVER_NAME } from "../connectors/mcpBridge";
+import { CONNECTORS_SERVER_NAME, connectorsServer } from "../connectors/mcpBridge";
 import { MEMORY_PATH } from "../memory/Memory";
 import { SPEC_PATH } from "../../shared/specPaths";
 import { readServerSettings } from "../settings";
@@ -120,7 +120,7 @@ export function hostServers(chatHost: ServerChatHost): Record<string, unknown> {
     // One server for all of them: the connectors' tools, the memory's,
     // the background ones and skill_read.
     if (chatHost.server.connectors.connected() || chatHost.ownMemory() || chatHost.server.background?.tools().length || ownSkills(chatHost))
-        servers[CONNECTORS_SERVER_NAME] = { command: process.execPath, args: [chatHost.server.cliPath, "mcp", "--chat", chatHost.chat.chatId] };
+        servers[CONNECTORS_SERVER_NAME] = connectorsServer(chatHost.server.cliPath, chatHost.chat.chatId, chatHost.server.chatProof(chatHost.chat.chatId));
 
     return servers;
 }

@@ -61,6 +61,7 @@ function setUp(folders: string[], chatId = "chat-1", answer?: string, scratch = 
         connectors: new Connectors({ folders: () => [], onSignIn: () => undefined, readConfig: () => ({}) }),
         memory: new Memory({ store: new MemoryStore(":memory:"), readChoices: () => memoryChoices }),
         cliPath: "unused",
+        chatProof: () => "unused",
         toPage: (_chat, message) => { sent.push(message); },
         ask: async (_chat, prompt) => { asked.push(prompt); return answer; },
         toAll: message => { sent.push(message); },

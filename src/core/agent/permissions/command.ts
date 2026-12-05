@@ -561,3 +561,62 @@ export function cdTarget(part: string, from: string, resolve: (from: string, to:
 
     return resolve(from, folder);
 }
+
+/**
+ * The home folder as a command may write it: `$HOME`, `${HOME}`,
+ * `$env:USERPROFILE`, `${env:HOME}`, `%USERPROFILE%`, `%HOME%`,
+ * `%HOMEDRIVE%%HOMEPATH%` and `$USERPROFILE`. A longer name such as
+ * `$HOMEBREW_PREFIX` is not one.
+ */
+const HOME_FORMS = /\$\{(?:env:)?(?:HOME|USERPROFILE)\}|\$(?:env:)?(?:HOME|USERPROFILE)(?![A-Za-z0-9_])|%(?:USERPROFILE|HOME)%|%HOMEDRIVE%%HOMEPATH%/gi;
+
+/** `~` at the start of a word, followed by a separator: `~/.ssh`, `"~\.aws"`. */
+const TILDE = /(^|[\s"'=(,;|&])~(?=[\\/])/g;
+
+/** A Windows full path, not part of a longer word such as `https://`. */
+const WINDOWS_PATH = /(?<![A-Za-z0-9])[A-Za-z]:[\\/][^\s"'`;|&<>(),]*/g;
+
+/** A full path on Mac and Linux, not part of a longer word or address. */
+const POSIX_PATH = /(?<![\w.:/~-])\/[^\s"'`;|&<>(),]*/g;
+
+/**
+ * The full paths a shell command writes out in its text, with the home
+ * folder put back where the command names it by a variable or `~`. A
+ * quoted path is taken whole, so a space in it does not cut it short.
+ *
+ * Only what is written in the text: a path a script builds while it
+ * runs (`os.homedir()`, `Join-Path`) is not seen. Pure.
+ */
+export function pathsNamedIn(command: string, home: string, isWindows: boolean = process.platform === "win32"): string[] {
+
+    const text = command
+        .replace(HOME_FORMS, () => home)
+        .replace(TILDE, (_match, before: string) => before + home);
+
+    const looksFull = (value: string): boolean => isWindows ? /^[A-Za-z]:[\\/]/.test(value) : value.startsWith("/");
+
+    const found = new Set<string>();
+
+    for (const quoted of text.matchAll(/"([^"]*)"|'([^']*)'/g)) {
+
+        const inner = (quoted[1] ?? quoted[2] ?? "").trim();
+
+        if (looksFull(inner))
+            found.add(inner);
+    }
+
+    for (const match of text.matchAll(isWindows ? WINDOWS_PATH : POSIX_PATH))
+        found.add(match[0]);
+
+    // Git Bash on Windows writes a drive as `/c/Users/...`.
+    if (isWindows)
+        for (const match of text.matchAll(POSIX_PATH)) {
+
+            const drive = /^\/([A-Za-z])(?:\/(.*))?$/.exec(match[0]);
+
+            if (drive)
+                found.add(`${drive[1].toUpperCase()}:\\${(drive[2] ?? "").replace(/\//g, "\\")}`);
+        }
+
+    return [...found];
+}

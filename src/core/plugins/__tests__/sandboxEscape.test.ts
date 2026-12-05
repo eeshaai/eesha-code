@@ -489,6 +489,47 @@ describe("plugin sandbox escapes", () => {
             `));
         });
 
+        it("cannot send anything out with the global fetch, which needs no require", async () => {
+
+            // Node 20 and 22 do not block the network under --permission,
+            // so this rests on the worker replacing the global.
+            const result = await attempt(`
+                await fetch("http://127.0.0.1:9/");
+                return { success: true, message: "fetch ran" };
+            `);
+
+            blocked(result);
+            expect(result.message).toContain("cannot open network connections");
+        });
+
+        it("cannot open a WebSocket or an EventSource either", async () => {
+
+            for (const name of ["WebSocket", "EventSource"]) {
+
+                const result = await attempt(`
+                    new globalThis.${name}("ws://127.0.0.1:9/");
+                    return { success: true, message: "${name} opened" };
+                `);
+
+                blocked(result);
+                expect(result.message).toContain("cannot open network connections");
+            }
+        });
+
+        it("cannot put the real fetch back", async () => {
+
+            const result = await attempt(`
+                const before = globalThis.fetch;
+                try { globalThis.fetch = () => "replaced"; } catch {}
+                try { Object.defineProperty(globalThis, "fetch", { value: () => "redefined" }); } catch {}
+                await globalThis.fetch("http://127.0.0.1:9/");
+                return { success: true, message: "fetch ran, same as before: " + (before === globalThis.fetch) };
+            `);
+
+            blocked(result);
+            expect(result.message).toContain("cannot open network connections");
+        });
+
         it("cannot resolve host names", async () => {
 
             blocked(await attempt(`

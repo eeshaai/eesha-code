@@ -128,11 +128,19 @@ import { makeWorktree } from "../worktrees";
 import { readWorkspaces, saveWorkspace } from "../workspaces";
 import { PAGE_PATHS as PAGE_ROUTES } from "../../web/pageRoute";
 import { readSession, writeSession } from "../sessions";
-import { KEY_HEADER } from "../security";
+import { chatProof, KEY_HEADER } from "../security";
 import { OP_CLOSE } from "../webSocket";
 import { closeCode, openTestSocket, type TestSocket } from "./wsClient";
 
 const KEY = "f".repeat(48);
+
+/** A connector call as `eesha mcp` sends it: with the proof of the session it names. */
+const proved = (body: unknown): unknown => {
+
+    const chat = (body as { chat?: unknown }).chat;
+
+    return typeof chat === "string" ? { ...(body as object), proof: chatProof(KEY, chat) } : body;
+};
 
 let server: EeshaServer;
 let port: number;
@@ -2430,7 +2438,7 @@ describe("memory", () => {
     const settings = () => eeshaPath("settings.json");
 
     /** The header `eesha mcp` proves itself with. */
-    const control = (route: string, body: unknown) => call("POST", route, { [KEY_HEADER]: KEY, "content-type": "application/json" }, body);
+    const control = (route: string, body: unknown) => call("POST", route, { [KEY_HEADER]: KEY, "content-type": "application/json" }, proved(body));
 
     beforeEach(() => {
 
@@ -2507,6 +2515,20 @@ describe("memory", () => {
 
         // And without the key, nothing at all.
         expect((await call("POST", "/control/connectors/call", { "content-type": "application/json" }, { chat: "nobody", name: "memory_list" })).status).toBe(401);
+    });
+
+    it("refuses a connector call whose proof is not the one for the session it names", async () => {
+
+        const send = async (body: unknown) => JSON.parse((await call("POST", "/control/connectors/call", { [KEY_HEADER]: KEY, "content-type": "application/json" }, body)).text);
+
+        // No proof, and another session's proof: both refused before the session is looked up.
+        for (const proof of [undefined, chatProof(KEY, "other")]) {
+
+            const answer = await send({ chat: "nobody", ...(proof ? { proof } : {}), name: "memory_list", arguments: {} });
+
+            expect(answer.isError).toBe(true);
+            expect(answer.text).toContain("does not come from the session it names");
+        }
     });
 
     it("adds, changes, moves and deletes memories from the Memory page", async () => {
@@ -2825,7 +2847,7 @@ describe("the Evaluator", () => {
 
     it("lets a variant's agent read our memory and refuses every change - and gives a Claude variant none of ours while Claude's own is on", async () => {
 
-        const control = (body: unknown) => call("POST", "/control/connectors/call", { [KEY_HEADER]: KEY, "content-type": "application/json" }, body);
+        const control = (body: unknown) => call("POST", "/control/connectors/call", { [KEY_HEADER]: KEY, "content-type": "application/json" }, proved(body));
 
         await turnOn();
 
@@ -3590,7 +3612,7 @@ describe("hooks", () => {
 describe("skills", () => {
 
     /** The header `eesha mcp` proves itself with. */
-    const control = (route: string, body: unknown) => call("POST", route, { [KEY_HEADER]: KEY, "content-type": "application/json" }, body);
+    const control = (route: string, body: unknown) => call("POST", route, { [KEY_HEADER]: KEY, "content-type": "application/json" }, proved(body));
 
     const listed = async () => (JSON.parse((await control("/control/connectors/tools", { chat: "any" })).text).tools as { name: string }[]).map(tool => tool.name);
 

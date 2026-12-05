@@ -4,8 +4,8 @@ import { logger } from "../../../logging/logger";
 import { AnswerScope, LEVEL_NAMES, PermissionCard, PermissionLevel, RememberChoice, SavedAnswer, SCOPE_NAMES, readAnswer } from "../../../models/permissionCard";
 import type { PathJail } from "../../providers/pathJail";
 import { samePath } from "../answers";
-import { cdTarget, cleanCommand, commandChoices, commandMatches } from "../command";
-import { folderChoices, protectedReason } from "../protectedPaths";
+import { cdTarget, cleanCommand, commandChoices, commandMatches, pathsNamedIn } from "../command";
+import { folderChoices, protectedReason, secretPlaceReason } from "../protectedPaths";
 import { ANY_FILE, WEB_SEARCH, agentName, fileMatches, isUnder, relativeShown, siteOf, slashes, urlMatches, type GateAnswer, type GateCall, type GateDecision, type GateOptions, type PermissionGate } from "../gate";
 
 /*
@@ -43,6 +43,34 @@ export function createPermissionGate(options: GateOptions): PermissionGate {
 
             if (escape && !inAdded(escape.resolved))
                 return escape.resolved;
+        }
+
+        return undefined;
+    };
+
+    /**
+     * A protected place a shell command writes out in its text, outside
+     * the chat's folders: the path and why, or nothing. Without this a
+     * command such as `cat ~/.ssh/id_rsa` ran with no card on Auto, as
+     * only a tool's path fields and `cd` were checked.
+     */
+    const secretInCommand = (call: GateCall, jail: PathJail): { path: string; reason: string } | undefined => {
+
+        if (call.what !== "command" || !call.command)
+            return undefined;
+
+        for (const named of pathsNamedIn(call.command, home)) {
+
+            const resolved = path.resolve(named);
+
+            // The chat's own scratch folder and worktree sit under the profile folder.
+            if (jail.allows(resolved, false) || inAdded(resolved))
+                continue;
+
+            const reason = secretPlaceReason(resolved, home);
+
+            if (reason)
+                return { path: resolved, reason };
         }
 
         return undefined;
@@ -372,6 +400,15 @@ export function createPermissionGate(options: GateOptions): PermissionGate {
         }
     };
 
+    /** The refusal for a protected place: no card, at any level. */
+    const refusedPlace = (far: string, reason: string, jail: PathJail): GateDecision => ({
+        verdict: "deny",
+        note: `refused: ${reason} is never allowed, in any mode`,
+        reason: `Denied: ${far} is in ${reason}, which this chat never allows, at any permission level.`
+            + ` Work only inside the chat's folders: ${[...jail.roots, ...added].join(", ") || "(none)"}.`
+            + " Do not look for another way to reach it."
+    });
+
     const outsideCard = (call: GateCall, absolute: string, jail: PathJail): PermissionCard => {
 
         const doing = call.what === "command"
@@ -420,6 +457,11 @@ export function createPermissionGate(options: GateOptions): PermissionGate {
 
         decide(call: GateCall, jail: PathJail): GateDecision {
 
+            const secret = secretInCommand(call, jail);
+
+            if (secret)
+                return refusedPlace(secret.path, secret.reason, jail);
+
             // Outside the chat's folders: asked at every level, or never
             // allowed at all.
             const far = outside(call, jail);
@@ -429,13 +471,7 @@ export function createPermissionGate(options: GateOptions): PermissionGate {
                 const reason = protectedReason(far, home);
 
                 if (reason)
-                    return {
-                        verdict: "deny",
-                        note: `refused: ${reason} is never allowed, in any mode`,
-                        reason: `Denied: ${far} is in ${reason}, which this chat never allows, at any permission level.`
-                            + ` Work only inside the chat's folders: ${[...jail.roots, ...added].join(", ") || "(none)"}.`
-                            + " Do not look for another way to reach it."
-                    };
+                    return refusedPlace(far, reason, jail);
 
                 if (options.unattended)
                     return {

@@ -96,6 +96,9 @@ export interface HostServer {
     /** dist/cli.js - started as `eesha mcp --chat <id>` by a runtime for the connector and memory tools. */
     readonly cliPath: string;
 
+    /** The proof `eesha mcp --chat <id>` sends with each tool call - see chatProof in security.ts. */
+    chatProof(id: string): string;
+
     /** One message to the tab showing this chat. Dropped when no tab does. */
     toPage(chat: ChatController, message: ToPage): void;
 

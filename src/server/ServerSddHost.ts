@@ -20,7 +20,7 @@ import type { ChatSpecLink } from "../shared/chatMessages";
 import { serverAiEnv } from "./ServerChatHost";
 import { CommandRuns, findShells, type Shell } from "./commands";
 import type { Connectors } from "./connectors/Connectors";
-import { CONNECTORS_SERVER_NAME } from "./connectors/mcpBridge";
+import { CONNECTORS_SERVER_NAME, connectorsServer } from "./connectors/mcpBridge";
 import { memoryEnv } from "./memory/claudeMemory";
 import type { Memory } from "./memory/Memory";
 import { isInside, searchFolders } from "./folders";
@@ -62,6 +62,9 @@ export interface SddHostServer {
 
     /** dist/cli.js - started as `eesha mcp --chat <id>` for the connector and memory tools. */
     readonly cliPath: string;
+
+    /** The proof `eesha mcp --chat <id>` sends with each tool call - see chatProof in security.ts. */
+    chatProof(id: string): string;
 
     /**
      * The nonce the page's script policy allows. A plugin's page sits in
@@ -232,7 +235,7 @@ export function serverSddHost(
                     // Claude's own memory, off while ours is on - see claudeMemory.ts.
                     sessionEnv: provider => memoryEnv(provider, server.memory.choices()),
                     mcpServers: () => server.connectors.connected() || server.memory.on()
-                        ? { [CONNECTORS_SERVER_NAME]: { command: process.execPath, args: [server.cliPath, "mcp", "--chat", specId] } }
+                        ? { [CONNECTORS_SERVER_NAME]: connectorsServer(server.cliPath, specId, server.chatProof(specId)) }
                         : {},
 
                     // One check per session, filed under the chat the

@@ -350,7 +350,8 @@ export class ConnectorCache {
 
         try {
 
-            writeAtomic(this.file, JSON.stringify({ version: FILE_VERSION, lists }));
+            // Work items and pull requests from the person's account: this user only.
+            writeAtomic(this.file, JSON.stringify({ version: FILE_VERSION, lists }), true);
 
         } catch {
 

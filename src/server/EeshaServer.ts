@@ -44,6 +44,7 @@ import { MARKS_KEY, keepFolder } from "./eeshaServer/chatList";
 import { newPhaseChat, phaseChat, phaseOwner, resumeChanged, specPaths, specReference } from "./eeshaServer/sddRoutes";
 import { chatDeleted, notify, renamed, toWorkspacePage } from "./eeshaServer/chatEvents";
 import { handle } from "./eeshaServer/requests";
+import { chatProof } from "./security";
 
 export { SOCKET_PATH } from "./eeshaServer/socket";
 export { deleteQuestion, rowDeleteQuestion, emptiedFolder } from "./eeshaServer/chatList";
@@ -161,6 +162,11 @@ export class EeshaServer implements HostServer, SddServer {
     readonly skills = new Skills();
 
     readonly cliPath: string;
+
+    /** See chatProof in security.ts. */
+    chatProof(id: string): string {
+        return chatProof(this.options.key, id);
+    }
 
     readonly tabs = new Map<string, Tab>();
 

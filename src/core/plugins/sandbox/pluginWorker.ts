@@ -30,7 +30,12 @@ const logger = getLogger("PluginWorker");
  *   3. The module allowlist below. `require("fs")` fails with a message
  *      the author can act on instead of an ERR_ACCESS_DENIED from deep
  *      inside a library. It also denies `net`/`http`/`dns`, which the
- *      permission model does not cover.
+ *      permission model does not cover before Node 25.
+ *
+ *   4. The network globals (`fetch`, `WebSocket`, `EventSource`) are
+ *      replaced before the plugin loads. They need no `require`, so the
+ *      allowlist does not see them, and Node 20 and 22 do not block them
+ *      under `--permission`.
  */
 
 /**
@@ -195,7 +200,39 @@ export function confinementRootOf(argv: readonly string[], modulePath: string): 
     return flag >= 0 && argv[flag + 1] ? argv[flag + 1] : path.dirname(modulePath);
 }
 
+/** The globals that open network connections with no `require` - see 4 above. */
+export const NETWORK_GLOBALS = ["fetch", "WebSocket", "EventSource"] as const;
+
+const NO_NETWORK = "A plugin cannot open network connections.";
+
+let networkRemoved = false;
+
+/**
+ * Replaces each network global with one that throws when used. Fixed in
+ * place, so the plugin cannot put the real one back. `typeof fetch`
+ * still says "function", so a library that only checks for it loads.
+ */
+export function removeNetworkGlobals(target: Record<string, unknown> = globalThis as unknown as Record<string, unknown>): void {
+
+    if (target === (globalThis as unknown) && networkRemoved)
+        return;
+
+    for (const name of NETWORK_GLOBALS) {
+
+        const refuse = function (): never {
+            throw new Error(NO_NETWORK);
+        };
+
+        Object.defineProperty(target, name, { value: refuse, writable: false, configurable: false, enumerable: false });
+    }
+
+    if (target === (globalThis as unknown))
+        networkRemoved = true;
+}
+
 function loadPlugin(modulePath: string): Plugin {
+
+    removeNetworkGlobals();
 
     lockLoader(confinementRootOf(process.argv, modulePath));
 

@@ -2,7 +2,7 @@ import * as crypto from "crypto";
 import * as fs from "fs";
 import type { IncomingMessage } from "http";
 
-import { eeshaPath, writeAtomic } from "./paths";
+import { eeshaPath, OWNER_ONLY, writeAtomic } from "./paths";
 
 /*
  * Who may talk to the server.
@@ -40,8 +40,12 @@ export function ensureKey(file: string = eeshaPath("key")): string {
 
         const saved = fs.readFileSync(file, "utf8").trim();
 
-        if (/^[0-9a-f]{48}$/.test(saved))
+        if (/^[0-9a-f]{48}$/.test(saved)) {
+
+            ownerOnly(file);
+
             return saved;
+        }
 
     } catch {
 
@@ -50,9 +54,51 @@ export function ensureKey(file: string = eeshaPath("key")): string {
 
     const key = crypto.randomBytes(24).toString("hex");
 
-    writeAtomic(file, key + "\n");
+    writeAtomic(file, key + "\n", true);
 
     return key;
+}
+
+/**
+ * A key file made by an older version may be readable by every user on
+ * Mac and Linux: made this user's only. Windows ignores the mode.
+ */
+function ownerOnly(file: string): void {
+
+    if (process.platform === "win32")
+        return;
+
+    try {
+
+        if ((fs.statSync(file).mode & 0o077) !== 0)
+            fs.chmodSync(file, OWNER_ONLY);
+
+    } catch {
+
+        // Not ours to change: the key still works.
+    }
+}
+
+/** The environment variable that carries a session's proof to `eesha mcp` - see {@link chatProof}. */
+export const CHAT_PROOF_ENV = "EESHA_CHAT_PROOF";
+
+/**
+ * The proof that a call to the connector tools comes from the session it
+ * names. The server hands it to the `eesha mcp` it starts for that
+ * session, in an environment variable, and checks it on every tool call.
+ * Without it, an agent in one session could start `eesha mcp --chat
+ * <other id>` and use the other session's memory, skills and jobs.
+ * Made from the key, so it stays the same across restarts.
+ */
+export function chatProof(key: string, chatId: string): string {
+
+    return crypto.createHmac("sha256", key).update(`chat:${chatId}`).digest("hex");
+}
+
+/** Whether `given` is the proof for `chatId`, compared in constant time. */
+export function isChatProof(given: unknown, key: string, chatId: string): boolean {
+
+    return typeof given === "string" && isKey(given, chatProof(key, chatId));
 }
 
 /** Whether `given` is the key, compared in constant time. */

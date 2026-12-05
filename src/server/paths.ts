@@ -64,16 +64,28 @@ export function inWorktrees(folder: string): boolean {
  * Writes a file whole or not at all: to a temporary name first, then
  * renamed over the real one, so a crash mid-write never leaves half a
  * file that the next start cannot read.
+ *
+ * `ownerOnly`: only this user may read or write the file (0600). Mac and
+ * Linux otherwise make it readable by every user on the machine. Windows
+ * ignores this; there the home folder is already private.
  */
-export function writeAtomic(file: string, text: string): void {
+export function writeAtomic(file: string, text: string, ownerOnly = false): void {
 
     fs.mkdirSync(path.dirname(file), { recursive: true });
 
     const temporary = `${file}.${process.pid}.tmp`;
 
-    fs.writeFileSync(temporary, text, "utf8");
+    fs.writeFileSync(temporary, text, ownerOnly ? { encoding: "utf8", mode: OWNER_ONLY } : "utf8");
+
+    // A temporary file left by a crash keeps its old mode: writeFileSync sets the mode only when it makes the file.
+    if (ownerOnly)
+        fs.chmodSync(temporary, OWNER_ONLY);
+
     fs.renameSync(temporary, file);
 }
+
+/** Read and write for this user only. */
+export const OWNER_ONLY = 0o600;
 
 /** A JSON file's value, or nothing when it is missing or not JSON. */
 export function readJson(file: string): unknown {

@@ -52,6 +52,29 @@ export function protectedReason(
     const same = (one: string, other: string): boolean =>
         isWindows ? one.toLowerCase() === other.toLowerCase() : one === other;
 
+    if (same(trimSeparator(resolved), trimSeparator(path.parse(resolved).root)))
+        return `the drive root ${resolved}`;
+
+    if (same(trimSeparator(resolved), trimSeparator(home)))
+        return "your home folder";
+
+    return secretPlaceReason(resolved, home, isWindows);
+}
+
+/**
+ * The same refusal for this app's own profile folder and the folders and
+ * files in {@link UNDER_HOME} only - not the drive root or the home
+ * folder itself. Used for paths written inside a shell command, where
+ * `echo $HOME` or `dir C:\` must still run.
+ */
+export function secretPlaceReason(
+    absolute: string,
+    home: string = os.homedir(),
+    isWindows: boolean = process.platform === "win32"
+): string | undefined {
+
+    const resolved = path.resolve(absolute);
+
     const under = (candidate: string, root: string): boolean => {
 
         const one = isWindows ? candidate.toLowerCase() : candidate;
@@ -59,12 +82,6 @@ export function protectedReason(
 
         return one === other || one.startsWith(other.endsWith(path.sep) ? other : other + path.sep);
     };
-
-    if (same(trimSeparator(resolved), trimSeparator(path.parse(resolved).root)))
-        return `the drive root ${resolved}`;
-
-    if (same(trimSeparator(resolved), trimSeparator(home)))
-        return "your home folder";
 
     const own = profileDirectory();
 

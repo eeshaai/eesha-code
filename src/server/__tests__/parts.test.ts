@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import { FileStore } from "../fileStore";
 import { findRipgrep, gitReposIn, isInside, listFolders, searchFolders, workingFoldersHere } from "../folders";
 import { eeshaHome, eeshaPath } from "../paths";
-import { cookieKey, ensureKey, hostAllowed, isKey, keyCookie, originAllowed, sameSite } from "../security";
+import { chatProof, cookieKey, ensureKey, hostAllowed, isChatProof, isKey, keyCookie, originAllowed, sameSite } from "../security";
 import { checkFolders, isChatId, readSession, recentFolders, rememberFolders, removeSession, sessionIds, writeSession } from "../sessions";
 import { DEFAULT_PORT, readServerSettings } from "../settings";
 import { homeIsThrowaway } from "./homeGuard";
@@ -158,6 +158,31 @@ describe("the key", () => {
 
         expect(first).toMatch(/^[0-9a-f]{48}$/);
         expect(ensureKey(file)).toBe(first);
+    });
+
+    // Windows ignores the mode: there the home folder is already private.
+    it.skipIf(process.platform === "win32")("is readable by this user only, and an older key file is made so", () => {
+
+        const file = path.join(temporaryFolder(), "key");
+
+        ensureKey(file);
+
+        expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+
+        fs.chmodSync(file, 0o644);
+        ensureKey(file);
+
+        expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+    });
+
+    it("gives each session its own proof, which no other session's id passes", () => {
+
+        const key = "a".repeat(48);
+
+        expect(isChatProof(chatProof(key, "one"), key, "one")).toBe(true);
+        expect(isChatProof(chatProof(key, "two"), key, "one")).toBe(false);
+        expect(isChatProof(chatProof("b".repeat(48), "one"), key, "one")).toBe(false);
+        expect(isChatProof(undefined, key, "one")).toBe(false);
     });
 
     it("is compared whole", () => {
