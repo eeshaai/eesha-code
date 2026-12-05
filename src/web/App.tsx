@@ -197,8 +197,12 @@ export default function App() {
 
     return (
         <AppContext.Provider value={app}>
-            {/* Below 1024px a cover asks for a wider window; below 1280px the page stays 1280 wide and scrolls sideways. */}
-            <AppShell header={<PageHeader />} footer={<PageFooterBar />} minWidth={PAGE_MIN} scrollBelow={PAGE_WIDTH} narrowText={`Eesha Code needs a window at least ${PAGE_MIN} pixels wide. Make the window wider.`}>
+            {/*
+              * Below 1024px a cover asks for a wider window; below 1280px the page stays 1280 wide and scrolls sideways,
+              * so the editor and the chat both fit. The start page alone has neither: it fits the window, and nothing
+              * on it hides past the right edge.
+              */}
+            <AppShell header={<PageHeader />} footer={<PageFooterBar />} minWidth={PAGE_MIN} scrollBelow={app.startPage && !app.startEditorShown ? undefined : PAGE_WIDTH} narrowText={`Eesha Code needs a window at least ${PAGE_MIN} pixels wide. Make the window wider.`}>
                 <ViewIcons />
                 <NavPanel />
                 <WorkArea />

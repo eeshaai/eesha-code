@@ -82,13 +82,13 @@ describe("what a spec's row says", () => {
         expect(recentSpecFacts(spec("a", 1, { style: undefined }))).toBe("no style could place it");
     });
 
-    it("names the workspace that made a spec first on the start page, and leaves out a workspace that is gone", () => {
+    it("puts what a spec is at first on the start page, then the workspace that made it, and leaves out a workspace that is gone", () => {
 
         const workspaces = [{ name: "Billing", folders: ["D:\\app"] }, { id: "12", name: "12 Login", folders: ["D:\\app"] }];
         const row = { name: "login", style: "custom", phase: "design", done: 1, total: 4, working: false, waiting: false };
 
-        expect(startSpecFacts({ ...row, workspace: "12" }, workspaces)).toBe("12 Login · design · 1/4");
-        expect(startSpecFacts({ ...row, workspace: HOME }, workspaces)).toBe("Billing · design · 1/4");
+        expect(startSpecFacts({ ...row, workspace: "12" }, workspaces)).toBe("design · 1/4 · 12 Login");
+        expect(startSpecFacts({ ...row, workspace: HOME }, workspaces)).toBe("design · 1/4 · Billing");
         expect(startSpecFacts({ ...row, workspace: "gone" }, workspaces)).toBe("design · 1/4");
     });
 });

@@ -4,7 +4,7 @@ import "./homeGuard";
 import { describe, expect, it } from "vitest";
 
 import { type ChatRow, folderKey } from "../protocol";
-import { chatFolder, defaultsText, lastChat, recentList, startFolders, stateWord, waitingChats } from "../../web/startView";
+import { chatFolder, chatPlace, chatTip, defaultsText, lastChat, recentList, startFolders, stateWord, waitingChats } from "../../web/startView";
 
 const chat = (chatId: string, at: number, more: Partial<ChatRow> = {}): ChatRow => ({ chatId, title: chatId, at, folders: [], working: false, ...more });
 
@@ -42,6 +42,22 @@ describe("start page", () => {
         expect(chatFolder(chat("a", 1, { folders: ["D:\\api"] }), aliases)).toBe("Backend");
         expect(chatFolder(chat("a", 1, { folders: ["C:\\work\\web"] }), aliases)).toBe("web");
         expect(chatFolder(chat("a", 1))).toBe("No workspace");
+    });
+
+    it("names a session's workspace, or No workspace - never a folder's name for a session in no workspace", () => {
+
+        const workspaces = [{ name: "Billing", folders: ["D:\\app"] }, { id: "12", name: "12 Login", folders: ["D:\\app"] }];
+
+        expect(chatPlace(chat("a", 1, { workspace: "12", folders: ["D:\\app"] }), workspaces)).toBe("12 Login");
+        expect(chatPlace(chat("a", 1, { workspace: folderKey("D:\\app"), folders: ["D:\\app"] }), workspaces)).toBe("Billing");
+        expect(chatPlace(chat("a", 1, { folders: ["C:\\work\\subagent-demo"] }), workspaces)).toBe("No workspace");
+        expect(chatPlace(chat("a", 1, { workspace: "gone", folders: ["D:\\app"] }), workspaces)).toBe("No workspace");
+    });
+
+    it("puts the full title and every folder in a session row's hover text", () => {
+
+        expect(chatTip(chat("Fix the login", 1, { folders: ["D:\\api", "D:\\web"] }))).toBe("Fix the login\nD:\\api\nD:\\web");
+        expect(chatTip(chat("hi", 1))).toBe("hi");
     });
 
     it("says waiting before working", () => {

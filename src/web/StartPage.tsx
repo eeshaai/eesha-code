@@ -1,25 +1,29 @@
 import React, { useEffect, useMemo, useState } from "react";
 
-import { sessionsText, startAgo, startAgoText, waitingHeading } from "../view/start/startText";
+import { sessionsText, startAgo, waitingHeading } from "../view/start/startText";
 import { StartPage as LibraryStartPage, type StartSession, type StartSpec } from "../view/ui";
 import { API, type ChatRow, folderKey, newestAt, type RecentSpecsView, type Workspace, workspaceKey } from "../server/protocol";
 import { bridge } from "./bridge";
 import type { Aliases } from "./chatGroups";
 import { specHref } from "./chatGroups";
-import { chatAddress } from "./pageRoute";
+import { chatAddress, workspaceAddress } from "./pageRoute";
 import { type StartPickBody, useStartPicks } from "./startPicks";
-import { chatFolder, defaultsText, lastChat, recentList, startFolders, stateWord, waitingChats } from "./startView";
+import { chatFolder, chatPlace, chatTip, defaultsText, recentList, startFolders, stateWord, waitingChats } from "./startView";
 import { RECENT_SPECS_COUNT, startSpecFacts } from "./workspaceView";
 
 export type { StartPickBody } from "./startPicks";
 
 /*
  * The start page: the page at `/` when no session is open. Top to
- * bottom: the sessions waiting for an answer, a box to start a session, three cards
- * (Resume, Search sessions, Add a folder), then recent specs and recent
- * sessions side by side, and the workspaces below them. Without the SDD
- * module there are no specs, and recent sessions and workspaces are
- * side by side.
+ * bottom: the sessions waiting for an answer, a box to start a session,
+ * then recent specs and recent sessions side by side, and the workspaces
+ * below them. Without the SDD module there are no specs, and recent
+ * sessions and workspaces are side by side.
+ *
+ * No cards under the box: each one only said again what the page already
+ * shows. The newest session is the first row of Recent sessions, "All
+ * sessions" opens the search (so does the header), and Add workspace is
+ * on the Workspaces heading. A workspace's name opens its page.
  *
  * The UI library's StartPage draws it. This file picks what goes on it
  * (startView.ts), words the times and counts (view/start/startText.ts),
@@ -140,7 +144,6 @@ export default function StartPage({ chats, loaded, aliases, workspaces, headerWo
     const recentSpecs = useRecentSpecs(workspaces);
     const waiting = useMemo(() => waitingChats(chats), [chats]);
     const recent = useMemo(() => recentList(chats), [chats]);
-    const resume = useMemo(() => lastChat(chats), [chats]);
     const folders = useMemo(() => startFolders(chats, workspaces), [chats, workspaces]);
 
     // The header's workspace by its main folder, the way the picker lists it.
@@ -182,11 +185,20 @@ export default function StartPage({ chats, loaded, aliases, workspaces, headerWo
         id: chat.chatId,
         title: chat.title,
         href: chatAddress(chat.chatId),
-        folder: chatFolder(chat, aliases),
+        folder: chatPlace(chat, workspaces),
         ago: startAgo(chat.at, now),
         state: stateWord(chat),
-        waitingText: chat.waiting
+        waitingText: chat.waiting,
+        tip: chatTip(chat)
     });
+
+    // A workspace's name opens its page: the newest workspace on that folder, the one a + starts in.
+    const folderHref = (path: string): string | undefined => {
+
+        const found = newestAt(workspaces, path);
+
+        return found ? workspaceAddress(workspaceKey(found)) : undefined;
+    };
 
     const specRows: StartSpec[] = (recentSpecs.specs?.specs ?? []).map(one => ({
         id: `${one.workspace}|${one.folder ? folderKey(one.folder) : ""}|${one.name}`,
@@ -203,9 +215,11 @@ export default function StartPage({ chats, loaded, aliases, workspaces, headerWo
             waiting={waiting.map(toSession)}
             waitingHeading={waitingHeading(waiting.length)}
             recent={recent.map(toSession)}
-            resume={resume ? toSession(resume) : undefined}
-            resumeAgo={resume ? startAgoText(resume.at, now) : undefined}
-            folders={folders.map(one => ({ path: one.path, label: one.label, countText: sessionsText(one.count) }))}
+            cards={false}
+            folders={folders.map(one => {
+                const href = folderHref(one.path);
+                return { path: one.path, label: one.label, countText: sessionsText(one.count), ...(href ? { href } : {}) };
+            })}
             specs={{
                 rows: specRows,
                 loaded: recentSpecs.specs !== undefined,

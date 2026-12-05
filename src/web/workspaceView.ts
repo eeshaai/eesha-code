@@ -95,14 +95,15 @@ export function recentSpecFacts(spec: Pick<SpecRowView, "style" | "phase" | "don
 }
 
 /**
- * What a spec's row on the start page says after its name: the workspace
- * that made it, then what it is at - `Billing · design · 2/5`.
+ * What a spec's row on the start page says after its name: what it is at,
+ * then the workspace that made it - `design · 2/5 · Billing`. A narrow
+ * column cuts the end, so the phase and progress always show.
  */
 export function startSpecFacts(spec: RecentSpecView, workspaces: readonly Workspace[]): string {
 
     const name = workspaces.find(one => workspaceKey(one) === spec.workspace)?.name;
 
-    return [name, recentSpecFacts(spec)].filter(Boolean).join(" · ");
+    return [recentSpecFacts(spec), name].filter(Boolean).join(" · ");
 }
 
 /** The workspace's runtime and model, as the grey line says them: `copilot · sonnet`. Nothing: the server's default. */

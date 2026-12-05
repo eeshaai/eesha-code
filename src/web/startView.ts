@@ -1,4 +1,4 @@
-import { type ChatRow, folderKey, newestAt, type Workspace, workspaceKey } from "../server/protocol";
+import { type ChatRow, folderKey, newestAt, placeKey, type Workspace, workspaceKey } from "../server/protocol";
 import { runtimeName } from "../shared/runtimeNames";
 import { type Aliases, folderName, groupChats, NO_ALIASES, NO_FOLDER } from "./chatGroups";
 
@@ -46,6 +46,26 @@ export function chatFolder(chat: Pick<ChatRow, "folders">, aliases: Aliases = NO
     const first = chat.folders[0];
 
     return first ? folderName(first, aliases) : NO_FOLDER;
+}
+
+/**
+ * The workspace a session is listed under, as the start page's lists say
+ * it: the workspace's name, else "No workspace" - the same groups as the
+ * session list on the left. A session in no workspace never shows a
+ * folder's name here, so the column never names a workspace that does
+ * not exist; its folders are in `chatTip`.
+ */
+export function chatPlace(chat: Pick<ChatRow, "workspace">, workspaces: readonly Workspace[]): string {
+
+    const key = placeKey(chat);
+
+    return (key ? workspaces.find(one => workspaceKey(one) === key)?.name : undefined) ?? NO_FOLDER;
+}
+
+/** A session row's hover text: its full title, then the folders it works in, one a line. */
+export function chatTip(chat: Pick<ChatRow, "title" | "folders">): string {
+
+    return [chat.title, ...chat.folders].join("\n");
 }
 
 /** A session's state as a word: `waiting`, `working`, or nothing. */

@@ -13,7 +13,7 @@
  * - `agent` (ACP agents, "Agent's Choice"): every request the agent sends
  *   shows a card.
  * - `semi`: asks for commands only.
- * - `auto`: never asks.
+ * - `auto`: asks only about paths outside the chat's folders.
  *
  * A path outside the chat's folders is asked at every level.
  */
@@ -35,12 +35,13 @@ export const LEVEL_NAMES: Readonly<Record<PermissionLevel, string>> = {
     auto: "Auto"
 };
 
-/** A level's few words on the Permissions button, after its name: "Auto · never asks". */
+/** A level's few words on the Permissions button, after its name: "Auto · asks outside folders". */
 export const LEVEL_SHORT: Readonly<Record<PermissionLevel, string>> = {
     manual: "asks except reads",
     agent: "asks every time",
     semi: "asks before commands",
-    auto: "never asks"
+    // Not "never asks": a path outside the chat's folders is asked at every level, Auto too.
+    auto: "asks outside folders"
 };
 
 /** The line under a level in the menu - as drawn on the approved canvas. */
