@@ -1,23 +1,17 @@
-import * as path from "path";
-
-import { Providers } from "../agent/providerArgs";
-import { applyProviderBlock, PROVIDERS_KEY, refuseUnknownProviders } from "../agent/providerBlocks";
-import { CALLER_ORIGIN } from "../execution/callbacks";
 import { EnvService } from "../env/envService";
-import { WORKFLOWS_DIR } from "../loader/constants";
 import { EnvVars, Task, Vars } from "../models/task";
 import { LogMeta } from "../models/run";
 import { ParamValue } from "../models/workflowTypes";
-import { readableEnv, RunStamps, TemplateResolver, TemplateScope } from "../templating/TemplateResolver";
-import { isFileArg, parseFileArg, readFileArg } from "./fileArg";
-import { isLiteralArg } from "./literalArg";
+import { RunStamps, TemplateResolver } from "../templating/TemplateResolver";
 import { getLogger } from "../logging/logger";
-import {
-    Plugin, PluginContext, PluginArgSchema, PluginHandleContext, PluginRequest, PluginUi, PLUGIN_UI_TYPES
-} from "./Plugin";
+import { Plugin, PluginContext, PluginHandleContext, PluginRequest, PluginUi, PLUGIN_UI_TYPES } from "./Plugin";
 import { PluginDatabase } from "./PluginDatabase";
 import { parsePluginRef } from "./PluginRef";
 import { PluginRegistry } from "./PluginRegistry";
+import { resolveInputs } from "./pluginHost/inputs";
+import { describeAnchors, describeArgSources, describeValues } from "./pluginHost/describe";
+
+
 
 const logger = getLogger("PluginHost");
 
@@ -207,10 +201,10 @@ export interface SettingsPluginDefaults {
  */
 export class PluginHost {
 
-    private readonly templateResolver = new TemplateResolver();
+    readonly templateResolver = new TemplateResolver();
 
     /** The settings.json defaults a run starts under - see {@link refreshPluginDefaults}. */
-    private pluginDefaults?: SettingsPluginDefaults;
+    pluginDefaults?: SettingsPluginDefaults;
 
     /**
      * @param database Plugin storage, when the engine has somewhere to
@@ -310,7 +304,7 @@ export class PluginHost {
             return { success: false };
         }
 
-        const resolved = this.resolveInputs(task, context, plugin);
+        const resolved = resolveInputs(this, task, context, plugin);
 
         if (!resolved.success) {
 
@@ -379,201 +373,12 @@ export class PluginHost {
         }
     }
 
-    /**
-     * Resolves a task's `args:` without executing it. Public so a manual
-     * gate can show the human the exact values the plugin will receive.
-     */
+    /** See resolveInputs in pluginHost/inputs.ts. */
     public resolveInputs(
         task: Task,
         context: TaskExecutionContext,
-        plugin?: Plugin
-    ): ResolvedInputs {
-
-        const target = plugin ?? this.pluginFor(task);
-
-        const scope: TemplateScope = {
-            workspaceFolder: context.workspace,
-            workspaceConfig: path.join(context.workspace, WORKFLOWS_DIR),
-            home: context.home,
-            cwd: context.cwd,
-            params: context.params,
-            vars: context.vars ?? {},
-            // Same view a `run:` cmd gets - a template reading
-            // `${{ env.PATH }}` must not have to redeclare it just
-            // because it sits in an arg.
-            env: readableEnv(context.processEnv, context.env),
-            run: context.runVariables ?? {},
-            stamps: context.stamps,
-            items: context.items,
-            variables: context.variables
-        };
-
-        const resolved: Record<string, unknown> = {};
-
-        const origins: Record<string, string> = {};
-
-        const scopes: Record<string, "workspace" | "profile"> = {};
-
-        for (const [name, value] of Object.entries(task.args ?? {})) {
-
-            try {
-
-                resolved[name] = this.resolveInputValue(value, scope, context);
-
-                origins[name] = CALLER_ORIGIN;
-
-            } catch (error) {
-
-                return {
-                    success: false,
-                    message: `Failed to resolve arg '${name}': ${error instanceof Error ? error.message : String(error)}`
-                };
-            }
-        }
-
-        // settings.json defaults fill what the caller left unset. They
-        // rank above the manifest's own defaults and never override a
-        // task arg.
-        if (task.plugin) {
-
-            let declared = this.pluginDefaults?.defaults[task.plugin] ?? {};
-
-            // `providers:` blocks, on a plugin that runs on a runtime:
-            // the caller's own block goes over the caller's flat keys,
-            // settings.json's over settings.json's, and only then do the
-            // defaults fill what is still unset - so a step's own flat
-            // `model` still beats a settings.json block. Every other
-            // runtime's block is dropped, and the plugin never sees
-            // `providers` itself.
-            const runtimeArg = target?.args?.provider;
-
-            // What a block may be keyed by and a step may run on: the
-            // org's own list, else every runtime this build knows.
-            const acp = this.pluginDefaults?.acpAgents;
-
-            const allowed = this.pluginDefaults?.providers
-                ?? (acp ? [...new Set([...Providers, ...Object.keys(acp)])] : undefined);
-
-            const runtime = runtimeArg
-                ? [resolved.provider, declared.provider, runtimeArg.default]
-                    .find((value): value is string => typeof value === "string" && value.trim() !== "")?.trim()
-                : undefined;
-
-            // A step naming a runtime the org does not use. Only against
-            // the org's own list: without one, an unknown runtime is the
-            // plugin's to refuse, naming the ones it has.
-            if (runtime && this.pluginDefaults?.providers && !this.pluginDefaults.providers.includes(runtime))
-                return {
-                    success: false,
-                    message: `This step runs on '${runtime}', which is not in ai.providers. `
-                        + `Use one of: ${this.pluginDefaults.providers.join(", ")}.`
-                };
-
-            if (runtimeArg && (PROVIDERS_KEY in resolved || PROVIDERS_KEY in declared)) {
-
-                try {
-
-                    if (allowed) {
-
-                        refuseUnknownProviders(resolved, allowed, "This step's args");
-                        refuseUnknownProviders(declared, allowed, `settings.json's ai."${task.plugin}"`);
-                    }
-
-                } catch (error) {
-
-                    return { success: false, message: error instanceof Error ? error.message : String(error) };
-                }
-
-                if (runtime) {
-
-                    const own = applyProviderBlock(resolved, runtime);
-
-                    delete resolved[PROVIDERS_KEY];
-
-                    for (const [name, value] of Object.entries(own)) {
-
-                        origins[name] ??= CALLER_ORIGIN;
-                        resolved[name] = value;
-                    }
-
-                    declared = applyProviderBlock(declared, runtime);
-                }
-            }
-
-            const sources = this.pluginDefaults?.defaultSources[task.plugin];
-            const declaredScopes = this.pluginDefaults?.defaultScopes?.[task.plugin];
-
-            for (const [name, value] of Object.entries(declared)) {
-
-                if (resolved[name] !== undefined)
-                    continue;
-
-                resolved[name] = value;
-
-                // A key that came out of a `providers:` block is sourced
-                // to the file that declared the block.
-                origins[name] = `settings.json default `
-                    + `(${sources?.[name] ?? sources?.[PROVIDERS_KEY] ?? "settings.json"})`;
-
-                scopes[name] = declaredScopes?.[name] ?? declaredScopes?.[PROVIDERS_KEY] ?? "workspace";
-            }
-        }
-
-        if (!target)
-            return { success: true, args: resolved, origins, scopes };
-
-        return this.applySchema(
-            resolved, origins, scopes, target.args, task.plugin!, target.passthrough === true);
-    }
-
-    /**
-     * One arg value, at any depth.
-     *
-     * A file-shaped value becomes the file's content before the plugin
-     * runs; a required file that is missing fails here with the path
-     * named. Walked recursively so a file can sit inside a map arg. File
-     * content is never re-resolved, so `${{ }}` text inside a document
-     * stays exactly what was on disk. A literal-shaped value is the
-     * same rule for text a caller built in code - see literalArg.ts.
-     */
-    private resolveInputValue(
-        value: unknown,
-        scope: TemplateScope,
-        context: TaskExecutionContext
-    ): unknown {
-
-        if (isLiteralArg(value))
-            return value.literal;
-
-        if (isFileArg(value)) {
-
-            const input = parseFileArg(value);
-
-            const resolvedPath = String(this.templateResolver.resolveValue(input.file, scope));
-
-            const anchored = path.isAbsolute(resolvedPath)
-                ? resolvedPath
-                : path.join(context.workspace, resolvedPath);
-
-            return readFileArg(input, anchored);
-        }
-
-        if (Array.isArray(value))
-            return value.map(item => this.resolveInputValue(item, scope, context));
-
-        if (value && typeof value === "object") {
-
-            const walked: Record<string, unknown> = {};
-
-            for (const [key, item] of Object.entries(value))
-                walked[key] = this.resolveInputValue(item, scope, context);
-
-            return walked;
-        }
-
-        // Typed: `retries: ${{ vars.retries }}` hands over the number 3,
-        // not the string "3", so an arg schema can check it as one.
-        return this.templateResolver.resolveValue(value, scope);
+        plugin?: Plugin): ResolvedInputs {
+        return resolveInputs(this, task, context, plugin);
     }
 
     /** The plugin a task refers to, if the reference is valid and registered. */
@@ -588,84 +393,6 @@ export class PluginHost {
     public knownRefs(): string[] {
 
         return this.registry.keys();
-    }
-
-    private applySchema(
-        resolved: Record<string, unknown>,
-        origins: Record<string, string>,
-        scopes: Record<string, "workspace" | "profile">,
-        schema: PluginArgSchema | undefined,
-        plugin: string,
-        passthrough = false
-    ): ResolvedInputs {
-
-        if (!schema)
-            return { success: true, args: resolved, origins, scopes };
-
-        const withDefaults = { ...resolved };
-
-        for (const [name, declared] of Object.entries(schema)) {
-
-            if (withDefaults[name] === undefined && declared.default !== undefined) {
-
-                withDefaults[name] = declared.default;
-                origins[name] = "plugin manifest default";
-            }
-
-            const value = withDefaults[name];
-
-            if (value === undefined) {
-
-                if (declared.required)
-                    return { success: false, message: `Plugin '${plugin}' requires the arg '${name}'.` };
-
-                continue;
-            }
-
-            if (!this.matchesType(value, declared.type))
-                return {
-                    success: false,
-                    message: `Arg '${name}' of '${plugin}' must be a ${declared.type}, but got ${typeof value}.`
-                };
-
-            // Checked here as well as in the validator because this is
-            // where a `${{ }}` expression has become a value.
-            if (declared.options && !declared.options.includes(value as string))
-                return {
-                    success: false,
-                    message: `Arg '${name}' of '${plugin}' is '${String(value)}', which is not one of: ` +
-                        `${declared.options.join(", ")}.`
-                };
-        }
-
-        const unknown = Object.keys(withDefaults).filter(name => !(name in schema));
-
-        // A passthrough plugin hands on what it does not recognise - see
-        // `Plugin.passthrough`. Declared args are still checked above.
-        if (unknown.length && !passthrough)
-            return {
-                success: false,
-                message: `Plugin '${plugin}' has no input named '${unknown[0]}'. ` +
-                    `It accepts: ${Object.keys(schema).join(", ") || "(none)"}.`
-            };
-
-        return { success: true, args: withDefaults, origins, scopes };
-    }
-
-    private matchesType(value: unknown, type: PluginArgSchema[string]["type"]): boolean {
-
-        switch (type) {
-
-            case "string": return typeof value === "string";
-            case "number": return typeof value === "number" && !Number.isNaN(value);
-            case "boolean": return typeof value === "boolean";
-            case "string[]": return Array.isArray(value) && value.every(item => typeof item === "string");
-            // A map, not an array or null - both are `typeof "object"`.
-            case "object": return typeof value === "object" && value !== null && !Array.isArray(value);
-
-            // A list of anything. The plugin validates the elements.
-            case "array": return Array.isArray(value);
-        }
     }
 
     private buildContext(context: TaskExecutionContext, plugin: Plugin): PluginContext {
@@ -771,146 +498,4 @@ export function uiProblemOf(ui: unknown): string | undefined {
         return "a 'json' ui needs 'content'.";
 
     return undefined;
-}
-
-/**
- * The args block: one line per arg the plugin will receive, led by a tag
- * naming its source - `task` (the caller's own `args:`; SDD merges
- * settings into the args it passes, so those arrive as the caller's),
- * `settings(ws)` / `settings(up)` (a settings.json default, workspace or
- * user profile), or `manifest` (the plugin's own default). Columns are
- * padded to line up.
- *
- * Long values are cut in the column so they do not bury the next arg.
- * What was cut is written out in full underneath, one block per clipped
- * arg.
- */
-function describeArgSources(
-    args: Record<string, unknown>,
-    origins: Record<string, string> | undefined,
-    scopes: Record<string, "workspace" | "profile"> | undefined,
-    schema: PluginArgSchema | undefined
-): string | undefined {
-
-    // An arg declared `logged: false` is left out. An arg the schema says
-    // nothing about (a `passthrough:` plugin's extras) is logged.
-    const names = Object.keys(args).filter(name => schema?.[name]?.logged !== false);
-
-    if (!names.length)
-        return undefined;
-
-    const tagFor = (name: string): string => {
-
-        const origin = origins?.[name];
-
-        if (origin === "plugin manifest default")
-            return "manifest";
-
-        if (origin?.startsWith("settings.json default"))
-            return `settings(${scopes?.[name] === "profile" ? "up" : "ws"})`;
-
-        return "task";
-    };
-
-    const tags = names.map(tagFor);
-    const tagWidth = Math.max(...tags.map(tag => tag.length));
-    const nameWidth = Math.max(...names.map(name => name.length));
-
-    const lines = names.map((name, index) =>
-        `  [${tags[index].padEnd(tagWidth)}] ${name.padEnd(nameWidth)} = ${briefValue(args[name])}`);
-
-    // Only the args the column could not hold. Asked through `clipped`
-    // rather than measured here: whitespace is collapsed before the
-    // clip, so the value's own length is not what decides.
-    const full = names
-        .filter(name => clipped(args[name]))
-        .map(name => `  ${name}:\n${indent(fullValue(args[name]))}`);
-
-    return `Args:\n${lines.join("\n")}`
-        + (full.length ? `\n\n${full.join("\n\n")}` : "");
-}
-
-/** Every line of a value pushed in, so a long one reads as one block rather than as loose output. */
-function indent(value: string): string {
-
-    return value.split("\n").map(line => `    ${line}`).join("\n");
-}
-
-/** A value as text, whole - a string as itself, anything else as JSON. */
-function fullValue(value: unknown): string {
-
-    if (typeof value === "string")
-        return value;
-
-    try {
-
-        return JSON.stringify(value, undefined, 2) ?? String(value);
-
-    } catch {
-
-        return String(value);
-    }
-}
-
-/** The four anchors, as one block. `workspaceConfig` is derived: it is always the workspace's `.eesha`. */
-function describeAnchors(context: TaskExecutionContext): string {
-
-    return describeValues("Anchors", {
-        workspaceFolder: context.workspace,
-        workspaceConfig: path.join(context.workspace, WORKFLOWS_DIR),
-        cwd: context.cwd,
-        home: context.home
-    }) ?? "Anchors: none";
-}
-
-/**
- * A named block of values, one per line, names padded so the column
- * lines up. Returns nothing for an empty map, so no heading over no rows.
- */
-function describeValues(title: string, values: Record<string, unknown>): string | undefined {
-
-    const names = Object.keys(values);
-
-    if (!names.length)
-        return undefined;
-
-    const width = Math.max(...names.map(name => name.length));
-
-    const lines = names.map(name => `  ${name.padEnd(width)} = ${briefValue(values[name])}`);
-
-    return `${title}:\n${lines.join("\n")}`;
-}
-
-/** How much of a value the provenance column holds before the rest goes underneath. */
-const VALUE_LINE = 120;
-
-/** Whether the column had to cut this value. */
-function clipped(value: unknown): boolean {
-
-    return oneLine(value).length > VALUE_LINE;
-}
-
-/** A value as one log-safe line, however long that is. */
-function oneLine(value: unknown): string {
-
-    let text: string;
-
-    try {
-
-        text = JSON.stringify(value) ?? String(value);
-
-    } catch {
-
-        text = String(value);
-    }
-
-    return text.replace(/\s+/g, " ");
-}
-
-/** A value as one short log-safe line - never the whole document. */
-function briefValue(value: unknown): string {
-
-    const line = oneLine(value);
-
-    return clipped(value) ? `${line.slice(0, VALUE_LINE)}...` : line;
 }

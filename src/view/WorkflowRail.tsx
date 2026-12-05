@@ -1,10 +1,12 @@
 import React from "react";
-
 import { RunStatus } from "../core/models/run";
 import { TaskProblem } from "../core/validation/ValidationIssue";
 import { RunGraph } from "./runGraph";
-import { Button, Chip, StatusIcon, StepTree, UiIcon } from "./ui";
+import { Button, Chip, StepTree, UiIcon } from "./ui";
 import type { StepTreeItem } from "./ui";
+import { RailIcon } from "./workflowRail/RailIcon";
+
+export { RailIcon } from "./workflowRail/RailIcon";
 
 /**
  * The pipeline as a tree - the UI library's StepTree: stage rows that
@@ -33,16 +35,6 @@ interface WorkflowRailProps {
 
     /** Absent while the run is going - nothing may be rerun under a walk in flight. */
     onRerunTask?(taskId: string, name: string, plugin?: string): void;
-}
-
-/**
- * A step's status as an icon, coloured by state - see
- * `StatusIcon`. A step not reached yet that is a gate shows the gate's
- * ring up front, so it is known before Run is pressed.
- */
-export function RailIcon({ status, gate }: { status: RunStatus; gate: boolean }) {
-
-    return <StatusIcon status={status} gate={gate} size="base" />;
 }
 
 /** A stage's id in the tree, kept apart from step ids. */

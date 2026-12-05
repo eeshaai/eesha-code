@@ -1,44 +1,39 @@
 import * as fs from "fs";
-import * as os from "os";
-import * as path from "path";
 
-import { agentRuntime, AgentSessions, coreProviders } from "../core/agent";
-import { AnswerBook, type GateCall, type PermissionGate, samePath } from "../core/agent/permissions";
-import { type HookSetting, toolHooks } from "../core/hooks/hooks";
+import { AgentSessions } from "../core/agent";
+import { AnswerBook, type PermissionGate, samePath } from "../core/agent/permissions";
+import { type HookSetting } from "../core/hooks/hooks";
 import { EnvService } from "../core/env/envService";
 import { logger } from "../core/logging/logger";
 import type { AskPermission, TurnChanges } from "../core/models/run";
 import { PluginHost } from "../core/plugins/PluginHost";
-import { buildRegistry } from "../plugins";
 import type { AiChoiceEnv } from "../chat/aiChoice";
 import type { ChatController } from "../chat/ChatController";
 import type { ChatHost, ChatNotice, ChatPermissions, PhaseOwner } from "../chat/chatHost";
 import type { ChatStore } from "../chat/chatStore";
 import { levelGate } from "../chat/permissionLevels";
-import { contentAt } from "../chat/turnSnapshot";
-import { createJail } from "../core/agent/providers/pathJail";
 import type { Background, CommandVerdict } from "./background/Background";
 import type { BackgroundAction, BackgroundItem, ChatSpecLink } from "../shared/chatMessages";
 import type { FileMatch, PathMatch } from "../shared/composeFiles";
-import { type Connectors, pathsIn } from "./connectors/Connectors";
-import { CONNECTORS_SERVER_NAME } from "./connectors/mcpBridge";
+import { type Connectors } from "./connectors/Connectors";
 import { foundOnly } from "./doctor";
 import { CLAUDE_MEMORY_ACTION, CLAUDE_MEMORY_HELD, CLAUDE_MEMORY_QUESTION, claudeWaits, memoryEnv } from "./memory/claudeMemory";
 import { saveMemoryChoices } from "./memory/config";
-import { type Memory, MEMORY_PATH, type SessionPlace } from "./memory/Memory";
+import { type Memory, type SessionPlace } from "./memory/Memory";
 import type { Skills } from "./skills/Skills";
-import { SPEC_PATH } from "../shared/specPaths";
 import { APP_INSTRUCTIONS, BACKGROUND_NOTE, connectorsNote, isKiroRuntime, KIRO_PLACE, NO_FOLDER_NOTE, standingInstructions } from "./instructions";
 import { readServerSettings } from "./settings";
-import { isInside, searchFolders } from "./folders";
 import { eeshaPath } from "./paths";
-import { type DiffFrom, KEEP_FOLDER, type PromptRequest, type ReviewFile, type ToPage, type WorkspaceLink, workspaceKey } from "./protocol";
+import { KEEP_FOLDER, type PromptRequest, type ToPage, workspaceKey } from "./protocol";
 import { readSession, rememberFolders, SavedSession, sessionBranchOf, writeSession } from "./sessions";
-import { shellEnv } from "./shellEnv";
 import { workspaceByKey } from "./workspaces";
 import { closedText } from "./worktrees";
 import type { WorktreeSetups } from "./worktreeSetup";
-import { moveToTrash } from "./storage";
+import { ownSkills, pathReferences, plugins, searchFiles, searchPaths, sessionToolHooks, sessions, workItemLink } from "./serverChatHost/sessionSetup";
+import { backgroundAct, backgroundItems, backgroundOut, checkCommand, personSent, turnOver, wentBack } from "./serverChatHost/chatBackground";
+import { mayShow, openFile, showDiff, showReview, showTurnDiff, trash } from "./serverChatHost/files";
+
+export { readShown } from "./serverChatHost/files";
 
 /**
  * How Eesha Code answers the runtime and model pickers: settings from the
@@ -154,7 +149,7 @@ export interface HostServer {
 }
 
 /** The largest file the page shows - from a thread link or the files pane. */
-const MAX_SHOWN_BYTES = 2 * 1024 * 1024;
+export const MAX_SHOWN_BYTES = 2 * 1024 * 1024;
 
 /**
  * What one chat in Eesha Code gets from the program around it - the
@@ -175,10 +170,10 @@ export class ServerChatHost implements ChatHost {
 
     readonly logPlace: string;
 
-    protected chat?: ChatController;
+    chat?: ChatController;
 
     /** The folders picked, in order - never the scratch folder. Saved in sessions/<chat id>.json. */
-    private folderList: string[];
+    folderList: string[];
 
     /** Works in scratch for good - see `SavedSession.scratch`. */
     private pinned: boolean;
@@ -187,10 +182,10 @@ export class ServerChatHost implements ChatHost {
     private scratchOf?: string;
 
     /** May also use the system temp folder - see `SavedSession.tempFolder`. */
-    private tempFolder: boolean;
+    tempFolder: boolean;
 
     /** The key of the workspace the session was started in - see `SavedSession.workspace`. */
-    private workspaceId?: string;
+    workspaceId?: string;
 
     /** Set on a phase chat - see `SavedSession.spec`. */
     private specLink?: ChatSpecLink;
@@ -198,7 +193,7 @@ export class ServerChatHost implements ChatHost {
     /** A phase chat somebody typed into - see `SavedSession.typed`. */
     private typed: boolean;
 
-    private pluginHost?: PluginHost;
+    pluginHost?: PluginHost;
 
     /**
      * A permission card added a folder while a turn ran. The runtime gets
@@ -211,14 +206,14 @@ export class ServerChatHost implements ChatHost {
      * The context-window files outside the chat's folders that the page
      * was shown, and the chat they were shown for - see {@link openFile}.
      */
-    private listedFiles: string[] = [];
-    private listedFor?: string;
+    listedFiles: string[] = [];
+    listedFor?: string;
 
     /** Our own permission check. Answers are the server's, shared by every chat. */
     readonly permissions: ChatPermissions;
 
     /** `store`: the saved values of this chat when they are not the server's own - an evaluation keeps its own. */
-    constructor(protected readonly server: HostServer, saved: SavedSession, store?: ChatStore) {
+    constructor(readonly server: HostServer, saved: SavedSession, store?: ChatStore) {
 
         this.store = store ?? server.store;
         this.logPlace = server.logPlace;
@@ -398,150 +393,56 @@ export class ServerChatHost implements ChatHost {
         return eeshaPath("scratch", this.scratchOf ?? this.chat?.chatId ?? "none");
     }
 
+    /** See plugins in serverChatHost/sessionSetup.ts. */
     plugins(): PluginHost {
-
-        if (this.pluginHost)
-            return this.pluginHost;
-
-        // The registry, with no folder open: the bundled
-        // plugins, user plugins from ~/.eesha/plugins only. Folders
-        // are read when a session starts, so a session opened after a
-        // folder change gets the new ones.
-        const { registry, failures } = buildRegistry(
-            this.server.workerPath,
-            [],
-            agentRuntime(
-                coreProviders({
-                    workspaceFolder: () => undefined,
-
-                    // The connector tools, when a connector is connected:
-                    // our own MCP server, reached through `eesha mcp`,
-                    // which passes each call to this server with the
-                    // session's id. Read when a session starts.
-                    mcpServers: () => this.hostServers(),
-
-                    // Claude's own memory, off while ours is on - see claudeMemory.ts.
-                    sessionEnv: provider => this.sessionEnv(provider),
-
-                    // The runtime's own tools the settings turn off.
-                    toolsOff: provider => readServerSettings().runtimes[provider]?.toolsOff ?? [],
-                    directories: () => this.sessionDirectories(),
-
-                    // One check per session, made when it starts: the chat
-                    // and its working folder are fixed for its life.
-                    permissions: (provider, workingDirectory) => this.gate(provider, workingDirectory)
-                }),
-                this.server.sessions),
-            { workspaceFolder: () => undefined });
-
-        for (const failure of failures)
-            logger.warning(`Eesha Code: plugin at ${failure.sourcePath} did not load: ${failure.message}`);
-
-        this.pluginHost = new PluginHost(registry);
-
-        return this.pluginHost;
+        return plugins(this);
     }
 
+    /** See sessions in serverChatHost/sessionSetup.ts. */
     sessions(): AgentSessions {
-
-        return this.server.sessions;
+        return sessions(this);
     }
 
-    /** Every folder a session of this chat may use: its folders, its scratch folder, and the system temp folder when its workspace allows it. */
-    private sessionDirectories(): string[] {
-
-        const scratch = this.scratchFolder();
-
-        fs.mkdirSync(scratch, { recursive: true });
-
-        const folders = this.folders();
-        const all = folders.includes(scratch) ? folders : [...folders, scratch];
-
-        // The workspace allowed the system temp folder when this session was made.
-        return this.tempFolder ? [...all, os.tmpdir()] : all;
+    /** See checkCommand in serverChatHost/chatBackground.ts. */
+    checkCommand(provider: string, command: string, folder: string): Promise<CommandVerdict> {
+        return checkCommand(this, provider, command, folder);
     }
 
-    /**
-     * Our permission check on a command a background job would run in
-     * `folder` - the one the session's own shell gets on `provider`: its
-     * level, the saved answers, and the session's folders.
-     */
-    async checkCommand(provider: string, command: string, folder: string): Promise<CommandVerdict> {
-
-        const gate = this.gate(provider, this.workspace() ?? folder);
-
-        if (!gate)
-            return { verdict: "deny", reason: "This session is not open in Eesha Code." };
-
-        // The person's hooks see the command itself: the runtime's own
-        // check saw only our job_start tool, which always runs.
-        const call: GateCall = { tool: "job_start", what: "command", command };
-        const decision = (await gate.beforeTool?.(call)) ?? gate.decide(call, createJail(folder, this.sessionDirectories()));
-
-        return decision.verdict === "ask" ? { verdict: "ask" }
-            : decision.verdict === "deny" ? { verdict: "deny", reason: decision.reason }
-                : { verdict: "allow" };
-    }
-
-    /** The background strip's lines - see `ChatHost.backgroundItems`. */
+    /** See backgroundItems in serverChatHost/chatBackground.ts. */
     backgroundItems(): BackgroundItem[] {
-
-        return this.chat && this.server.background ? this.server.background.items(this.chat.chatId) : [];
+        return backgroundItems(this);
     }
 
-    /** One of the background strip's buttons. Output opens the job's output file. */
+    /** See backgroundAct in serverChatHost/chatBackground.ts. */
     backgroundAct(action: BackgroundAction, id: string): void {
-
-        if (!this.chat || !this.server.background)
-            return;
-
-        const done = this.server.background.act(this.chat.chatId, action, id);
-
-        if (done.open)
-            this.openFile(done.open);
-
-        if (done.problem)
-            this.note(done.problem);
+        return backgroundAct(this, action, id);
     }
 
-    /**
-     * A turn is over - see `ChatHost.turnOver`. On the next round of the
-     * event loop, so whatever starts the chat's next turn at once (SDD's
-     * next wave) goes first.
-     */
+    /** See turnOver in serverChatHost/chatBackground.ts. */
     turnOver(): void {
-
-        const background = this.server.background;
-
-        if (background)
-            setImmediate(() => background.refresh());
+        return turnOver(this);
     }
 
-    /** A message the person sent went to the agent - see `ChatHost.personSent`. */
+    /** See personSent in serverChatHost/chatBackground.ts. */
     personSent(): void {
-
-        if (this.chat)
-            this.server.background?.personSent(this.chat.chatId);
+        return personSent(this);
     }
 
-    /** The line under a message the person sends - see `ChatHost.backgroundOut`. */
+    /** See backgroundOut in serverChatHost/chatBackground.ts. */
     backgroundOut(): string | undefined {
-
-        return this.chat ? this.server.background?.outLine(this.chat.chatId) : undefined;
+        return backgroundOut(this);
     }
 
-    /** The chat went back - see `ChatHost.wentBack`. */
+    /** See wentBack in serverChatHost/chatBackground.ts. */
     wentBack(since: number, lastKept?: number): void {
-
-        if (this.chat)
-            this.server.background?.wentBack(this.chat.chatId, since, lastKept);
+        return wentBack(this, since, lastKept);
     }
 
     /**
      * The permission check of one session of this chat: the level picked
      * for its runtime, and the server's saved answers.
      */
-    protected gate(provider: string, workingDirectory: string): PermissionGate | undefined {
+    gate(provider: string, workingDirectory: string): PermissionGate | undefined {
 
         if (!this.chat)
             return undefined;
@@ -553,31 +454,13 @@ export class ServerChatHost implements ChatHost {
             workingFolder: workingDirectory,
             book: this.server.answers,
             addFolder: folder => this.addFolderFromCard(folder),
-            ...this.sessionToolHooks(provider, workingDirectory)
+            ...sessionToolHooks(this, provider, workingDirectory)
         });
     }
 
-    /**
-     * The person's `beforeTool` and `afterTool` hooks for a session of
-     * this chat. The list is read on every call, so a change on the
-     * settings page holds at once, a running session included. Empty when
-     * the server has no hooks.
-     */
+    /** See sessionToolHooks in serverChatHost/sessionSetup.ts. */
     protected sessionToolHooks(provider: string, workingDirectory: string): Pick<PermissionGate, "beforeTool" | "afterTool"> {
-
-        const chat = this.chat;
-
-        if (!chat || !this.server.hooks)
-            return {};
-
-        return toolHooks(() => this.server.hooks?.() ?? [], () => ({
-            chatId: chat.chatId,
-            title: chat.title(),
-            ...(this.workspaceName() ? { workspace: this.workspaceName() } : {}),
-            folder: workingDirectory,
-            runtime: provider,
-            env: shellEnv
-        }));
+        return sessionToolHooks(this, provider, workingDirectory);
     }
 
     /** The name of the workspace this chat is in, if any. */
@@ -603,25 +486,9 @@ export class ServerChatHost implements ChatHost {
     }
 
     /** What is added to the runtime's environment: Claude's own memory, off while ours is on - see claudeMemory.ts. */
-    protected sessionEnv(provider: string): Record<string, string> {
+    sessionEnv(provider: string): Record<string, string> {
 
         return memoryEnv(provider, this.server.memory.choices());
-    }
-
-    /** The MCP servers Eesha Code adds to a session - see `ProviderDeps.mcpServers`. */
-    private hostServers(): Record<string, unknown> {
-
-        if (!this.chat)
-            return {};
-
-        const servers: Record<string, unknown> = {};
-
-        // One server for all of them: the connectors' tools, the memory's,
-        // the background ones and skill_read.
-        if (this.server.connectors.connected() || this.ownMemory() || this.server.background?.tools().length || this.ownSkills())
-            servers[CONNECTORS_SERVER_NAME] = { command: process.execPath, args: [this.server.cliPath, "mcp", "--chat", this.chat.chatId] };
-
-        return servers;
     }
 
     /**
@@ -645,7 +512,7 @@ export class ServerChatHost implements ChatHost {
             this.folderList.length ? undefined : NO_FOLDER_NOTE
         ].filter(Boolean).join("\n\n");
         const standing = standingInstructions(this.folderList, provider, readServerSettings().runtimes[provider]);
-        const link = this.link();
+        const link = workItemLink(this);
         const line = link
             ? `This workspace is for ${link.kind === "workitem" ? "Azure DevOps work item" : "GitHub issue"} ${link.id} - ${link.title}${link.url ? ` - ${link.url}` : ""}. `
                 + `Read it with the ${link.connector === "ado" ? "ado" : "gh"} tools when the task needs its details.`
@@ -660,13 +527,9 @@ export class ServerChatHost implements ChatHost {
         return [app, standing, line, skills, memory].filter(Boolean).join("\n\n") || undefined;
     }
 
-    /**
-     * Whether this session gets the skill_read tool: there is at least
-     * one skill in its folders or the home folder.
-     */
+    /** See ownSkills in serverChatHost/sessionSetup.ts. */
     ownSkills(): boolean {
-
-        return !!this.server.skills && this.server.skills.any(this.memoryPlace().folders);
+        return ownSkills(this);
     }
 
     /**
@@ -722,90 +585,19 @@ export class ServerChatHost implements ChatHost {
         return "problem" in saved ? saved.problem : undefined;
     }
 
-    /**
-     * The work item or issue of the workspace this session is in - the one
-     * it recorded. A session in no workspace has none, even in a
-     * workspace's main folder.
-     */
-    private link(): WorkspaceLink | undefined {
-
-        if (this.inScratch())
-            return undefined;
-
-        return this.workspaceId ? workspaceByKey(this.store, this.workspaceId)?.link : undefined;
+    /** See searchPaths in serverChatHost/sessionSetup.ts. */
+    searchPaths(path: readonly string[], query: string, refresh?: boolean): Promise<PathMatch[]> {
+        return searchPaths(this, path, query, refresh);
     }
 
-    /** The rows for a `>` path being typed - see `Connectors.search`. */
-    async searchPaths(path: readonly string[], query: string, refresh?: boolean): Promise<PathMatch[]> {
-
-        const memory = this.server.memory;
-
-        // `>memory>...`: the saved memories this session can use.
-        if (path[0]?.toLowerCase() === MEMORY_PATH)
-            return memory.search(path.slice(1), query, this.memoryPlace());
-
-        // `>spec>...`: the specs of this session's workspace.
-        if (path[0]?.toLowerCase() === SPEC_PATH)
-            return await this.server.specPaths?.(this.workspaceId, path, query) ?? [];
-
-        const link = this.link();
-        const rows = await this.server.connectors.search(path, query, { ...(refresh ? { refresh } : {}), ...(link ? { link } : {}) });
-
-        if (path.length)
-            return rows;
-
-        // The first level: memory beside the connectors. With no
-        // connector, their "connect one" row gives way to it.
-        const own = [...memory.rootRow(query), ...await this.server.specPaths?.(this.workspaceId, [], query) ?? []];
-
-        return own.length ? [...rows.filter(row => !row.disabled), ...own] : rows;
+    /** See pathReferences in serverChatHost/sessionSetup.ts. */
+    pathReferences(text: string): Promise<{ lines: string[]; note?: string }> {
+        return pathReferences(this, text);
     }
 
-    /**
-     * One line per `>` path in a message - see `Connectors.references`.
-     * A `>memory>level>id` path is read here: it is this session's own.
-     */
-    async pathReferences(text: string): Promise<{ lines: string[]; note?: string }> {
-
-        const found = await this.server.connectors.references(text);
-        const lines = [...found.lines];
-        const problems: string[] = [];
-
-        for (const path of pathsIn(text)) {
-
-            // `>spec>name>design`: the document's path, for the agent to read.
-            if (path[0]?.toLowerCase() === SPEC_PATH) {
-
-                const one = await this.server.specReference?.(this.workspaceId, path);
-
-                if (one?.line)
-                    lines.push(one.line);
-                else if (one?.problem)
-                    problems.push(`>${path.join(">")}: ${one.problem}`);
-
-                continue;
-            }
-
-            if (path[0]?.toLowerCase() !== MEMORY_PATH)
-                continue;
-
-            const one = this.server.memory.reference(path.slice(1), this.memoryPlace());
-
-            if (one.line)
-                lines.push(one.line);
-            else if (one.problem)
-                problems.push(`>${path.join(">")}: ${one.problem}`);
-        }
-
-        const note = [found.note, problems.length ? `Sent as plain text - ${problems.join("; ")}.` : undefined].filter(Boolean).join(" ");
-
-        return { lines, ...(note ? { note } : {}) };
-    }
-
-    /** Over every folder of the chat, not only the working one. */
+    /** See searchFiles in serverChatHost/sessionSetup.ts. */
     searchFiles(_root: string, query: string): Promise<FileMatch[]> {
-
-        return searchFolders(this.folders(), query);
+        return searchFiles(this, _root, query);
     }
 
     note(text: string): void {
@@ -851,143 +643,34 @@ export class ServerChatHost implements ChatHost {
         return answer === action;
     }
 
-    /**
-     * Shows a file the thread links to, in the page. Only a file inside
-     * the chat's folders or its scratch folder: the link is in text the
-     * agent wrote, and could name any path.
-     *
-     * `listed`: a file the runtime's context window lists - see
-     * `ChatHost.openFile`. Shown wherever it is, and remembered, so the
-     * tab that shows it can read it again (see {@link mayShow}).
-     */
+    /** See openFile in serverChatHost/files.ts. */
     openFile(file: string, listed = false): void {
-
-        if (!this.chat)
-            return;
-
-        const chat = this.chat;
-
-        const root = this.inScratch() ? this.scratchFolder() : this.folderList[0];
-
-        const absolute = path.resolve(root, file);
-
-        const allowed = listed || [...this.folderList, this.scratchFolder()].some(folder => isInside(folder, absolute));
-
-        if (!allowed)
-            return this.server.toPage(chat, { type: "eesha.file", path: file, problem: "Only files inside this session's workspace open here." });
-
-        if (listed) {
-
-            // Another chat is on this tab now: what the last one was shown is not this one's.
-            if (this.listedFor !== chat.chatId)
-                this.listedFiles = [];
-
-            this.listedFor = chat.chatId;
-
-            if (!this.listedFiles.some(one => samePath(one, absolute)))
-                this.listedFiles.push(absolute);
-        }
-
-        const read = readShown(absolute);
-
-        this.server.toPage(chat, "text" in read
-            ? { type: "eesha.file", path: absolute, text: read.text }
-            : { type: "eesha.file", path: file, problem: read.problem });
+        return openFile(this, file, listed);
     }
 
-    /**
-     * Whether the page may read this file although it is outside the
-     * chat's folders: only a context-window file this chat was already
-     * shown - see {@link openFile}. `absolute` is a full, resolved path.
-     */
+    /** See mayShow in serverChatHost/files.ts. */
     mayShow(absolute: string): boolean {
-
-        return this.listedFor !== undefined
-            && this.listedFor === this.chat?.chatId
-            && this.listedFiles.some(one => samePath(one, absolute));
+        return mayShow(this, absolute);
     }
 
-    /** Before the turn against the file as it is now - deleted and not put back, an empty right side. */
-    async showDiff(changed: Omit<TurnChanges, "files">, file: string, absolute: string): Promise<void> {
-
-        if (!this.chat)
-            return;
-
-        this.server.toPage(this.chat, { type: "eesha.diff", ...await this.diffOf(changed, file, absolute), from: diffFrom(changed, file) });
+    /** See showDiff in serverChatHost/files.ts. */
+    showDiff(changed: Omit<TurnChanges, "files">, file: string, absolute: string): Promise<void> {
+        return showDiff(this, changed, file, absolute);
     }
 
-    /** One turn's own change to the file, from its two snapshots - the changed-files panel. */
-    async showTurnDiff(changed: Omit<TurnChanges, "files">, file: string): Promise<void> {
-
-        if (!this.chat)
-            return;
-
-        this.server.toPage(this.chat, { type: "eesha.diff", ...await this.diffOf(changed, file), turn: true, from: diffFrom(changed, file) });
+    /** See showTurnDiff in serverChatHost/files.ts. */
+    showTurnDiff(changed: Omit<TurnChanges, "files">, file: string): Promise<void> {
+        return showTurnDiff(this, changed, file);
     }
 
-    /** Review all: every file the turn changed, in one window. */
-    async showReview(files: { changed: TurnChanges; file: string; absolute: string }[]): Promise<void> {
-
-        if (!this.chat)
-            return;
-
-        const shown: ReviewFile[] = [];
-
-        for (const { changed, file, absolute } of files)
-            shown.push({
-                ...await this.diffOf(changed, file, absolute),
-                file,
-                status: changed.files.find(one => one.path === file)?.status ?? "modified",
-                changed
-            });
-
-        this.server.toPage(this.chat, { type: "eesha.review", files: shown });
+    /** See showReview in serverChatHost/files.ts. */
+    showReview(files: { changed: TurnChanges; file: string; absolute: string }[]): Promise<void> {
+        return showReview(this, files);
     }
 
-    /**
-     * One file before the turn and now, as the page shows it. With no
-     * `absolute`: before the turn and right after it, from the turn's
-     * own snapshot.
-     */
-    private async diffOf(changed: Omit<TurnChanges, "files">, file: string, absolute?: string): Promise<{ path: string; before?: string; after: string; binary?: boolean }> {
-
-        // With several folders, the dialog says which repository the file is in.
-        const label = this.folderList.length > 1 ? `${path.basename(changed.root)}/${file}` : file;
-
-        const before = await contentAt(changed.root, changed.before, file);
-
-        let after: Buffer | undefined;
-
-        if (absolute === undefined)
-            after = await contentAt(changed.root, changed.after, file);
-
-        else
-            try {
-
-                after = fs.readFileSync(absolute);
-
-            } catch {
-
-                // Deleted.
-            }
-
-        if ((before && isBinary(before)) || (after && isBinary(after)))
-            return { path: label, after: "", binary: true };
-
-        return {
-            path: label,
-            ...(before ? { before: before.toString("utf8") } : {}),
-            after: after?.toString("utf8") ?? ""
-        };
-    }
-
-    /**
-     * A file the turn added, undone: moved to ~/.eesha/trash, not
-     * deleted.
-     */
-    async trash(absolute: string): Promise<void> {
-
-        await moveToTrash(absolute);
+    /** See trash in serverChatHost/files.ts. */
+    trash(absolute: string): Promise<void> {
+        return trash(this, absolute);
     }
 
     /** A chat with no tab open is waiting: every open tab is told, with a way to open it. */
@@ -1085,44 +768,4 @@ export class ServerChatHost implements ChatHost {
 
         this.server.notify(chat, notice);
     }
-}
-
-/**
- * A file's text, for the page to show - a thread link or the files pane.
- * Not a folder, not past 2 MB, not binary; each says why it is not shown.
- */
-export function readShown(absolute: string): { text: string } | { problem: string } {
-
-    try {
-
-        const stat = fs.statSync(absolute);
-
-        if (!stat.isFile())
-            return { problem: "Not a file." };
-
-        if (stat.size > MAX_SHOWN_BYTES)
-            return { problem: `Too large to show here (${Math.round(stat.size / 1024)} KB). Open it in your editor: ${absolute}` };
-
-        const bytes = fs.readFileSync(absolute);
-
-        return isBinary(bytes)
-            ? { problem: `Not a text file. Open it in another program: ${absolute}` }
-            : { text: bytes.toString("utf8") };
-
-    } catch (error) {
-
-        return { problem: (error as Error).message };
-    }
-}
-
-/** Where a turn's diff came from, for the page's address. */
-function diffFrom(changed: { root: string; before: string; after: string }, file: string): DiffFrom {
-
-    return { root: changed.root, before: changed.before, after: changed.after, file };
-}
-
-/** A NUL byte in the first 8 KB: not text. */
-function isBinary(bytes: Buffer): boolean {
-
-    return bytes.subarray(0, 8192).includes(0);
 }

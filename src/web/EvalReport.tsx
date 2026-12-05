@@ -2,8 +2,11 @@ import React, { useEffect, useState } from "react";
 
 import { API, type EvalReport as Report, type EvalVariantReport, type EvalView } from "../server/protocol";
 import { bridge } from "./bridge";
-import { comparable, costIn, costText, countText, type EvalTotals, findingRows, lowestOf, sizeText, timeText, totalsOf } from "./evalNumbers";
+import { comparable, costIn, costText, countText, type EvalTotals, lowestOf, sizeText, timeText, totalsOf } from "./evalNumbers";
 import { setupLine } from "./EvalVariantFields";
+import { FindingsTable } from "./evalReport/FindingsTable";
+import { TimeCard } from "./evalReport/TimeCard";
+import { FilesTable } from "./evalReport/FilesTable";
 
 /*
  * The Evaluator's report - `/eval/<name>?view=report`. One column per
@@ -19,15 +22,6 @@ import { setupLine } from "./EvalVariantFields";
 
 /** How often the numbers are read again while a variant works. */
 const REFRESH_MS = 10_000;
-
-/** The files table shows this many rows; the rest are counted. */
-const FILES_SHOWN = 200;
-
-/** The findings table shows this many rows; the rest are counted. */
-const FINDINGS_SHOWN = 200;
-
-/** How many of the slowest calls a variant's card lists. */
-const SLOWEST = 5;
 
 export default function EvalReport({ shown }: { shown: EvalView }): React.JSX.Element {
 
@@ -274,180 +268,4 @@ function filesCell(numbers: EvalVariantReport): string {
     return numbers.files.length
         ? `${numbers.files.length} (${count("added")} added, ${count("modified")} changed, ${count("deleted")} deleted)`
         : "0";
-}
-
-/** One variant's time by kind of tool call, and its slowest single calls. */
-function TimeCard({ name, totals }: { name: string; totals: EvalTotals }): React.JSX.Element {
-
-    const rest = Math.max(0, totals.ms - totals.toolMs);
-
-    const lines = [
-        ...totals.tools.map(tool => ({
-            label: tool.tool,
-            ms: tool.ms,
-            facts: `${tool.calls} ${tool.calls === 1 ? "call" : "calls"}${tool.failed ? `, ${tool.failed} failed` : ""}`,
-            calls: totals.calls.filter(call => call.kind === tool.tool)
-        })),
-        { label: "Rest: model and runtime", ms: rest, facts: "", calls: [] }
-    ];
-
-    const longest = Math.max(1, ...lines.map(line => line.ms));
-    const slowest = totals.calls.slice(0, SLOWEST);
-
-    const row = (line: typeof lines[number]) => (
-        <>
-            <span className="evals__bar-label" title={line.label}>{line.label}</span>
-            <span className="evals__bar-track"><span className="evals__bar-fill" style={{ width: `${Math.round(line.ms / longest * 100)}%` }} /></span>
-            <span className="evals__bar-time">{timeText(line.ms)}</span>
-            <span className="evals__bar-facts">{line.facts}</span>
-        </>
-    );
-
-    return (
-        <section className="evals__card" aria-label={`${name}: where the time went`}>
-            <h3>{name}</h3>
-
-            {!totals.turns
-                ? <p className="evals__note">Nothing sent yet.</p>
-                : (
-                    <>
-                        <ul className="evals__bars">
-                            {lines.map(line => (
-                                <li key={line.label}>
-                                    {line.calls.length
-                                        ? (
-                                            <details className="evals__kind">
-                                                <summary className="evals__bar-row">{row(line)}</summary>
-                                                <ol className="evals__slowest">
-                                                    {line.calls.map((call, index) => (
-                                                        <li key={index}>
-                                                            <span className="evals__bar-time">{timeText(call.ms)}</span>
-                                                            <span className="evals__slowest-title" title={call.title}>{call.failed ? "failed · " : ""}{call.title}</span>
-                                                        </li>
-                                                    ))}
-                                                </ol>
-                                            </details>
-                                        )
-                                        : <div className="evals__bar-row">{row(line)}</div>}
-                                </li>
-                            ))}
-                        </ul>
-
-                        {slowest.length
-                            ? (
-                                <>
-                                    <h4>Slowest calls</h4>
-                                    <ol className="evals__slowest">
-                                        {slowest.map((call, index) => (
-                                            <li key={index}>
-                                                <span className="evals__bar-time">{timeText(call.ms)}</span>
-                                                <span className="evals__slowest-title" title={call.title}>{call.title}</span>
-                                            </li>
-                                        ))}
-                                    </ol>
-                                </>
-                            )
-                            : null}
-                    </>
-                )}
-        </section>
-    );
-}
-
-/**
- * What the variants listed, side by side: one row per place in the code,
- * one cell per variant. It shows who listed what. It does not say which
- * finding is right - a place only one variant listed can be the real one.
- */
-function FindingsTable({ names, all }: { names: readonly string[]; all: readonly (EvalTotals["findings"])[] }): React.JSX.Element {
-
-    const rows = findingRows(all);
-    const silent = names.filter((_name, index) => all[index] === undefined);
-
-    return (
-        <>
-            {silent.length
-                ? <p className="evals__note" title="It was not asked for one, has not finished, or did not write it in the form asked.">No list from: {silent.join(", ")}.</p>
-                : null}
-
-            {!rows.length
-                ? <p className="evals__note">Every variant that wrote a list said it found nothing.</p>
-                : (
-                    <div className="evals__table-wrap">
-                        <table className="evals__table evals__table--findings">
-                            <thead>
-                                <tr>
-                                    <th scope="col">File and line</th>
-                                    <th scope="col">Listed by</th>
-                                    {names.map(name => <th scope="col" key={name}>{name}</th>)}
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {rows.slice(0, FINDINGS_SHOWN).map(row => (
-                                    <tr key={`${row.file}:${row.line}`}>
-                                        <th scope="row" title={row.file}>{row.file}{row.line ? `:${row.line}` : ""}</th>
-                                        <td>{row.found} of {names.length}</td>
-                                        {row.cells.map((cell, index) => (
-                                            <td key={names[index]}>
-                                                {cell
-                                                    ? <>{cell.severity ? <span className={`evals__severity evals__severity--${cell.severity}`}>{cell.severity}</span> : null} {cell.problem}</>
-                                                    : null}
-                                            </td>
-                                        ))}
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                )}
-
-            {rows.length > FINDINGS_SHOWN ? <p className="evals__note">{rows.length - FINDINGS_SHOWN} more rows are not listed.</p> : null}
-        </>
-    );
-}
-
-/** Every changed file as a row, one cell per variant: what that variant did to it. */
-function FilesTable({ rows, inGit }: { rows: readonly EvalVariantReport[]; inGit: boolean }): React.JSX.Element {
-
-    if (!inGit)
-        return <p className="evals__note">Not in git: no list of changed files.</p>;
-
-    const paths = [...new Set(rows.flatMap(row => (row.files ?? []).map(file => file.path)))].sort((left, right) => left.localeCompare(right));
-    const problems = rows.filter(row => row.filesProblem);
-
-    return (
-        <>
-            {problems.map(row => <p className="evals__problem" key={row.name}>{row.name}: its changed files could not be read. {row.filesProblem}</p>)}
-
-            {!paths.length
-                ? <p className="evals__note">No copy differs from where it started.</p>
-                : (
-                    <div className="evals__table-wrap">
-                        <table className="evals__table evals__table--files">
-                            <thead>
-                                <tr>
-                                    <th scope="col">File</th>
-                                    {rows.map(row => <th scope="col" key={row.name}>{row.name}</th>)}
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {paths.slice(0, FILES_SHOWN).map(path => (
-                                    <tr key={path}>
-                                        <th scope="row" title={path}>{path}</th>
-                                        {rows.map(row => {
-
-                                            const status = row.files?.find(file => file.path === path)?.status;
-
-                                            return <td key={row.name} className={status ? `evals__file evals__file--${status}` : "evals__file"}>{status === "modified" ? "changed" : status ?? ""}</td>;
-                                        })}
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                )}
-
-            {paths.length > FILES_SHOWN ? <p className="evals__note">{paths.length - FILES_SHOWN} more files are not listed.</p> : null}
-        </>
-    );
 }

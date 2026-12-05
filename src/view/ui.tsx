@@ -7,14 +7,13 @@
  * have to resolve all of them. Importing file by file bundles only what
  * is named here - and only those components' stylesheets.
  */
-import React from "react";
 
-import { EmptyState } from "../../SubModules/ui-lib/src/components/primitives/EmptyState/EmptyState";
-import { Icon } from "../../SubModules/ui-lib/src/components/primitives/Icon/Icon";
-import type { IconProps, IconName } from "../../SubModules/ui-lib/src/components/primitives/Icon/Icon";
-
+import type { IconName } from "../../SubModules/ui-lib/src/components/primitives/Icon/Icon";
 import { RunStatus } from "../core/models/run";
-import { statusClass, statusIcon } from "./templates/statusGlyphs";
+
+export { EmptyNote, splitNote } from "./ui/EmptyNote";
+export { UiIcon } from "./ui/UiIcon";
+export { StatusIcon } from "./ui/StatusIcon";
 
 export { Button } from "../../SubModules/ui-lib/src/components/primitives/Button/Button";
 export { Input } from "../../SubModules/ui-lib/src/components/primitives/Input/Input";
@@ -122,64 +121,6 @@ export type { IconName };
 export type { AgentModeOption, ModelOption, ProviderPart, PromptInputReference, PromptInputAttachment, ToolOption, McpServerOption, MentionMenuItem, PromptCommandOption, FileMentionOption, PathMentionOption, GrammarChecker, GrammarSuggestion } from "../../SubModules/ui-lib/src/components/agent/PromptInput/PromptInput";
 export type { ToolSelection } from "../../SubModules/ui-lib/src/components/agent/PromptInput/PromptInputContext";
 
-/**
- * A pane or tab with nothing in it yet, as the library's EmptyState.
- *
- * The panels' empty texts are one sentence, most of them "What - why"
- * ("Nothing yet - runs of this workflow show up here once it has run").
- * The part before " - " (or before the first full stop) becomes the
- * title and the rest the description, so a call site passes one sentence.
- */
-export function EmptyNote({ text, icon = "inbox", className }: { text: string; icon?: IconName; className?: string }) {
-
-    const [title, rest] = splitNote(text);
-
-    return (
-        <EmptyState
-            icon={icon}
-            title={title}
-            description={rest}
-            className={"empty-note" + (className ? " " + className : "")} />
-    );
-}
-
-/** "What - why" or "What. Why." into its two parts; a text with neither is all title. */
-export function splitNote(text: string): [string, string | undefined] {
-
-    const trimmed = text.trim();
-
-    const dash = trimmed.indexOf(" - ");
-    const stop = trimmed.search(/\.\s/);
-
-    const cut = dash >= 0 ? dash : stop;
-
-    if (cut < 0)
-        return [trimmed.replace(/\.$/, ""), undefined];
-
-    const rest = trimmed.slice(cut + (dash >= 0 ? 3 : 1)).trim();
-
-    return [trimmed.slice(0, cut).replace(/\.$/, ""), rest.charAt(0).toUpperCase() + rest.slice(1)];
-}
-
-/**
- * An icon that is only decoration, in a span the panels style by its
- * class. The button's own text or aria-label names it. `variant` picks the
- * stroked (default) or filled drawing.
- */
-export function UiIcon({ name, size = "sm", variant, className }: {
-    name: IconName;
-    size?: IconProps["size"];
-    variant?: IconProps["variant"];
-    className?: string;
-}) {
-
-    return (
-        <span className={"ui-icon" + (className ? " " + className : "")} aria-hidden="true">
-            <Icon iconName={name} size={size} variant={variant} />
-        </span>
-    );
-}
-
 /** The library Badge colour for a run status. */
 export function statusBadge(status: RunStatus): "secondary" | "info" | "success" | "danger" | "warning" {
 
@@ -190,23 +131,4 @@ export function statusBadge(status: RunStatus): "secondary" | "info" | "success"
         case RunStatus.Waiting: return "warning";
         default: return "secondary";
     }
-}
-
-/**
- * A step's or run's status as a coloured, filled icon. `gate` marks a
- * step not reached yet that will stop for approval, so it is known before
- * Run is pressed.
- */
-export function StatusIcon({ status, gate = false, size = "sm", className }: {
-    status: RunStatus;
-    gate?: boolean;
-    size?: IconProps["size"];
-    className?: string;
-}) {
-
-    const pendingGate = gate && status === RunStatus.Pending;
-    const name = pendingGate ? "gate-ahead" : statusIcon(status);
-    const tone = pendingGate ? "waiting" : statusClass(status);
-
-    return <UiIcon name={name} size={size} variant="filled" className={`status-icon status-icon--${tone}` + (className ? " " + className : "")} />;
 }

@@ -1,10 +1,15 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
-import { type ChangePeekAction, type CodeDiffAction, type CodeDiffChange, codeDiffChanges, EditorIconButton, type EditorDiffText, SegmentSwitch } from "../view/ui";
+import { type ChangePeekAction, type CodeDiffAction, type CodeDiffChange, codeDiffChanges, type EditorDiffText } from "../view/ui";
 import { spaceOnlyLines } from "../view/diff/lineDiff";
 import { diffStamp, type PickedLines } from "../view/diff/partApply";
 import type { GitAction, GitDiffAsk } from "../server/protocol";
-import { changeCountText, spaceOnlyText, stepChange } from "./diffTabs";
+import { stepChange } from "./diffTabs";
+
+export { LayoutSwitch } from "./diffParts/LayoutSwitch";
+export { SpaceSwitch } from "./diffParts/SpaceSwitch";
+export { ChangeArrows } from "./diffParts/ChangeArrows";
+export { DiffNav } from "./diffParts/DiffNav";
 
 /*
  * What every diff tab's head shares - the arrows to the previous and next
@@ -13,8 +18,6 @@ import { changeCountText, spaceOnlyText, stepChange } from "./diffTabs";
  * diff: Stage block, Revert block, Unstage block, and the AI diff's
  * Revert block. The library draws them; this file says what each does.
  */
-
-type DiffLayout = "inline" | "split";
 
 /** Why a button that changes files is off. */
 export const AGENT_WORKS = "The agent is working: git steps wait until it stops.";
@@ -30,81 +33,6 @@ export interface DiffSides {
     binary?: boolean;
 
     tooLarge?: boolean;
-}
-
-/** Side by side or inline, as two icons. Their words are their names and tooltips. */
-export function LayoutSwitch({ layout, onLayout }: { layout: DiffLayout; onLayout(layout: DiffLayout): void }) {
-
-    return (
-        <SegmentSwitch
-            label="Diff layout"
-            value={layout}
-            options={[
-                { value: "split", text: "Side by side", icon: "side-by-side" },
-                { value: "inline", text: "Inline", icon: "inline" }
-            ]}
-            onChange={onLayout} />
-    );
-}
-
-/** The switch that hides lines which differ only in spaces at their start or end. Pressed while they are hidden. */
-export function SpaceSwitch({ on, onChange }: { on: boolean; onChange(on: boolean): void }) {
-
-    return (
-        <EditorIconButton
-            icon="whitespace"
-            pressed={on}
-            label={on ? "Space-only changes are hidden. Click to show them" : "Hide changes that are only spaces"}
-            onClick={() => onChange(!on)} />
-    );
-}
-
-/**
- * The previous and next arrows. Alt+F5 and Shift+Alt+F5 do the same while
- * the cursor is in this tab, or nowhere in particular (a click on the
- * diff's text leaves it nowhere).
- */
-export function ChangeArrows({ count, onStep, previous = "Previous change (Shift+Alt+F5)", next = "Next change (Alt+F5)" }: {
-    count: number;
-    onStep(by: 1 | -1): void;
-    previous?: string;
-    next?: string;
-}) {
-
-    const mark = useRef<HTMLSpanElement>(null);
-    const step = useRef(onStep);
-
-    step.current = onStep;
-
-    useEffect(() => {
-
-        const onKey = (event: KeyboardEvent) => {
-
-            if (event.key !== "F5" || !event.altKey || event.ctrlKey || event.metaKey)
-                return;
-
-            const view = mark.current?.closest(".ee-editor-view");
-            const target = event.target instanceof Node ? event.target : null;
-
-            if (!view || !(target === document.body || (target && view.contains(target))))
-                return;
-
-            event.preventDefault();
-            step.current(event.shiftKey ? -1 : 1);
-        };
-
-        document.addEventListener("keydown", onKey);
-
-        return () => document.removeEventListener("keydown", onKey);
-    }, []);
-
-    return (
-        <>
-            <span ref={mark} hidden />
-            <EditorIconButton icon="arrow-up" label={previous} disabled={!count} onClick={() => onStep(-1)} />
-            <EditorIconButton icon="arrow-down" label={next} disabled={!count} onClick={() => onStep(1)} />
-        </>
-    );
 }
 
 /** A change picked by the arrows or a click. A new `at` scrolls to it; a click keeps the old `at`, so the diff stays where it is. */
@@ -152,39 +80,6 @@ export function useSpaceOnly(sides: DiffSides | undefined, on: boolean): number 
     return useMemo(
         () => on && sides && !sides.binary && !sides.tooLarge ? spaceOnlyLines(sides.before ?? "", sides.after) : 0,
         [sides, on]);
-}
-
-/**
- * The head's pieces for a diff: how many space-only lines are hidden, the
- * arrows with "1 of 3", and the space-only switch. Nothing about changes
- * when the diff has none.
- */
-export function DiffNav({ count, focused, onStep, spaces, ignoreSpace, onIgnoreSpace }: {
-    count: number;
-    focused?: number;
-    onStep(by: 1 | -1): void;
-    /** Lines hidden because they differ only in spaces. */
-    spaces: number;
-    ignoreSpace: boolean;
-    onIgnoreSpace(on: boolean): void;
-}) {
-
-    return (
-        <>
-            {ignoreSpace && spaces ? <span>{spaceOnlyText(spaces)}</span> : null}
-            {count
-                ? (
-                    // The words go before the arrows: the head lines up on the right, so words that change
-                    // length ("4 changes", "1 of 4") would move the arrows under the mouse.
-                    <>
-                        <span>{changeCountText(focused, count)}</span>
-                        <ChangeArrows count={count} onStep={onStep} />
-                    </>
-                )
-                : null}
-            <SpaceSwitch on={ignoreSpace} onChange={onIgnoreSpace} />
-        </>
-    );
 }
 
 /** What the change buttons need from their tab. */

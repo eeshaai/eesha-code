@@ -1,8 +1,8 @@
-import React, { useCallback, useEffect, useState } from "react";
-
-import { Button, ChoiceButtons, ConfirmModal, Input, Modal, Select, Textarea, Toggle } from "../view/ui";
-import { API, type ConnectorAccess, type MemoryChoices, type MemoryEdit, type MemoryGroup, type MemoryLevel, type MemoryRow, type MemoryView } from "../server/protocol";
+import { useCallback, useEffect, useState } from "react";
+import { Button, ChoiceButtons, ConfirmModal, Input, Modal, Select, Textarea } from "../view/ui";
+import { API, type MemoryEdit, type MemoryGroup, type MemoryLevel, type MemoryRow, type MemoryView } from "../server/protocol";
 import { bridge } from "./bridge";
+import { MemoryChoicesList } from "./memoryPage/MemoryChoicesList";
 
 /*
  * The Memory section of Settings, one page: under its intro, the memory
@@ -17,23 +17,11 @@ import { bridge } from "./bridge";
  * marks (`memory:settings`, `memory:add`) for the settings search.
  */
 
-const ACCESS: { value: ConnectorAccess; label: string }[] = [
-    { value: "off", label: "Off" },
-    { value: "read", label: "Read" },
-    { value: "write", label: "Read and write" }
-];
-
 const LEVELS: { value: MemoryLevel; label: string }[] = [
     { value: "global", label: "Global" },
     { value: "workspace", label: "A workspace" },
     { value: "folder", label: "A folder" }
 ];
-
-const ACCESS_WORDS: Record<ConnectorAccess, string> = {
-    off: "Memory is off: no session gets it.",
-    read: "The agent may read the memory. It may not change it.",
-    write: "The agent may read the memory, and save, change and delete memories."
-};
 
 /**
  * The memory last shown. A move to another Settings section has no page
@@ -338,35 +326,5 @@ export default function MemoryPage() {
                 )
                 : null}
         </div>
-    );
-}
-
-/** The memory settings, under the Memory page's intro. Each one is saved at once. */
-function MemoryChoicesList({ choices, busy, onChange }: { choices: MemoryChoices; busy: boolean; onChange(choices: Partial<MemoryChoices>): void }) {
-
-    return (
-        <ul className="eesha-memory__choices">
-            <li>
-                <span>
-                    <strong>What the agent may do</strong>
-                    <span className="ee-settings__quiet"> - {ACCESS_WORDS[choices.access]}</span>
-                </span>
-                <ChoiceButtons label="What the agent may do with the memory" options={ACCESS} value={choices.access} disabled={busy} onChange={access => onChange({ access })} />
-            </li>
-            <li>
-                <span id="eesha-memory-ask">
-                    <strong>Ask me before the agent saves, changes or deletes a memory</strong>
-                    <span className="ee-settings__quiet"> - Off: it does it and shows a short notice.</span>
-                </span>
-                <Toggle size="sm" checked={choices.askOnSave} disabled={busy || choices.access !== "write"} aria-labelledby="eesha-memory-ask" onChange={askOnSave => onChange({ askOnSave })} />
-            </li>
-            <li>
-                <span id="eesha-memory-claude">
-                    <strong>Turn off Claude Code's own memory in Eesha Code's sessions</strong>
-                    <span className="ee-settings__quiet"> - Needed while memory is on: a Claude session will not start without it. Claude Code in your terminal keeps its own memory.</span>
-                </span>
-                <Toggle size="sm" checked={choices.claudeMemoryOff} disabled={busy} aria-labelledby="eesha-memory-claude" onChange={claudeMemoryOff => onChange({ claudeMemoryOff })} />
-            </li>
-        </ul>
     );
 }

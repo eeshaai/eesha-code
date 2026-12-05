@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 
-import { type MenuEntry, SessionDot, type SessionGroup, SessionList, type SessionRow } from "../view/ui";
+import { type MenuEntry, type SessionGroup, SessionList, type SessionRow } from "../view/ui";
 import { API, type ChatMark, type ChatRow, type KiroRow, newestAt, type SpecExplorerView, type Workspace, workspaceKey } from "../server/protocol";
 import { bridge } from "./bridge";
 import { type Aliases, chatsIn, folded } from "./chatGroups";
@@ -11,6 +11,8 @@ import SideView, { type SideViewAction } from "./SideView";
 import { askText, countsLine, type ListedSpec, workItemFacts } from "./sideViewFacts";
 import { useShownPlace } from "./WorkspacePicker";
 import { dueText } from "../view/chat/BackgroundStrip";
+
+export { StateDot } from "./chatList/StateDot";
 
 /*
  * The Sessions view of the panel on the left (see sideState.ts). It
@@ -57,16 +59,6 @@ export function laterText(later: NonNullable<ChatRow["later"]>, now: number): st
     ];
 
     return parts.join(" · ");
-}
-
-/**
- * The dot in front of a chat's name. Waiting for an answer comes first:
- * the agent is stopped until someone answers. Then working, then a turn
- * that ended while no tab showed the chat. Nothing for a quiet chat.
- */
-export function StateDot({ chat }: { chat: Pick<ChatRow, "working" | "waiting" | "unseen"> }) {
-
-    return <SessionDot state={chat} />;
 }
 
 export interface ChatListProps {

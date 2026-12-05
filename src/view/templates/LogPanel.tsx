@@ -1,6 +1,9 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { cleanText, LOG_LEVELS, LogEntry, LogLevel } from "./logEntry";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { LOG_LEVELS, LogEntry, LogLevel } from "./logEntry";
 import { Button, Checkbox, EmptyNote, Input, LoadingSpinner, Select, UiIcon } from "../ui";
+import { highlighted } from "./logPanel/shared";
+import { LogMessage } from "./logPanel/LogMessage";
+import { LogValue } from "./logPanel/LogValue";
 
 /** The levels as the level picker lists them, each with a capital letter. */
 const LEVEL_ITEMS = LOG_LEVELS.map(level => ({ level, label: level.charAt(0).toUpperCase() + level.slice(1) }));
@@ -42,8 +45,6 @@ export interface LogPanelProps {
     openLink?(url: string): void;
 }
 
-const URL_PATTERN = /(https?:\/\/[^\s<>"']+)/g;
-
 /**
  * Categories that arrive as a stream, where one line is more of the
  * last one - the only ones whose repeated meta tag is worth hiding.
@@ -75,63 +76,6 @@ const KNOWN_KINDS = new Set([
     "ask", "answer", "delta", "prompt", "error"
 ]);
 
-/** A regex's own syntax, escaped out of search text so a `.` or `(` in it means itself. */
-function escapeForRegExp(text: string): string {
-
-    return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-/** One piece of text, with every case-insensitive match of `needle` wrapped for the reader to spot. */
-function highlighted(text: string, needle: string): React.ReactNode {
-
-    if (!needle)
-        return text;
-
-    const parts = text.split(new RegExp(`(${escapeForRegExp(needle)})`, "ig"));
-
-    if (parts.length === 1)
-        return text;
-
-    return parts.map((part, index) =>
-        part.toLowerCase() === needle.toLowerCase()
-            ? <mark key={index} className="log-view__highlight">{part}</mark>
-            : <React.Fragment key={index}>{part}</React.Fragment>
-    );
-}
-
-/** Splits a message on URLs (rendered as clickable links) and highlights `needle` in the rest. */
-function renderMessage(
-    text: string,
-    openLink: ((url: string) => void) | undefined,
-    needle: string
-): React.ReactNode {
-
-    const cleaned = cleanText(text);
-    const parts = cleaned.split(URL_PATTERN);
-
-    if (parts.length === 1)
-        return highlighted(cleaned, needle);
-
-    return parts.map((part, index) =>
-        index % 2 === 1
-            ? (
-                openLink ? (
-                    <a
-                        key={index}
-                        href={part}
-                        className="log-view__link"
-                        onClick={event => {
-                            event.preventDefault();
-                            openLink(part);
-                        }}>
-                        {part}
-                    </a>
-                ) : <React.Fragment key={index}>{part}</React.Fragment>
-            )
-            : <React.Fragment key={index}>{highlighted(part, needle)}</React.Fragment>
-    );
-}
-
 /**
  * How many lines the panel draws when it opens, and how many more each
  * "Load earlier" click adds.
@@ -142,91 +86,10 @@ function renderMessage(
  */
 const PAGE = 20;
 
-/** How many lines of one message are shown before the rest is folded away. */
-const FOLD_AFTER = 3;
-
-/**
- * A message's text, folded to its first {@link FOLD_AFTER} lines when
- * it has more, with a toggle to see the rest and to fold it again.
- *
- * A build's stack trace or a tool's forty-line result is one entry,
- * and left unfolded it pushes every line after it off the screen.
- * Folded, the reader scrolls past entries, not past output. Counted
- * on newlines, not on wrapped width: a wrapped paragraph is still one
- * line the reader meant to read whole.
- */
-function LogMessage({ text, openLink, needle }: { text: string; openLink?(url: string): void; needle: string }) {
-
-    const [open, setOpen] = useState(false);
-
-    const cleaned = cleanText(text);
-    const lines = cleaned.split("\n");
-    const hidden = lines.length - FOLD_AFTER;
-
-    if (hidden <= 0)
-        return <span className="log-view__text">{renderMessage(cleaned, openLink, needle)}</span>;
-
-    const shown = open ? cleaned : lines.slice(0, FOLD_AFTER).join("\n");
-
-    return (
-        <>
-            <span className="log-view__text">{renderMessage(shown, openLink, needle)}</span>
-            <Button
-                type="button"
-                fill="ghost"
-                size="sm"
-                className="log-view__fold"
-                aria-expanded={open}
-                onClick={() => setOpen(current => !current)}>
-                <UiIcon name={open ? "collapse" : "expand"} />
-                {open ? "Show less" : `${hidden} more ${hidden === 1 ? "line" : "lines"}`}
-            </Button>
-        </>
-    );
-}
-
 /** One line's worth of `HH:MM:SS`. */
 function formatTime(at: number): string {
 
     return new Date(at).toLocaleTimeString("en-US", { hour12: false });
-}
-
-/** `{3 keys}` / `[5]` - what a collapsed value reads before anyone asks to see the rest of it. */
-function summarize(value: unknown): string {
-
-    if (Array.isArray(value))
-        return `[${value.length}]`;
-
-    const keys = Object.keys(value as object);
-
-    return `{${keys.length} ${keys.length === 1 ? "key" : "keys"}}`;
-}
-
-/** A structured payload, collapsed to a one-word summary until clicked - the closest a plain JSON value gets to a browser console's object. */
-function LogValue({ value }: { value: unknown }) {
-
-    const [open, setOpen] = useState(false);
-
-    if (!open)
-        return (
-            <Button
-                type="button"
-                fill="ghost"
-                size="sm"
-                className="log-view__value log-view__value--collapsed"
-                onClick={() => setOpen(true)}>
-                <UiIcon name="chevron-right" /> {summarize(value)}
-            </Button>
-        );
-
-    return (
-        <div className="log-view__value log-view__value--expanded">
-            <Button type="button" fill="ghost" size="sm" className="log-view__value-toggle" onClick={() => setOpen(false)}>
-                <UiIcon name="expand" /> {summarize(value)}
-            </Button>
-            <pre className="log-view__value-json">{JSON.stringify(value, null, 2)}</pre>
-        </div>
-    );
 }
 
 export default function LogPanel({ entries, loading, emptyText, openLink }: LogPanelProps) {

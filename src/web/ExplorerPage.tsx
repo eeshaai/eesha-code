@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 
-import { AppHeader, AppShell, EditorFile, type FileSelection, EditorGap, EditorIconButton, EditorPath, EditorTabs, EditorView, type ExplorerMenuItem, FileExplorer, type FileEntry, HeaderButton, SidePanel } from "../view/ui";
+import { AppHeader, AppShell, EditorTabs, type ExplorerMenuItem, FileExplorer, type FileEntry, HeaderButton, SidePanel } from "../view/ui";
 import type { ExplorerState } from "../server/explorerState";
 import { API, type FileItem } from "../server/protocol";
 import { explorerAddress } from "../shared/explorerAddress";
@@ -12,10 +12,11 @@ import { folderDepth, foldersInOrder, savedOf, tabsOf } from "./explorerSaved";
 import { folderIn, foldersDownTo, markedLike, markedWorking, realPath, treeRows } from "./explorerTree";
 import { openWindow } from "./openWindow";
 import { settingsAddress, workspaceAddress } from "./pageRoute";
-import { useWordWrap } from "./wordWrap";
 import { NAV_MAX, NAV_MIN, PAGE_MIN, PAGE_WIDTH } from "./sideState";
 import { applyFontSize, applyTheme } from "./theme";
 import { applyWindows } from "./windowMode";
+import { copy } from "./explorerPage/shared";
+import { FileTab } from "./explorerPage/FileTab";
 
 /*
  * File explorer: a page of its own to look at code, with no session and
@@ -68,18 +69,6 @@ async function openAsWorkspace(folder: string): Promise<void> {
     openWindow(workspaceAddress(answer.key));
 }
 
-async function readFile(file: string): Promise<string> {
-
-    const answer = await bridge.request<{ text?: string }>(API.explorerFile, { path: file });
-
-    if (answer.text === undefined)
-        throw new Error(answer.problem ?? "Could not read the file.");
-
-    return answer.text;
-}
-
-const copy = (text: string) => void navigator.clipboard?.writeText(text);
-
 /** The server's line: the theme and the text size. */
 function useLook(): void {
 
@@ -112,38 +101,6 @@ function useLook(): void {
         return off;
 
     }, []);
-}
-
-/** A file's tab: its path, Find and Copy path, and the file. Picked lines can be asked about. */
-function FileTab({ path, onAsk }: { path: string; onAsk: (path: string, lines: FileSelection) => void }) {
-
-    const [wrap, setWrap] = useWordWrap();
-
-    const [findRequest, setFindRequest] = useState(0);
-
-    return (
-        <EditorView
-            head={(
-                <>
-                    <EditorPath parts={path.split(/[\\/]/).filter(Boolean)} title={path} />
-                    <EditorGap />
-                    <EditorIconButton icon="search" label="Find in file (Ctrl+F)" onClick={() => setFindRequest(value => value + 1)} />
-                    <EditorIconButton icon="copy" label="Copy path" onClick={() => copy(path)} />
-                </>
-            )}>
-            <EditorFile
-                path={path}
-                fetchContent={readFile}
-                colors
-                find
-                findRequest={findRequest}
-                status
-                wrap={wrap}
-                onWrap={setWrap}
-                onAddSelection={lines => onAsk(path, lines)}
-                addSelectionLabel={(start, end) => start === end ? `Ask about line ${start}` : `Ask about lines ${start}–${end}`} />
-        </EditorView>
-    );
 }
 
 export default function ExplorerPage({ folder }: { folder?: string }): React.JSX.Element {

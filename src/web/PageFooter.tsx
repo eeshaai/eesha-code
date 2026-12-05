@@ -13,6 +13,7 @@ import { chatAddress } from "./pageRoute";
 import { RECENT_SHOWN, type RecentPlace, recentKey } from "./recent";
 import { askText, chatsOfSpec, phaseIdOf, phaseLines } from "./sideViewFacts";
 import { PHASE_LOOK } from "./SpecsPane";
+import { StepButton } from "./pageFooter/StepButton";
 
 /*
  * The page's footer: what is happening now. Three parts:
@@ -120,17 +121,6 @@ export interface FooterSpec {
 
 /** How many of your other branches the branch popup offers to switch to. The Git view's branch window has them all. */
 const BRANCHES_SHOWN = 3;
-
-/** One small icon button of the branch popup's row of git steps. Its words are its name and its tooltip. */
-function StepButton({ icon, label, count, disabled, onClick }: { icon: IconName; label: string; count?: number; disabled?: boolean; onClick(): void }) {
-
-    return (
-        <Button type="button" size="sm" variant="secondary" fill="outline" className="eesha-foot-step" aria-label={label} title={label} disabled={disabled} onClick={onClick}>
-            <UiIcon name={icon} size="sm" />
-            {count ? <span className="eesha-foot-step__count">{count}</span> : null}
-        </Button>
-    );
-}
 
 export default function PageFooter(props: PageFooterProps) {
 

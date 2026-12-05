@@ -1,6 +1,8 @@
 import React from "react";
 import type { PanelWidths } from "../shared/sddMessages";
-import { ResizableSplit, ResizableSplitItem, StatusIndicator, Tabs } from "./ui";
+import { StatusIndicator, Tabs } from "./ui";
+import { TabBody } from "./phasePanel/TabBody";
+import { SplitColumns } from "./phasePanel/SplitColumns";
 
 /**
  * The shell both panels are laid out in: a title bar with its actions
@@ -153,25 +155,6 @@ function tabLabel(tab: PhaseTab, open: boolean): React.ReactNode {
     );
 }
 
-/**
- * A tab's content, drawn only when the library's Tabs draws this item -
- * so a closed tab's `render` is not called at all.
- */
-function TabBody({ render }: { render(): React.ReactNode }) {
-
-    return <>{render()}</>;
-}
-
-/** A side column's share of the panel, in percent, before anyone drags it. */
-const DEFAULT_SIDE = { rail: 18, sessions: 28 };
-
-/** The narrowest and widest a side column is dragged to, in percent. */
-const MIN_SIDE = 10;
-const MAX_SIDE = 45;
-
-/** The share the tabs keep in the middle, however far a bar is dragged. */
-const MIN_MIDDLE = 35;
-
 export default function PhasePanel({
     className, header, actions, rail, card, tabs, activeTab, onTab, aside, widths, onWidths, footer, footerEnd
 }: PhasePanelProps) {
@@ -266,55 +249,4 @@ export default function PhasePanel({
             )}
         </div>
     );
-}
-
-/**
- * The columns laid out by the UI library's ResizableSplit: a bar between
- * each pair, and each side column's share of the panel in percent - so
- * the columns grow and shrink with the window. The tabs in the middle
- * take whatever the side columns leave.
- */
-function SplitColumns({ rail, middle, aside, widths, onWidths }: {
-    rail?: React.ReactNode;
-    middle: React.ReactNode;
-    aside?: React.ReactNode;
-    widths?: PanelWidths;
-    onWidths(widths: PanelWidths): void;
-}) {
-
-    const railSize = rail ? widths?.rail ?? DEFAULT_SIDE.rail : 0;
-    const asideSize = aside ? widths?.sessions ?? DEFAULT_SIDE.sessions : 0;
-
-    const sizes = [
-        ...(rail ? [railSize] : []),
-        100 - railSize - asideSize,
-        ...(aside ? [asideSize] : [])
-    ];
-
-    return (
-        <ResizableSplit
-            sizes={sizes}
-            dividerLabels={[
-                ...(rail ? ["Resize the phase list"] : []),
-                ...(aside ? ["Resize the sessions pane"] : [])
-            ]}
-            onResize={next => onWidths({
-                ...widths,
-                ...(rail ? { rail: round(next[0]) } : {}),
-                ...(aside ? { sessions: round(next[next.length - 1]) } : {})
-            })}>
-
-            {[
-                ...(rail ? [<ResizableSplitItem key="rail" min={MIN_SIDE} max={MAX_SIDE}>{rail}</ResizableSplitItem>] : []),
-                <ResizableSplitItem key="middle" min={MIN_MIDDLE}>{middle}</ResizableSplitItem>,
-                ...(aside ? [<ResizableSplitItem key="aside" min={MIN_SIDE} max={MAX_SIDE}>{aside}</ResizableSplitItem>] : [])
-            ]}
-        </ResizableSplit>
-    );
-}
-
-/** A percent kept to one decimal place - enough to put a bar back where it was. */
-function round(percent: number): number {
-
-    return Math.round(percent * 10) / 10;
 }

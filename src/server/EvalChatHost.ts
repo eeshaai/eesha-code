@@ -83,7 +83,7 @@ export class EvalChatHost extends ServerChatHost {
      * Every call inside the copy runs without a card; one outside it is
      * refused. No saved answer is read or written: nobody is asked.
      */
-    protected override gate(provider: string, workingDirectory: string): PermissionGate | undefined {
+    override gate(provider: string, workingDirectory: string): PermissionGate | undefined {
 
         if (!this.chat)
             return undefined;
@@ -132,7 +132,7 @@ export class EvalChatHost extends ServerChatHost {
     }
 
     /** Claude's own memory is turned off only for a variant that has ours. */
-    protected override sessionEnv(provider: string): Record<string, string> {
+    override sessionEnv(provider: string): Record<string, string> {
 
         return this.ownMemory() ? super.sessionEnv(provider) : {};
     }

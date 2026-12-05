@@ -1,8 +1,10 @@
-import React from "react";
 import { ContextUsage, McpServerState, ModelSpend, Spend, addModelSpend, addSpend } from "../../core/models/run";
 import { modelFlow, runtimeLabel, shownSpend, spendsText, tokenText } from "../ChatView";
 import type { LogEntry } from "../templates/logEntry";
 import { Button } from "../ui";
+import { Section } from "./sessionPanel/Section";
+import { Empty } from "./sessionPanel/Empty";
+import { Dot } from "./sessionPanel/Dot";
 
 /*
  * Session details: what one session is made of that the footer and the
@@ -269,31 +271,6 @@ export interface SessionPanelProps {
     onOpenFile?(path: string): void;
 
     extras: SessionExtras;
-}
-
-/** One section: a heading that opens and closes it, and a short summary beside it while it is closed. */
-function Section({ title, summary, children, open = true }: { title: string; summary?: string; children: React.ReactNode; open?: boolean }) {
-
-    return (
-        <details className="session-panel__section" open={open}>
-            <summary className="session-panel__head">
-                <span className="session-panel__title">{title}</span>
-                {summary ? <span className="session-panel__summary">{summary}</span> : null}
-            </summary>
-            <div className="session-panel__body">{children}</div>
-        </details>
-    );
-}
-
-function Empty({ children }: { children: React.ReactNode }) {
-
-    return <p className="session-panel__empty">{children}</p>;
-}
-
-/** A coloured dot with a word for it - not colour alone. */
-function Dot({ tone, label }: { tone: "good" | "bad" | "off"; label: string }) {
-
-    return <span className={`session-panel__dot session-panel__dot--${tone}`} role="img" aria-label={label} title={label} />;
 }
 
 /** The MCP status word in plain English. */
