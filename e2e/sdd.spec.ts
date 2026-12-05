@@ -3,7 +3,7 @@ import * as path from "path";
 
 import { expect, type Page, test } from "@playwright/test";
 
-import { addWorkspace, consoleErrors, type Eesha, newSpec, openSection, sessions, sessionWithSpec, specsView, startEesha } from "./eesha";
+import { addWorkspace, consoleErrors, type Eesha, newSpec, openSection, pickPlaceItem, sessions, sessionWithSpec, specsView, startEesha } from "./eesha";
 
 /*
  * A spec run end to end on the fake runtime: every drafting phase runs
@@ -78,6 +78,7 @@ test("a spec runs every phase on the fake runtime", async ({ page }) => {
     const errors = consoleErrors(page);
 
     await page.goto(eesha.url);
+    await pickPlaceItem(page, "Workspace page");
     await newSpec(page, "greeting");
 
     // Requirements: started by Next, in a chat of its own.
@@ -188,6 +189,7 @@ test("at Agent's Choice a phase's write asks with a card in the phase chat", asy
     test.setTimeout(120_000);
 
     await page.goto(eesha.url);
+    await pickPlaceItem(page, "Workspace page");
     await newSpec(page, "asking");
 
     // Requirements at Auto: it writes with no card.

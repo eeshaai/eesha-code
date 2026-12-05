@@ -75,7 +75,8 @@ test("every settings section opens", async ({ page }) => {
         ["Connectors", "/settings/connectors"]
     ] as const) {
 
-        await page.getByRole("link", { name: link, exact: true }).click();
+        // The icon bar has a Connectors link too: click the one in the settings menu.
+        await page.getByRole("navigation", { name: "Settings sections" }).getByRole("link", { name: link, exact: true }).click();
         await expect(page).toHaveURL(new RegExp(`${address}$`));
         await expect(page.getByRole("main").getByText(link).first()).toBeVisible();
     }

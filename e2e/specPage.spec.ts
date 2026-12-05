@@ -86,6 +86,7 @@ test("a phase chat opens beside its spec, and the box and the ⋯ menu say what 
     const reply = page.getByRole("textbox", { name: /^Reply/ });
 
     await page.goto(eesha.url);
+    await pickPlaceItem(page, "Workspace page");
     await newSpec(page, "greeting");
 
     // The first phase starts from the spec's main button.

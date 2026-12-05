@@ -43,9 +43,9 @@ test("the header's workspace menu opens its page, which survives a reload", asyn
 
     await page.goto(eesha.url);
 
-    // The header names the only workspace, and the panel lists it.
+    // The header names the only workspace, and the panel lists its sessions.
     await expect(headerPlace(page)).toContainText(name);
-    await expect(sessions(page).getByText("No specs here yet.")).toBeVisible();
+    await expect(sessions(page).getByRole("navigation", { name: `Sessions in ${name}` })).toBeVisible();
 
     await pickPlaceItem(page, "Workspace page");
     // A workspace page is the workspace's name alone: one part, no session.

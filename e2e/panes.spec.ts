@@ -49,7 +49,7 @@ test("the Git view lists a new file, shows its diff, and commits it", async ({ p
     await openSession(page);
     await openSection(page, "Git");
 
-    const file = page.getByRole("button", { name: /hello\.txt/ }).first();
+    const file = page.getByRole("listitem", { name: /hello\.txt/ }).first();
 
     await expect(file).toBeVisible();
 
