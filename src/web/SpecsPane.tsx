@@ -12,8 +12,7 @@ import { useShownPlace } from "./WorkspacePicker";
 /*
  * The Specs view of the panel on the left (see sideState.ts). It shows
  * the specs of the workspace the header's picker names - the same one the
- * Sessions view lists (ChatList.tsx) - one card per spec that is not
- * archived. Archived specs are under Done in the Sessions view.
+ * Sessions view lists (ChatList.tsx) - one card per spec.
  *
  * A card has the spec's name, then its phases in the order they run -
  * the spec's own, as its style lists them (Requirements, Design, Tasks,
@@ -129,7 +128,7 @@ export default function SpecsPane({ chats, place, workspaces, onNewSpec }: Specs
     const workspace = shown.workspace;
 
     const { specs, problem } = useSpecs(workspace);
-    const listed = (specs ?? []).filter(spec => !spec.row.archived);
+    const listed = specs ?? [];
 
     // Where New spec makes one: not in an archived workspace, nor in no workspace.
     const specHome = workspace && !workspace.archived ? workspace : undefined;

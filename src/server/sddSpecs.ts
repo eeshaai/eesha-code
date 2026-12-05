@@ -142,9 +142,6 @@ export function specIsHere(store: ChatStore, place: Pick<SddPlace, "key" | "main
 /** The saved spec order of a workspace - the key the Specs view uses. */
 const SORT_KEY = "specSort";
 
-/** The archived specs of a workspace, each as `<folder key>|<spec name>`. */
-const ARCHIVED_KEY = "specArchived";
-
 /** How long a burst of redraws has to be quiet before the spec's row is read again. */
 const ROW_SETTLE_MS = 300;
 
@@ -328,8 +325,7 @@ export class SddSpecs {
                 working: live !== undefined && (live.working || (!live.view && !live.released)),
                 waiting: live?.waiting === true,
                 modified: spec.modified,
-                ...(specIsHere(this.server.store, place, spec.name, keys) ? {} : { elsewhere: true as const }),
-                ...(this.isArchived(place, spec.name) ? { archived: true as const } : {})
+                ...(specIsHere(this.server.store, place, spec.name, keys) ? {} : { elsewhere: true as const })
             };
         });
 
@@ -466,7 +462,6 @@ export class SddSpecs {
                 waiting: live?.waiting === true,
                 modified: spec.modified,
                 ...(specIsHere(this.server.store, place, spec.name, keys) ? {} : { elsewhere: true as const }),
-                ...(this.isArchived(place, spec.name) ? { archived: true as const } : {}),
                 ...(kind ? { native: kind } : {}),
                 root: path.relative(place.mainFolder, path.dirname(spec.folder)).split(path.sep).join("/") || ".",
                 phases: (spec.state?.stages ?? []).map(state => ({
@@ -616,34 +611,6 @@ export class SddSpecs {
         this.server.toAll({ type: "eesha.specsChanged" });
 
         return answer;
-    }
-
-    /** The spec's entry in the workspace's archived list: its folder and its name. */
-    private archivedEntry(place: SddPlace, spec: string): string {
-
-        return `${folderKey(place.mainFolder)}|${spec}`;
-    }
-
-    /** Whether the spec was archived by hand in this workspace. Kept under the key `specArchived`. */
-    isArchived(place: SddPlace, spec: string): boolean {
-
-        return (this.server.store.get<string[]>(sddStorePrefix(place.key) + ARCHIVED_KEY) ?? []).includes(this.archivedEntry(place, spec));
-    }
-
-    /**
-     * Archives a spec, or brings it back. Only the list changes: the
-     * spec's folder and its chats stay as they are. Every tab reads its
-     * list again.
-     */
-    async setArchived(place: SddPlace, spec: string, archived: boolean): Promise<void> {
-
-        const key = sddStorePrefix(place.key) + ARCHIVED_KEY;
-        const entry = this.archivedEntry(place, spec);
-        const others = (this.server.store.get<string[]>(key) ?? []).filter(one => one !== entry);
-
-        await this.server.store.update(key, archived ? [...others, entry] : others);
-
-        this.server.toAll({ type: "eesha.specsChanged" });
     }
 
     /** The workspace's spec order. Kept under the key `specSort`. */

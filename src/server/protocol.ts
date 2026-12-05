@@ -1320,9 +1320,6 @@ export interface SpecRowView {
      * item. The list shows it after this workspace's own specs.
      */
     elsewhere?: true;
-
-    /** Archived by hand - the Sessions list shows it under Done. Its folder stays as it is. */
-    archived?: true;
 }
 
 /** `API.sddSpecs`'s answer. */
@@ -2281,7 +2278,6 @@ export const API = {
      * workspace panel reads it.
      */
     sddExplorer: "/api/sdd/explorer",
-    sddArchive: "/api/sdd/archive",
 
     /**
      * `{ count }` → RecentSpecsView. The specs most recently changed, from

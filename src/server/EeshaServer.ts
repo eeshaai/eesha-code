@@ -2442,7 +2442,6 @@ export class EeshaServer implements HostServer, SddServer {
             case API.sddSort:
             case API.sddClearHistory:
             case API.sddExplorer:
-            case API.sddArchive:
             case API.sddRecent:
             case API.sddSessions:
             case API.sddWidget:
@@ -5269,19 +5268,6 @@ export class EeshaServer implements HostServer, SddServer {
 
             if (route === API.sddClearHistory)
                 return sendJson(response, 200, { removed: this.sdd.clearHistory(place) });
-
-            if (route === API.sddArchive) {
-
-                if (typeof body.spec !== "string" || !body.spec)
-                    return sendJson(response, 400, { problem: "Say which spec." });
-
-                if (typeof body.archived !== "boolean")
-                    return sendJson(response, 400, { problem: "Say archived true or false." });
-
-                await this.sdd.setArchived(place, body.spec, body.archived);
-
-                return sendJson(response, 200, { ok: true });
-            }
 
             if (route === API.sddOpen) {
 

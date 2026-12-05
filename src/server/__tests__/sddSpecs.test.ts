@@ -977,38 +977,6 @@ describe("the Spec explorer", () => {
         expect(kiro.phases.some(one => one.chatless)).toBe(false);
     });
 
-    it("archives a spec by hand, in its own folder only, keeps it, and tells every tab", async () => {
-
-        const other = temporaryFolder();
-        const both: Workspace = { id: "archive-two", name: "Archive two", folders: [main, other], created: 4 };
-
-        await saveWorkspace(server.store, both);
-
-        const key = workspaceKey(both);
-        const type = await firstType();
-
-        // One name in both folders: archiving one leaves the other.
-        await specs.create({ workspace: key, ...type, source: "manual", name: "login", text: "Add a login page." });
-        await specs.create({ workspace: key, folder: other, ...type, source: "manual", name: "login", text: "Add a login page there." });
-
-        sent.length = 0;
-        await specs.setArchived(placeOf(both), "login", true);
-
-        expect(sent).toContainEqual({ message: { type: "eesha.specsChanged" } });
-
-        const archived = async () => (await specs.explorer(placeOf(both))).folders.map(folder => folder.specs.find(one => one.name === "login")?.archived);
-
-        expect(await archived()).toEqual([true, undefined]);
-        expect((await specs.list(placeOf(both))).specs.find(one => one.name === "login")?.archived).toBe(true);
-
-        // Its folder stays.
-        expect(findFile(main, path.join("login", "idea.md"))).toBeDefined();
-
-        await specs.setArchived(placeOf(both), "login", false);
-
-        expect(await archived()).toEqual([undefined, undefined]);
-    });
-
     it("refuses a folder that is not the workspace's", async () => {
 
         expect(specs.placeAt(workspaceKey(workspace), temporaryFolder())).toBeUndefined();
