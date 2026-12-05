@@ -228,7 +228,6 @@ export default function PageFooter(props: PageFooterProps) {
             popup={{
                 title: "Recent",
                 fact: "Ctrl+E",
-                width: 380,
                 body: recentRows.length
                     ? (
                         <ul className="eesha-foot-recent" ref={recentList} onKeyDown={moveInRecent}>
@@ -341,7 +340,6 @@ export default function PageFooter(props: PageFooterProps) {
                 {...popupOf("branch")}
                 popup={{
                     title: repo.branch,
-                    width: 380,
                     body: (
                         <>
                             <p className="eesha-foot-note">{syncText}</p>
@@ -435,7 +433,6 @@ export default function PageFooter(props: PageFooterProps) {
                 popup={{
                     title: "Other sessions",
                     fact: othersFact,
-                    width: 400,
                     body: (
                         <ul className="eesha-foot-sessions">
                             {[...waiting, ...working].map(row => {
@@ -534,7 +531,6 @@ export default function PageFooter(props: PageFooterProps) {
                 popup={{
                     title: "Eesha Code",
                     fact: version,
-                    width: 300,
                     body: (
                         <dl className="eesha-foot-facts">
                             <div><dt>Runs from</dt><dd>{install === "source" ? "source" : "the npm package"}</dd></div>

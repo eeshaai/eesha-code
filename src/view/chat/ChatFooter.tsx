@@ -189,7 +189,6 @@ export default function ChatFooter(props: ChatFooterProps) {
                         popup={{
                             title: "Usage",
                             fact: "this session",
-                            width: 380,
                             body: (
                                 <div className="eesha-foot-usage">
                                     <UsageTable head={[usage.head]} rows={usage.rows} />
