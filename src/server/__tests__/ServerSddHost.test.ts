@@ -329,7 +329,7 @@ describe("the permission levels and saved answers", () => {
         expect(readLevel(server.store, "claude")).toBe("manual");
         expect(host.permissions.levels(["claude", "ghcp"])).toEqual({
             claude: { level: "manual", acp: false },
-            ghcp: { level: "auto", acp: false }
+            ghcp: { level: "semi", acp: false }
         });
     });
 

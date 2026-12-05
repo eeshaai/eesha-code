@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import { FileStore } from "../fileStore";
 import { findRipgrep, gitReposIn, isInside, listFolders, searchFolders, workingFoldersHere } from "../folders";
 import { eeshaHome, eeshaPath } from "../paths";
-import { chatProof, cookieKey, ensureKey, hostAllowed, isChatProof, isKey, keyCookie, originAllowed, sameSite } from "../security";
+import { chatProof, cookieKey, ensureKey, hostAllowed, isChatProof, isKey, keyCookie, originAllowed, resetKey, sameSite } from "../security";
 import { checkFolders, isChatId, readSession, recentFolders, rememberFolders, removeSession, sessionIds, writeSession } from "../sessions";
 import { DEFAULT_PORT, readServerSettings } from "../settings";
 import { homeIsThrowaway } from "./homeGuard";
@@ -173,6 +173,18 @@ describe("the key", () => {
         ensureKey(file);
 
         expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+    });
+
+    it("is made new by a reset, and the new one is kept from then on", () => {
+
+        const file = path.join(temporaryFolder(), "key");
+
+        const old = ensureKey(file);
+        const fresh = resetKey(file);
+
+        expect(fresh).toMatch(/^[0-9a-f]{48}$/);
+        expect(fresh).not.toBe(old);
+        expect(ensureKey(file)).toBe(fresh);
     });
 
     it("gives each session its own proof, which no other session's id passes", () => {

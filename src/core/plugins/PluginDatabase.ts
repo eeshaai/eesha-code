@@ -78,6 +78,11 @@ export class PluginDatabase {
         if (this.closed)
             throw new Error("The plugin database is closed.");
 
+        const reason = reachesOtherFiles(String(sql));
+
+        if (reason)
+            throw new Error(`A plugin cannot ${reason}: its SQL runs on its own file only.`);
+
         return this.connection(pluginId).prepare(String(sql));
     }
 
@@ -121,4 +126,37 @@ function spread(params: unknown[] | Record<string, unknown> | undefined): never[
         return [];
 
     return (Array.isArray(params) ? params : [params]) as never[];
+}
+
+/** A string, a quoted name, or a comment - whichever starts first. An unclosed one is left in, so its words are still read. */
+const SKIPPED = /'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|\[[^\]]*\]|--[^\n]*|\/\*[\s\S]*?\*\//g;
+
+/**
+ * What in a plugin's SQL would reach a file other than its own, said as
+ * the refusal says it, or nothing. Without this a plugin could ATTACH
+ * memory.db, the run history or another plugin's file, and read it or
+ * make a new database file anywhere.
+ *
+ * Strings, quoted names and comments are taken out first, so the word
+ * inside a value ('attach the file') is not refused, and a comment
+ * cannot hide a word. One pass, left to right, as SQLite reads it: a
+ * quote inside a comment, or `--` inside a string, starts nothing.
+ */
+export function reachesOtherFiles(sql: string): string | undefined {
+
+    const words = sql.replace(SKIPPED, " ");
+
+    if (/\battach\b/i.test(words))
+        return "attach another database";
+
+    if (/\bdetach\b/i.test(words))
+        return "detach a database";
+
+    if (/\bvacuum\b[\s\S]*\binto\b/i.test(words))
+        return "copy its database to another file";
+
+    if (/\bload_extension\b/i.test(words))
+        return "load a SQLite extension";
+
+    return undefined;
 }

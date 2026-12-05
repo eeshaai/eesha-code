@@ -26,11 +26,20 @@ import type { TurnChanges } from "../core/models/run";
 /** Big enough for any file a diff would show. */
 const MAX_BUFFER = 256 * 1024 * 1024;
 
+/**
+ * Put in front of every git command Eesha Code runs by itself. A
+ * repository's own `.git/config` can name a program as its
+ * `core.fsmonitor`, and git runs it on every status. A repository copied
+ * whole - a zip with its `.git` - would run that program the moment its
+ * folder is opened, with no click. Turned off, git only reads the files.
+ */
+export const SAFE_GIT = ["-c", "core.fsmonitor=false"] as const;
+
 function git(cwd: string, args: string[], env?: NodeJS.ProcessEnv): Promise<string> {
 
     return new Promise((resolve, reject) => {
 
-        execFile("git", args, { cwd, env: env ?? process.env, windowsHide: true, maxBuffer: MAX_BUFFER }, (error, stdout, stderr) => {
+        execFile("git", [...SAFE_GIT, ...args], { cwd, env: env ?? process.env, windowsHide: true, maxBuffer: MAX_BUFFER }, (error, stdout, stderr) => {
 
             if (error)
                 reject(new Error(`git ${args[0]} failed: ${String(stderr || error.message).trim()}`));
@@ -174,7 +183,7 @@ export function contentAt(root: string, tree: string, file: string): Promise<Buf
     return new Promise(resolve => {
 
         execFile(
-            "git", ["cat-file", "--filters", `${tree}:${file}`],
+            "git", [...SAFE_GIT, "cat-file", "--filters", `${tree}:${file}`],
             { cwd: root, windowsHide: true, maxBuffer: MAX_BUFFER, encoding: "buffer" },
             (error, stdout) => resolve(error ? undefined : stdout));
     });

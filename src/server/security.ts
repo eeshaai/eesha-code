@@ -60,6 +60,20 @@ export function ensureKey(file: string = eeshaPath("key")): string {
 }
 
 /**
+ * A new key in place of the old one: `eesha key reset`. Every link and
+ * page cookie made with the old key stops working. Only while the server
+ * is stopped - it keeps the key it started with.
+ */
+export function resetKey(file: string = eeshaPath("key")): string {
+
+    const key = crypto.randomBytes(24).toString("hex");
+
+    writeAtomic(file, key + "\n", true);
+
+    return key;
+}
+
+/**
  * A key file made by an older version may be readable by every user on
  * Mac and Linux: made this user's only. Windows ignores the mode.
  */

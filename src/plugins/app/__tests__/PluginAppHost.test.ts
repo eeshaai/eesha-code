@@ -93,6 +93,22 @@ describe("pluginApps", () => {
         expect(app.html).toContain("window.eesha");
     });
 
+    it("marks a page from the profile as trusted, and one that came with a repository as not", () => {
+
+        const folder = writePage({ "ui/index.html": "<p>hi</p>" });
+
+        expect(pluginApps(hostWith(board, folder), "N")[0].trusted).toBe(true);
+
+        for (const origin of ["folder", "workspace"] as const) {
+
+            const registry = new PluginRegistry();
+
+            registry.register(board, origin, path.join(folder, "index.js"), folder);
+
+            expect(pluginApps(new PluginHost(registry), "N")[0].trusted, origin).toBe(false);
+        }
+    });
+
     it("lists nothing for a plugin without a ui", () => {
 
         expect(pluginApps(hostWith({ id: "plain", version: "1", execute: noop }, dir), "N")).toEqual([]);

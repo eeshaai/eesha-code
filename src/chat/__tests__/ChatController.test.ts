@@ -2210,7 +2210,7 @@ describe("the Permissions picker and saved answers", () => {
 
         await until(() => choiceOf(posted) !== undefined);
 
-        expect(choiceOf(posted)!.levels).toEqual({ ghcp: { level: "auto", acp: false }, claude: { level: "auto", acp: false } });
+        expect(choiceOf(posted)!.levels).toEqual({ ghcp: { level: "semi", acp: false }, claude: { level: "semi", acp: false } });
         expect(choiceOf(posted)!.savedAnswers).toBe(2);
     });
 

@@ -2,7 +2,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { PluginDatabase } from "../../core/plugins/PluginDatabase";
 import { PluginHost } from "../../core/plugins/PluginHost";
-import { RegisteredApp } from "../../core/plugins/PluginRegistry";
+import { type PluginOrigin, RegisteredApp } from "../../core/plugins/PluginRegistry";
 import { Workflow } from "../../core/models/workflowTypes";
 import { messageOf } from "../../core/logging/logger";
 import { PluginAppMessage, PluginReplyMessage, PluginRequestMessage } from "../../shared/runMessages";
@@ -35,7 +35,8 @@ export function pluginApps(host: PluginHost, nonce: string, only?: ReadonlySet<s
             id: app.plugin.id,
             label: app.plugin.ui!.label,
             surface: app.plugin.ui!.surface,
-            html: assemble(app, nonce)
+            html: assemble(app, nonce),
+            trusted: isTrustedOrigin(app.origin)
         }));
 }
 
@@ -53,6 +54,12 @@ export function pluginRefsOf(workflow: Workflow | undefined): ReadonlySet<string
     const tasks = [...workflow.tasks, ...workflow.stages.flatMap(stage => stage.tasks)];
 
     return new Set(tasks.map(task => task.plugin).filter((ref): ref is string => ref !== undefined));
+}
+
+/** Bundled, or from the person's own profile folder - see `PluginAppMessage.trusted`. */
+export function isTrustedOrigin(origin: PluginOrigin): boolean {
+
+    return origin === "builtin" || origin === "profile";
 }
 
 function assemble(app: RegisteredApp, nonce: string): string {

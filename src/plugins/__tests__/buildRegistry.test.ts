@@ -4,7 +4,8 @@ import * as path from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { buildRegistry, PluginRoot } from "..";
-import { WORKER_PATH } from "../../core/plugins/__tests__/sandboxHarness";
+import { requireWorkerBundle, WORKER_PATH } from "../../core/plugins/__tests__/sandboxHarness";
+import { SandboxedPlugin } from "../../core/plugins/sandbox/SandboxedPlugin";
 
 // Which folders user plugins are loaded from, given that a
 // workspace can have more than one. This is about the folder
@@ -45,6 +46,26 @@ beforeEach(() => {
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
 describe("buildRegistry across scopes", () => {
+
+    it("keeps a repository's plugins sandboxed under debug: true", () => {
+
+        requireWorkerBundle();
+
+        const api = path.join(root, "api");
+
+        write(api, "repo-deploy");
+        write(root, "team-deploy");
+
+        const { registry, failures, sandboxed } = buildRegistry(WORKER_PATH, [
+            { path: api, origin: "folder" },
+            { path: root, origin: "workspace" }
+        ], undefined, undefined, { sandboxed: false });
+
+        expect(failures).toEqual([]);
+        expect(sandboxed).toBe(false);
+        expect(registry.resolve({ id: "repo-deploy", version: "1" })).toBeInstanceOf(SandboxedPlugin);
+        expect(registry.resolve({ id: "team-deploy", version: "1" })).toBeInstanceOf(SandboxedPlugin);
+    });
 
     it("loads plugins from every open folder, not just the first", () => {
 

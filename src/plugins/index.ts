@@ -75,7 +75,11 @@ export interface RegistryBuildResult {
     /** User plugins that could not be loaded, so a client can surface them. */
     failures: PluginLoadFailure[];
 
-    /** Whether user plugins run in the sandbox. False only under the profile's `debug: true`. */
+    /**
+     * Whether the profile's own plugins run in the sandbox. False only
+     * under the profile's `debug: true`. A repository's plugins are
+     * sandboxed either way.
+     */
     sandboxed: boolean;
 }
 
@@ -156,7 +160,12 @@ export function buildRegistry(
                 ? path.join(options.builtinAppsRoot, `${plugin.id}V${plugin.version}`)
                 : undefined);
 
-    const loader = new PluginLoader(new PluginSandbox(workerPath), { inProcess: !sandboxed });
+    const sandbox = new PluginSandbox(workerPath);
+
+    // A repository's plugins always run sandboxed: they may come with a
+    // clone. `debug: true` takes the sandbox off the profile's own only.
+    const repoLoader = new PluginLoader(sandbox, { inProcess: false });
+    const profileLoader = new PluginLoader(sandbox, { inProcess: !sandboxed });
 
     const seen = new Set<string>();
 
@@ -170,9 +179,9 @@ export function buildRegistry(
 
             seen.add(path.resolve(directory));
 
-            return loader.loadInto(registry, directory, root.origin);
+            return repoLoader.loadInto(registry, directory, root.origin);
         }),
-        ...loader.loadInto(registry, profilePluginsDirectory(), "profile")
+        ...profileLoader.loadInto(registry, profilePluginsDirectory(), "profile")
     ];
 
     return { registry, failures, sandboxed };

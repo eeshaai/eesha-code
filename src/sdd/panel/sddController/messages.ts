@@ -15,6 +15,10 @@ import { launch, stopPhase } from "./launch";
  * The messages the spec panel's page sends, and running what they ask for.
  */
 
+/** The answers on the card asked before a plugin page starts a phase. */
+export const START_PHASE = "Start it";
+export const SKIP_PHASE = "Do not start";
+
 export async function onMessage(controller: SddController, message: ToPanel): Promise<void> {
 
     switch (message.type) {
@@ -49,6 +53,16 @@ export async function onMessage(controller: SddController, message: ToPanel): Pr
 
                         if (params && Object.keys(params).length)
                             throw new Error("A phase takes no params - eesha.run(\"design\") with nothing else.");
+
+                        // A plugin may come with a cloned repository, and a
+                        // phase can run the plan's commands: the person says yes first.
+                        const choice = await controller.host.choose(
+                            `The plugin page '${message.request.ref}' wants to start the phase '${target}'.`,
+                            "A phase starts an AI session, and Implement can run the commands in the plan.",
+                            [START_PHASE, SKIP_PHASE]);
+
+                        if (choice !== START_PHASE)
+                            throw new Error(`The phase '${target}' was not started: the person did not say yes.`);
 
                         await run(controller, target);
                     }

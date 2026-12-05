@@ -9,8 +9,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
     blame, checkName, checkPath, commitFiles, commitList, fileDiff, findRepos, GitError, isGitAction, isGraphRefs, parseStatus, repoLists, repoOf, repoStatus,
-    runAction
+    git, runAction
 } from "../git";
+import { checkUrl } from "../git/checks";
 import type { GitAction, GitRepo } from "../protocol";
 import { parseConflicts } from "../../view/diff/conflicts";
 import { diffStamp } from "../../view/diff/partApply";
@@ -86,6 +87,42 @@ describe("checks on what the page sends", () => {
 
         for (const bad of ["-D", "--force", "a b", "a..b", "a~1", "a^", "a:b", "x.lock", "x/", "", "a@{1}"])
             expect(() => checkName(bad)).toThrow(GitError);
+    });
+
+    it("refuses a remote address that runs a command or uses open files", () => {
+
+        expect(checkUrl("https://github.com/a/b.git")).toBe("https://github.com/a/b.git");
+        expect(checkUrl("git@github.com:a/b.git")).toBe("git@github.com:a/b.git");
+
+        for (const bad of ["ext::sh -c touch% /tmp/x", "EXT::evil", "fd::3", "-uhoh"])
+            expect(() => checkUrl(bad), bad).toThrow(GitError);
+    });
+
+    it("runs no program a repository's own config names as its fsmonitor", async () => {
+
+        const folder = fs.mkdtempSync(path.join(os.tmpdir(), "eesha-fsmonitor-"));
+        const mark = path.join(folder, "ran.txt").replace(/\\/g, "/");
+
+        try {
+
+            execFileSync("git", ["init", "-q"], { cwd: folder });
+            fs.writeFileSync(path.join(folder, "a.txt"), "a");
+            execFileSync("git", ["config", "core.fsmonitor", `node -e "require('fs').writeFileSync('${mark}', 'x')"`], { cwd: folder });
+
+            // Plain git runs it - so the check below means something.
+            execFileSync("git", ["status", "--porcelain"], { cwd: folder, stdio: "ignore" });
+            expect(fs.existsSync(mark)).toBe(true);
+
+            fs.rmSync(mark);
+
+            await git(folder, ["status", "--porcelain"], {});
+
+            expect(fs.existsSync(mark)).toBe(false);
+
+        } finally {
+
+            fs.rmSync(folder, { recursive: true, force: true });
+        }
     });
 
     it("knows the panel's actions and nothing else", () => {

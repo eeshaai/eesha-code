@@ -2,7 +2,7 @@ import { execFile } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 
-import { repoRoot, snapshot } from "../chat/turnSnapshot";
+import { repoRoot, SAFE_GIT, snapshot } from "../chat/turnSnapshot";
 import { eeshaPath, readJson, writeAtomic } from "./paths";
 import { EVAL_NAME, EVAL_TEXT_MAX, type EvalPick } from "./protocol";
 
@@ -273,7 +273,7 @@ function git(cwd: string, args: string[], env: Record<string, string> = {}): Pro
 
     return new Promise((resolve, reject) => {
 
-        execFile("git", args, { cwd, env: { ...process.env, ...GIT_ENV, ...env }, windowsHide: true, maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
+        execFile("git", [...SAFE_GIT, ...args], { cwd, env: { ...process.env, ...GIT_ENV, ...env }, windowsHide: true, maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
 
             if (error)
                 reject(new Error(`git ${args[0]} failed: ${String(stderr || error.message).trim()}`));

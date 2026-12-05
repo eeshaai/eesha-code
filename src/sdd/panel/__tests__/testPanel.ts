@@ -47,7 +47,10 @@ export const terminal = {
     exit: undefined as undefined | ((command: string, run?: CommandRun) => Promise<number | undefined>),
 
     /** The hooks a row's command button handed over, in order - a test plays the host with them. */
-    sentRuns: [] as CommandRun[]
+    sentRuns: [] as CommandRun[],
+
+    /** The answer a question gets when it offers this choice - a test plays the person with it. Cleared by `reset`. */
+    answer: undefined as string | undefined
 };
 
 /** A folder watch the controller asked for. `fire` is a file in it changing. */
@@ -203,6 +206,7 @@ export function reset(): void {
     watchers.length = 0;
     terminal.exit = undefined;
     terminal.sentRuns.length = 0;
+    terminal.answer = undefined;
     panels.length = 0;
     phaseChats.clear();
     open.clear();
@@ -355,11 +359,11 @@ function hostFor(ctx: TestContext, place: TestPlace, specName: string): SddHost 
             return undefined;
         },
 
-        choose: async text => {
+        choose: async (text, _detail, choices) => {
 
             recorded.warnings.push(text);
 
-            return undefined;
+            return terminal.answer !== undefined && choices.includes(terminal.answer) ? terminal.answer : undefined;
         },
 
         showError: text => { recorded.errors.push(text); },

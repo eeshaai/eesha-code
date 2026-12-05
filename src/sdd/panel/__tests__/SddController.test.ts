@@ -9,6 +9,7 @@ import { resetLogSink, setLogSinks } from "../../../core/logging/logger";
 import type { ToSddView } from "../../../shared/sddMessages";
 import { SddController } from "../SddController";
 import type { SddHost } from "../sddHost";
+import { SKIP_PHASE, START_PHASE } from "../sddController/messages";
 
 /**
  * The controller against a host with nothing behind it but memory - no
@@ -188,5 +189,45 @@ describe("the spec controller and its host", () => {
 
         expect(controller.attached).toBe(false);
         expect(done.released).toBe(1);
+    });
+
+    it("asks the person before a plugin page starts a phase, and starts nothing on a no", async () => {
+
+        const { host } = fakeHost();
+
+        const asked: { text: string; choices: string[] }[] = [];
+
+        let answered!: (reply: { ok: boolean; error?: string }) => void;
+        const reply = new Promise<{ ok: boolean; error?: string }>(resolve => { answered = resolve; });
+
+        host.choose = async (text, _detail, choices) => {
+
+            asked.push({ text, choices });
+
+            return SKIP_PHASE;
+        };
+
+        host.answerPluginRequest = async (request, deps) => {
+
+            try {
+
+                await deps.run("design");
+                answered({ ok: true });
+
+            } catch (error) {
+
+                answered({ ok: false, error: (error as Error).message });
+            }
+
+            return { id: request.id, ok: true, value: undefined };
+        };
+
+        const controller = new SddController(host, workspace, SPEC);
+
+        controller.attach(surface());
+        controller.receive({ type: "pluginRequest", request: { id: 1, ref: "board@1", kind: "run", target: "design" } });
+
+        expect(await reply).toEqual({ ok: false, error: "The phase 'design' was not started: the person did not say yes." });
+        expect(asked).toEqual([{ text: "The plugin page 'board@1' wants to start the phase 'design'.", choices: [START_PHASE, SKIP_PHASE] }]);
     });
 });

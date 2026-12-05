@@ -15,6 +15,7 @@ import {
     chatsWorking, context as testContext, openSpec, ownerOf, panels, phaseChats, recorded, rememberTaskSession, reset,
     type TestContext, taskSessions, terminal, typedTurn, watchers
 } from "./testPanel";
+import { RUN_COMMAND, SKIP_COMMAND } from "../implementRun/laneRuns";
 
 /**
  * `runPhase` itself, replaced with a controllable fake. What the panel
@@ -1288,6 +1289,8 @@ describe("implementing a plan wave by wave", () => {
 
             terminal.exit = () => new Promise(done => { exit = done; });
 
+            terminal.answer = RUN_COMMAND;
+
             const panel = await show(context());
 
             await panel.receive({
@@ -1317,11 +1320,44 @@ describe("implementing a plan wave by wave", () => {
             await stopAll(panel);
         });
 
+        /* The AI writes the plan: its commands run only after the person says yes. */
+        it("asks before a plan's command runs, and runs nothing on a no", async () => {
+
+            terminal.exit = async () => 0;
+            terminal.answer = SKIP_COMMAND;
+
+            const panel = await show(context());
+
+            await panel.receive({
+                type: "implement",
+                tasks: [THREE[0], { ...THREE[1], run: { kind: "command" as const, command: "npm test" } }, THREE[2]]
+            });
+
+            await until(() => runPhaseMock.mock.calls.length, calls => calls === 1);
+
+            tick("1.1");
+            end(0);
+
+            await until(() => recorded.warnings.length, count => count >= 1);
+
+            // Give a wrong run its turn to happen.
+            await new Promise(done => setTimeout(done, 50));
+
+            expect(recorded.warnings).toContain("A task in the plan wants to run a command.");
+            expect(recorded.terminals.flatMap(one => one.sent)).toEqual([]);
+            expect(fs.readFileSync(path.join(workspace, ".eesha", "specs", SPEC, "tasks.md"), "utf8")).toContain("- [ ] 1.2 Add the walker");
+            expect(runPhaseMock).toHaveBeenCalledTimes(1);
+
+            await stopAll(panel);
+        });
+
         it("ticks nothing when a command's exit code comes after Stop", async () => {
 
             let exit!: (code: number) => void;
 
             terminal.exit = () => new Promise(done => { exit = done; });
+
+            terminal.answer = RUN_COMMAND;
 
             const panel = await show(context());
 
@@ -1359,6 +1395,8 @@ describe("implementing a plan wave by wave", () => {
                 run?.output?.(PRINTED);
                 run?.onStop?.(() => { stopped = true; done(undefined); });
             });
+
+            terminal.answer = RUN_COMMAND;
 
             const panel = await show(context());
 

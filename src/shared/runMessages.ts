@@ -299,6 +299,13 @@ export interface PluginAppMessage {
     surface: PluginAppSurface;
 
     html: string;
+
+    /**
+     * Bundled, or from the person's own profile folder. Only these lose the
+     * iframe sandbox under `debug: true`; a page that came with a
+     * repository keeps it.
+     */
+    trusted: boolean;
 }
 
 /** What a plugin's app can ask for. `id` is the page's own, echoed on the reply. */

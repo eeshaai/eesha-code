@@ -257,7 +257,8 @@ export function reportWorkingTree(implementRun: ImplementRun, stageId: string): 
 
     return new Promise(resolve => {
 
-        execFile("git", ["status", "--short"], { cwd: implementRun.owner.workspace, windowsHide: true }, (error, stdout) => {
+        // fsmonitor off: a repository's own config cannot run a program on this status (SAFE_GIT in chat/turnSnapshot.ts).
+        execFile("git", ["-c", "core.fsmonitor=false", "status", "--short"], { cwd: implementRun.owner.workspace, windowsHide: true }, (error, stdout) => {
 
             if (!error)
                 implementRun.owner.post({

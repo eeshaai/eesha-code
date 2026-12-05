@@ -104,7 +104,7 @@ describe("the registry's apps", () => {
         registry.register(withUi("board"), "profile", "p/boardV1/index.js", "p/boardV1");
 
         expect(registry.apps()).toEqual([
-            { ref: "board@1", plugin: expect.objectContaining({ id: "board" }), folder: "p/boardV1" }
+            { ref: "board@1", plugin: expect.objectContaining({ id: "board" }), folder: "p/boardV1", origin: "profile" }
         ]);
     });
 

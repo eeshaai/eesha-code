@@ -1,5 +1,7 @@
 import { execFile } from "child_process";
 
+import { SAFE_GIT } from "../chat/turnSnapshot";
+
 export { findRepos, repoRemoteUrls, repoOf } from "./git/repos";
 export { parseStatus, repoStatus, repoLists } from "./git/status";
 export { COMMIT_LIMIT, isGraphRefs, commitList, commitFiles } from "./git/graph";
@@ -43,7 +45,7 @@ export function git(cwd: string, args: string[], options: { timeout?: number; ra
 
     return new Promise((resolve, reject) => {
 
-        const child = execFile("git", args, {
+        const child = execFile("git", [...SAFE_GIT, ...args], {
             cwd,
             env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_EDITOR: "true", GIT_SEQUENCE_EDITOR: "true", GIT_OPTIONAL_LOCKS: "0", GIT_PAGER: "cat" },
             windowsHide: true,

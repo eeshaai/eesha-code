@@ -254,6 +254,10 @@ export async function startRunLane(implementRun: ImplementRun, found: { core: Sd
         });
 }
 
+/** The answers on the card asked before a plan's command runs. */
+export const RUN_COMMAND = "Run it";
+export const SKIP_COMMAND = "Do not run";
+
 /**
  * A plan's command in the spec's folder: it runs with no terminal
  * on screen, so what it prints goes to the implementation's Logs tab
@@ -267,6 +271,21 @@ export async function runLaneCommand(implementRun: ImplementRun,
         command: string): Promise<{ ok: boolean; why?: string } | undefined> {
 
     const cwd = implementRun.owner.host.folderOf(found.spec.folder) ?? implementRun.owner.workspace;
+
+    // The AI writes the plan, so its commands are asked about first, at
+    // every level: they run in a shell no permission check sees. No
+    // answer, or no: the lane waits for a tick by hand.
+    const choice = await implementRun.owner.host.choose(
+        "A task in the plan wants to run a command.",
+        command,
+        [RUN_COMMAND, SKIP_COMMAND]);
+
+    if (choice !== RUN_COMMAND) {
+
+        implementRun.owner.note(`Not run: \`${command}\`. Run it yourself and tick the task's box when it is done.`, lane.stageId);
+
+        return undefined;
+    }
 
     let stop: (() => void) | undefined;
 

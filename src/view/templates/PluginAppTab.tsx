@@ -169,8 +169,10 @@ function PluginAppFrame({ app, sandboxed, state, bridge }: {
 
             // No `allow-same-origin`: the page gets an origin of its own,
             // so it cannot reach this document, its message channel or
-            // Eesha Code's own page. `debug: true` takes the attribute off entirely.
-            sandbox={sandboxed ? "allow-scripts allow-forms allow-modals" : undefined} />
+            // Eesha Code's own page. `debug: true` takes the attribute off,
+            // but only for a bundled page or one from the profile folder:
+            // a page that came with a repository keeps it.
+            sandbox={sandboxed || !app.trusted ? "allow-scripts allow-forms allow-modals" : undefined} />
     );
 }
 

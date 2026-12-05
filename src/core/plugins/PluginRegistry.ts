@@ -35,6 +35,9 @@ export interface RegisteredApp {
     plugin: Plugin;
 
     folder: string;
+
+    /** Where it came from. A repository's (`folder`, `workspace`) is kept sandboxed even under `debug: true`. */
+    origin: PluginOrigin;
 }
 
 /**
@@ -108,7 +111,7 @@ export class PluginRegistry {
         return [...this.plugins.entries()]
             .filter((entry): entry is [string, RegisteredPlugin & { folder: string }] =>
                 entry[1].plugin.ui !== undefined && entry[1].folder !== undefined)
-            .map(([ref, { plugin, folder }]) => ({ ref, plugin, folder }));
+            .map(([ref, { plugin, folder, origin }]) => ({ ref, plugin, folder, origin }));
     }
 
     /**

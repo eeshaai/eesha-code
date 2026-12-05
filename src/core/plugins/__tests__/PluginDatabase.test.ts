@@ -61,4 +61,37 @@ describe("PluginDatabase", () => {
 
         await expect(database.for("greet").run("NOT SQL")).rejects.toThrow();
     });
+
+    it("refuses SQL that reaches another file: another plugin's, or one made anywhere", async () => {
+
+        await database.for("one").run("CREATE TABLE secrets (v TEXT)");
+        await database.for("one").run("INSERT INTO secrets VALUES ('kept')");
+
+        const other = database.pathFor("one");
+        const made = path.join(dir, "made-anywhere.db");
+        const two = database.for("two");
+
+        for (const sql of [
+            `ATTACH DATABASE '${other}' AS x`,
+            "attach ? as x",
+            `/* hidden */ ATTACH '${made}' AS y`,
+            `-- it's here\nATTACH '${made}' AS y`,
+            "DETACH x",
+            `VACUUM INTO '${made}'`,
+            "SELECT load_extension('evil')"
+        ])
+            await expect(two.run(sql, sql.includes("?") ? [other] : undefined), sql).rejects.toThrow(/its SQL runs on its own file only/);
+
+        expect(fs.existsSync(made)).toBe(false);
+    });
+
+    it("still takes the words inside a value or a comment", async () => {
+
+        const db = database.for("notes");
+
+        await db.run("CREATE TABLE notes (text TEXT) -- attach nothing here");
+        await db.run("INSERT INTO notes VALUES ('attach the file; vacuum into the bag')");
+
+        expect(await db.all("SELECT text FROM notes")).toEqual([{ text: "attach the file; vacuum into the bag" }]);
+    });
 });

@@ -25,8 +25,12 @@ export const SDK_LEVELS: readonly PermissionLevel[] = ["manual", "semi", "auto"]
 /** The levels an ACP agent offers, in menu order. */
 export const ACP_LEVELS: readonly PermissionLevel[] = ["agent", "semi", "auto"];
 
-/** A provider never set starts here. */
-export const DEFAULT_LEVEL: PermissionLevel = "auto";
+/**
+ * A provider never set starts here: Semi Auto, so a shell command is
+ * asked about until the person picks Auto. Auto runs every command with
+ * no card, and the protected-folder check only reads a command's text.
+ */
+export const DEFAULT_LEVEL: PermissionLevel = "semi";
 
 export const LEVEL_NAMES: Readonly<Record<PermissionLevel, string>> = {
     manual: "Manual",

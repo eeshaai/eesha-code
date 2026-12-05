@@ -28,10 +28,10 @@ describe("permission levels", () => {
         expect(isAcpRuntime("kiro-cli")).toBe(true);
     });
 
-    it("starts every provider on Auto", () => {
+    it("starts every provider on Semi Auto, so a shell command is asked about", () => {
 
-        expect(readLevel(store(), "claude")).toBe("auto");
-        expect(readLevel(store(), "kiro")).toBe("auto");
+        expect(readLevel(store(), "claude")).toBe("semi");
+        expect(readLevel(store(), "kiro")).toBe("semi");
     });
 
     it("keeps one level per provider", async () => {
@@ -43,7 +43,7 @@ describe("permission levels", () => {
 
         expect(readLevel(saved, "claude")).toBe("manual");
         expect(readLevel(saved, "kiro")).toBe("agent");
-        expect(readLevel(saved, "ghcp")).toBe("auto");
+        expect(readLevel(saved, "ghcp")).toBe("semi");
     });
 
     it("moves a level saved for the other kind to its twin, and drops junk", () => {
@@ -61,7 +61,7 @@ describe("permission levels", () => {
         expect(levelFits("agent", false)).toBe(false);
         expect(levelFits("manual", true)).toBe(false);
         expect(levelFits("semi", true)).toBe(true);
-        expect(levelFor(undefined, true)).toBe("auto");
+        expect(levelFor(undefined, true)).toBe("semi");
     });
 });
 

@@ -12,7 +12,7 @@ import { openAppWindow } from "../core/process/appWindow";
 import { openInBrowser } from "../core/process/openInBrowser";
 import { EXPLORER_PATH } from "../shared/explorerAddress";
 import { eeshaHome, eeshaPath } from "./paths";
-import { ensureKey, KEY_HEADER } from "./security";
+import { ensureKey, KEY_HEADER, resetKey } from "./security";
 import { readServerFile, removeServerFile } from "./serverFile";
 import { readServerSettings } from "./settings";
 import { packageVersion } from "./version";
@@ -28,6 +28,7 @@ import { packageVersion } from "./version";
  *   eesha run                runs the server in this terminal; Ctrl+C stops it
  *   eesha doctor             says which runtimes' programs are on this machine
  *   eesha connect <ado|github>  signs in through az or gh, and connects
+ *   eesha key reset          makes a new key, so old links and page cookies stop working - server stopped only
  *   eesha mcp --chat <id>          the connector tools for a runtime - started by the runtime, not by hand
  *   eesha --version          prints the version
  */
@@ -48,6 +49,8 @@ const USAGE = `Eesha Code - a session with AI coding agents in its own window.
   eesha doctor             Say which runtimes' programs are on this machine.
   eesha connect ado        Sign in to Azure DevOps through az, and connect it.
   eesha connect github     Sign in to GitHub through gh, and connect it.
+  eesha key reset          Make a new key: every old link and open page stops
+                           working. Stop the server first.
   eesha --version          Print the version.
 
 Files: ${eeshaHome()}
@@ -472,6 +475,29 @@ function runHere(): number {
 }
 
 /**
+ * `eesha key reset`. Refused while the server runs: it keeps the key it
+ * started with, and `eesha stop` would then send the new one and be
+ * refused.
+ */
+function keyReset(): number {
+
+    const saved = readServerFile();
+
+    if (saved && alive(saved.pid)) {
+
+        console.error("The server is running. Stop it first: eesha stop - then eesha key reset, then eesha start.");
+
+        return 1;
+    }
+
+    resetKey();
+
+    console.log("A new key is made. Old links and open pages no longer work - eesha start prints the new link.");
+
+    return 0;
+}
+
+/**
  * `eesha connect ado|github`: signs in through the
  * CLI when it is not signed in yet, then connects. With no choices saved
  * yet, what this folder's git remotes point to is put in reach, every
@@ -589,6 +615,16 @@ async function main(): Promise<number> {
 
         case "connect":
             return connect(rest[0]);
+
+        case "key":
+            if (rest[0] !== "reset") {
+
+                console.error("eesha key reset makes a new key. Nothing else is done with the key.");
+
+                return 2;
+            }
+
+            return keyReset();
 
         case "mcp": {
 

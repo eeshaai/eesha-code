@@ -85,11 +85,19 @@ export function checkMessage(value: unknown, required: boolean): string {
     return text;
 }
 
-/** A remote's address: one line, never an option. */
+/**
+ * A remote's address: one line, never an option, and never `ext::` or
+ * `fd::`. Those two are not addresses: `ext::` runs a command on every
+ * fetch and push, and `fd::` talks over this process's open files. Git
+ * refuses `ext::` by default, but a person's config can allow it.
+ */
 export function checkUrl(value: unknown): string {
 
     if (typeof value !== "string" || !value.trim() || value.trim().startsWith("-") || /[\s\0]/.test(value.trim()))
         throw new GitError("Type the remote's address.");
+
+    if (/^(ext|fd)::/i.test(value.trim()))
+        throw new GitError("A remote's address cannot be ext:: or fd:: - those run a command or use open files, not a server.");
 
     return value.trim();
 }
