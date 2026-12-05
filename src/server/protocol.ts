@@ -11,6 +11,8 @@
  */
 
 import type { ChatSpecLink } from "../shared/chatMessages";
+import type { ConflictPick } from "../view/diff/conflicts";
+import type { PickedLines } from "../view/diff/partApply";
 
 /** Messages only the Eesha Code page knows. Every type starts with `eesha.`, so none clashes with a chat message. */
 export type ToPage =
@@ -444,7 +446,47 @@ export type GitAction =
      * the commit before it. What those commits changed stays, staged - as
      * "Undo last commit" does. Only a commit on the branch checked out.
      */
-    | { kind: "undoTo"; hash: string };
+    | { kind: "undoTo"; hash: string }
+
+    /**
+     * One block or some lines of a file's diff. `stagePart` and `revertPart`
+     * work on the Changes diff (staged copy against disk); `unstagePart` on the
+     * Staged diff (last commit against staged copy). `stamp` is diffStamp of
+     * the two texts the page drew: the server refuses when the file changed
+     * since. `ignoreSpace` as the page drew it.
+     */
+    | { kind: "stagePart" | "unstagePart" | "revertPart"; path: string; picked: PickedLines; ignoreSpace?: boolean; stamp: string }
+
+    /**
+     * Conflicts of one file settled: `picks[i]` for conflict i, null keeps its
+     * marks. `stage`: every conflict must be picked; the file is then staged
+     * (Complete merge). `stamp`: diffStamp(undefined, the file's text the page drew).
+     */
+    | { kind: "resolveConflicts"; path: string; picks: (ConflictPick | null)[]; stage?: boolean; stamp: string };
+
+/** Who last changed each line of a file on disk. */
+export interface GitBlame {
+
+    /** One per line of the file: the commit's full id, or "" for a line not committed yet. */
+    lines: string[];
+
+    /** The commits named in `lines`. */
+    commits: Record<string, GitBlameCommit>;
+}
+
+export interface GitBlameCommit {
+
+    hash: string;
+
+    short: string;
+
+    author: string;
+
+    /** When it was committed (author time), in ms. */
+    at: number;
+
+    subject: string;
+}
 
 /** One file in the Review all window. */
 export interface ReviewFile {
@@ -2011,6 +2053,9 @@ export const API = {
 
     /** `{ view, root, ask: GitDiffAsk }` → GitDiff or `{ problem }`. */
     gitDiff: "/api/git/diff",
+
+    /** `{ view, root, path }` → GitBlame or `{ problem }`. Who last changed each line of the file on disk. */
+    gitBlame: "/api/git/blame",
 
     /** `{ view, root, action: GitAction }` → `{ ok: true, text? }` or `{ problem }`. Refused while the agent works. */
     gitAction: "/api/git/action",

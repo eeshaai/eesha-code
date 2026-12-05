@@ -22,6 +22,16 @@ export type TabWhat =
     /** A git diff, read again when the repository changes. */
     | { kind: "git"; root: string; ask: GitDiffAsk }
 
+    /**
+     * Every file of a list in one tab, each with its own diff: the
+     * repository's Changes or Staged Changes, or the files of one commit.
+     * Read again when the repository changes (a commit's never change).
+     */
+    | { kind: "changes"; root: string; list: "changes" | "staged" | "commit"; commit?: string }
+
+    /** A file with conflicts, in the merge editor. `path`: relative to the repository. */
+    | { kind: "merge"; root: string; path: string }
+
     /** What a turn did to a file. It holds the text; the address holds where it came from, to ask the chat again after a reload. */
     | { kind: "turn"; diff: TurnDiff }
 
@@ -77,6 +87,12 @@ export function tabId(what: TabWhat): string {
 
         case "git":
             return `git:${what.root}|${what.ask.side}|${what.ask.commit ?? ""}|${what.ask.path}`;
+
+        case "changes":
+            return `changes:${what.root}|${what.list}|${what.commit ?? ""}`;
+
+        case "merge":
+            return `merge:${what.root}|${what.path}`;
 
         case "turn":
             return `turn:${what.diff.turn ? "turn" : "now"}:${what.diff.path}`;

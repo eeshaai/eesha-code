@@ -3,10 +3,13 @@ import * as fs from "fs";
 import * as path from "path";
 
 import type {
-    GitAction, GitBranch, GitCommit, GitCommitDetails, GitCommitFile, GitCommitPage, GitDiff, GitDiffAsk, GitFile, GitGraphRefs, GitLists,
-    GitOperation, GitRepo, GitStatus
+    GitAction, GitBlame, GitBlameCommit, GitBranch, GitCommit, GitCommitDetails, GitCommitFile, GitCommitPage, GitDiff, GitDiffAsk, GitFile,
+    GitGraphRefs, GitLists, GitOperation, GitRepo, GitStatus
 } from "./protocol";
 import { inWorktrees } from "./paths";
+import { type ConflictPick, parseConflicts, resolveConflicts } from "../view/diff/conflicts";
+import { splitLines } from "../view/diff/lineDiff";
+import { applyPicked, diffStamp, isPickedLines, type PickedLines } from "../view/diff/partApply";
 
 /*
  * The git panel's side on the server: which repositories a chat's folders
@@ -43,15 +46,16 @@ export class GitError extends Error { }
  * Runs git in `cwd`. Git never waits for typed input: no password prompt
  * (`GIT_TERMINAL_PROMPT=0`) and a no-op editor for steps that would open
  * one. `GIT_OPTIONAL_LOCKS=0` keeps a status from taking the index lock
- * while the agent or the person runs git too.
+ * while the agent or the person runs git too. `input`: text written to
+ * git's stdin (utf8), for a step that reads it.
  */
-export function git(cwd: string, args: string[], options: { timeout?: number; raw?: false }): Promise<string>;
-export function git(cwd: string, args: string[], options: { timeout?: number; raw: true }): Promise<Buffer>;
-export function git(cwd: string, args: string[], options: { timeout?: number; raw?: boolean } = {}): Promise<string | Buffer> {
+export function git(cwd: string, args: string[], options: { timeout?: number; raw?: false; input?: string }): Promise<string>;
+export function git(cwd: string, args: string[], options: { timeout?: number; raw: true; input?: string }): Promise<Buffer>;
+export function git(cwd: string, args: string[], options: { timeout?: number; raw?: boolean; input?: string } = {}): Promise<string | Buffer> {
 
     return new Promise((resolve, reject) => {
 
-        execFile("git", args, {
+        const child = execFile("git", args, {
             cwd,
             env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_EDITOR: "true", GIT_SEQUENCE_EDITOR: "true", GIT_OPTIONAL_LOCKS: "0", GIT_PAGER: "cat" },
             windowsHide: true,
@@ -74,6 +78,13 @@ export function git(cwd: string, args: string[], options: { timeout?: number; ra
 
             resolve(stdout);
         });
+
+        if (options.input !== undefined) {
+
+            // Git may stop before it reads it all: its own error says why, not the broken pipe.
+            child.stdin?.on("error", () => undefined);
+            child.stdin?.end(options.input, "utf8");
+        }
     });
 }
 
@@ -807,6 +818,95 @@ export async function fileDiff(repo: GitRepo, ask: GitDiffAsk): Promise<GitDiff>
     };
 }
 
+/** A file's entry in the staged list, as `git ls-files -s` writes it: "<mode> <id> <stage>\t<path>". None when git does not track it. */
+async function indexEntry(root: string, file: string): Promise<string | undefined> {
+
+    // Literal: a name with * or ? in it names only itself.
+    const text = await git(root, ["--literal-pathspecs", "ls-files", "-s", "-z", "--", file], {});
+
+    return text.split("\0").find(entry => entry.slice(entry.indexOf("\t") + 1) === file);
+}
+
+/** `git blame --porcelain` read into each line's commit and the commits named. A line not committed yet gets "". Exported for the tests. */
+export function parseBlame(text: string): GitBlame {
+
+    const lines: string[] = [];
+    const commits: Record<string, GitBlameCommit> = {};
+
+    let current = "";
+
+    for (const line of text.split("\n")) {
+
+        // The line's own text: it belongs to the commit named last.
+        if (line.startsWith("\t")) {
+
+            lines.push(current);
+
+            continue;
+        }
+
+        const head = /^([0-9a-f]{40}|[0-9a-f]{64}) \d+ \d+( \d+)?$/.exec(line);
+
+        if (head) {
+
+            // All zeros: not committed yet.
+            current = /^0+$/.test(head[1]) ? "" : head[1];
+
+            if (current && !commits[current])
+                commits[current] = { hash: current, short: current.slice(0, 7), author: "", at: 0, subject: "" };
+
+            continue;
+        }
+
+        const commit = current ? commits[current] : undefined;
+
+        if (!commit)
+            continue;
+
+        const space = line.indexOf(" ");
+        const key = space < 0 ? line : line.slice(0, space);
+        const value = space < 0 ? "" : line.slice(space + 1);
+
+        if (key === "author")
+            commit.author = value;
+        else if (key === "author-time")
+            commit.at = Number(value) * 1000;
+        else if (key === "summary")
+            commit.subject = value;
+    }
+
+    return { lines, commits };
+}
+
+/**
+ * Who last changed each line of a file on disk. A file git does not
+ * track, or a repository with no commit yet, has "" on every line and no
+ * commits: nothing of it is committed.
+ */
+export async function blame(repo: GitRepo, file: unknown): Promise<GitBlame> {
+
+    const relative = checkPath(repo.root, file);
+    const bytes = fileOnDisk(path.join(repo.root, relative));
+
+    if (bytes === undefined)
+        throw new GitError("That file is not on disk.");
+
+    if (bytes.length > MAX_SIDE_BYTES)
+        throw new GitError("Too large to show who changed each line.");
+
+    if (isBinary(bytes))
+        throw new GitError("Not a text file.");
+
+    // Git blames a file it has in the last commit or in the staged list; any other it refuses.
+    const known = await hasHead(repo.root)
+        && (await indexEntry(repo.root, relative) !== undefined || await sideAt(repo.root, `HEAD:${relative}`) !== undefined);
+
+    if (!known)
+        return { lines: splitLines(bytes.toString("utf8")).map(() => ""), commits: {} };
+
+    return parseBlame(await git(repo.root, ["blame", "--porcelain", "--", relative], {}));
+}
+
 // -------------------------------------------------------------------
 // Checks on what the page sends
 // -------------------------------------------------------------------
@@ -893,6 +993,44 @@ function checkUrl(value: unknown): string {
     return value.trim();
 }
 
+/** Lines picked in a diff: see `isPickedLines`. */
+function checkPicked(value: unknown): PickedLines {
+
+    if (!isPickedLines(value))
+        throw new GitError("Pick the lines to change.");
+
+    return { removed: value.removed, added: value.added };
+}
+
+/** The fingerprint of the diff the page drew - see `diffStamp`. */
+function checkStamp(value: unknown): string {
+
+    if (typeof value !== "string" || !value || value.length > 40)
+        throw new GitError("The page sent no fingerprint of the diff. Look at it again.");
+
+    return value;
+}
+
+/** A yes or no the page may leave out: false when it does. */
+function checkFlag(value: unknown, name: string): boolean {
+
+    if (value !== undefined && typeof value !== "boolean")
+        throw new GitError(`${name} must be true or false.`);
+
+    return value === true;
+}
+
+/** One pick per conflict of a file: a side, both, or null to keep its marks. */
+function checkPicks(value: unknown): (ConflictPick | null)[] {
+
+    const allowed: readonly unknown[] = ["current", "incoming", "both", null];
+
+    if (!Array.isArray(value) || value.length > 1000 || !value.every(one => allowed.includes(one)))
+        throw new GitError("Say which side each conflict takes.");
+
+    return value as (ConflictPick | null)[];
+}
+
 // -------------------------------------------------------------------
 // Actions
 // -------------------------------------------------------------------
@@ -940,6 +1078,42 @@ async function push(root: string): Promise<string> {
         return git(root, ["push"], { timeout: NETWORK_MS });
 
     return git(root, ["push", "--set-upstream", await pushRemote(root), status.branch], { timeout: NETWORK_MS });
+}
+
+/** What a part action says when the file is not what the page drew. */
+const CHANGED_SINCE = "The file changed after the diff was drawn. Look at it again.";
+
+/**
+ * Bytes that are not UTF-8 read as U+FFFD. Writing such a text back would
+ * change those bytes in lines nobody picked, so a part action refuses it.
+ */
+const notUtf8 = (...texts: (string | undefined)[]): boolean => texts.some(text => text?.includes("�"));
+
+/** `applyPicked` on a git diff; its refusal said as a `GitError`. */
+function applyPart(diff: GitDiff, picked: PickedLines, way: "forward" | "back", ignoreSpace: boolean): string {
+
+    try {
+
+        return applyPicked(diff.before ?? "", diff.after, picked, way, { ignoreSpace });
+
+    } catch (error) {
+
+        throw new GitError((error as Error).message);
+    }
+}
+
+/**
+ * Makes `text` the file's staged copy. Written as it is, with no line-end
+ * filters: it is already in the staged copy's form. The file keeps its
+ * mode; one not staged yet gets a plain file's.
+ */
+async function writeStaged(root: string, file: string, text: string): Promise<void> {
+
+    const entry = await indexEntry(root, file);
+    const mode = entry && /^\d{6} /.test(entry) ? entry.slice(0, 6) : "100644";
+    const id = (await git(root, ["hash-object", "-w", "--no-filters", "--stdin"], { input: text })).trim();
+
+    await git(root, ["update-index", "--add", "--cacheinfo", `${mode},${id},${file}`], {});
 }
 
 /** Runs one of the panel's actions. Resolves with git's own words when it said something worth showing; throws a `GitError` when it failed. */
@@ -1329,6 +1503,91 @@ export async function runAction(repo: GitRepo, action: GitAction, deps: ActionDe
             await run(["add", "--", ...checkPaths(root, action.paths)]);
 
             return undefined;
+
+        case "stagePart":
+        case "unstagePart":
+        case "revertPart": {
+
+            const file = checkPath(root, action.path);
+            const picked = checkPicked(action.picked);
+            const ignoreSpace = checkFlag(action.ignoreSpace, "ignoreSpace");
+            const stamp = checkStamp(action.stamp);
+
+            // Stage and Revert work on the Changes diff, Unstage on the Staged diff.
+            const diff = await fileDiff(repo, { side: action.kind === "unstagePart" ? "staged" : "changes", path: file });
+
+            if (diff.binary || diff.tooLarge)
+                throw new GitError("Not a text file.");
+
+            if (diffStamp(diff.before, diff.after) !== stamp)
+                throw new GitError(CHANGED_SINCE);
+
+            if (notUtf8(diff.before, diff.after))
+                throw new GitError("This file is not UTF-8 text, so only the whole file can be staged, unstaged or reverted.");
+
+            // Stage makes the picked changes in the staged copy; Unstage and Revert undo them in the newer side.
+            const text = applyPart(diff, picked, action.kind === "stagePart" ? "forward" : "back", ignoreSpace);
+
+            if (action.kind === "revertPart") {
+
+                const absolute = path.join(root, file);
+
+                await fs.promises.mkdir(path.dirname(absolute), { recursive: true });
+                await fs.promises.writeFile(absolute, text, "utf8");
+
+            } else if (action.kind === "unstagePart" && diff.before === undefined && text === "") {
+
+                // Nothing left of a file the last commit does not have: it leaves the staged list.
+                await run(["update-index", "--force-remove", "--", file]);
+
+            } else
+                await writeStaged(root, file, text);
+
+            return undefined;
+        }
+
+        case "resolveConflicts": {
+
+            const file = checkPath(root, action.path);
+            const picks = checkPicks(action.picks);
+            const stage = checkFlag(action.stage, "stage");
+            const stamp = checkStamp(action.stamp);
+            const absolute = path.join(root, file);
+            const bytes = fileOnDisk(absolute);
+
+            if (bytes === undefined)
+                throw new GitError("That file is not on disk.");
+
+            if (isBinary(bytes))
+                throw new GitError("Not a text file.");
+
+            const text = bytes.toString("utf8");
+
+            if (diffStamp(undefined, text) !== stamp)
+                throw new GitError(CHANGED_SINCE);
+
+            if (notUtf8(text))
+                throw new GitError("This file is not UTF-8 text, so its conflicts cannot be settled here.");
+
+            const conflicts = parseConflicts(text);
+
+            if (!conflicts)
+                throw new GitError("This file has no conflict marks.");
+
+            if (picks.length !== conflicts.count)
+                throw new GitError(`This file has ${conflicts.count === 1 ? "1 conflict" : `${conflicts.count} conflicts`}: send one pick for each.`);
+
+            if (stage && picks.some(pick => pick === null))
+                throw new GitError("Pick a side for every conflict first.");
+
+            await fs.promises.writeFile(absolute, resolveConflicts(conflicts, picks), "utf8");
+
+            // Complete merge: the settled file is staged, which tells git it is resolved.
+            if (stage)
+                await run(["--literal-pathspecs", "add", "--", file]);
+
+            return undefined;
+        }
     }
 }
 
@@ -1340,7 +1599,7 @@ export function isGitAction(value: unknown): value is GitAction {
         "fetch", "pull", "push", "sync", "pushTags", "switch", "createBranch", "renameBranch", "deleteBranch",
         "merge", "rebase", "continue", "abort", "stash", "stashApply", "stashPop", "stashDrop", "createTag",
         "deleteTag", "addRemote", "removeRemote", "revert", "cherryPick", "checkoutCommit", "takeOurs",
-        "takeTheirs", "resolve", "undoTo"
+        "takeTheirs", "resolve", "undoTo", "stagePart", "unstagePart", "revertPart", "resolveConflicts"
     ];
 
     return typeof value === "object" && value !== null && (kinds as readonly unknown[]).includes((value as { kind?: unknown }).kind);

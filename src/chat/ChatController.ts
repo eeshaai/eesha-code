@@ -24,6 +24,7 @@ import type {
 } from "../shared/chatMessages";
 import type { SentFile } from "../shared/composeFiles";
 import type { StageAi } from "../shared/runMessages";
+import { applyPicked, diffStamp, isPickedLines } from "../view/diff/partApply";
 import {
     aiChoiceMessage, isAiPick, modelsOf, offeredRuntimes, providerIds, refreshModels, toolsOf
 } from "./aiChoice";
@@ -489,6 +490,9 @@ export class ChatController {
 
             case "undoFiles":
                 return this.undoFiles(message.changed, message.paths);
+
+            case "undoPart":
+                return this.undoPart(message);
 
             case "reviewFiles":
                 return this.reviewFiles(message.changes);
@@ -2543,6 +2547,78 @@ export class ChatController {
                 text: `Undone: ${undone.map(file => file.path).join(", ")}\n`,
                 meta: { kind: "files.undone", changed: { ...changed, files: undone } }
             });
+    }
+
+    /**
+     * Puts some lines of a file back as they were before the turns: one
+     * block or some lines of its AI diff. Checked, not trusted: the root
+     * must be one this chat watches, the path inside it, and the file must
+     * still be what the page drew (`stamp`) - else nothing is written.
+     * Either way the page then gets the file's diff again.
+     */
+    private async undoPart(message: Extract<ToChatHost, { type: "undoPart" }>): Promise<void> {
+
+        const { changed, path: file, picked, ignoreSpace, stamp } = message as Partial<typeof message>;
+
+        if (typeof changed !== "object" || changed === null || typeof changed.root !== "string" || typeof changed.before !== "string"
+            || typeof changed.after !== "string" || typeof file !== "string" || !file || !isPickedLines(picked)
+            || (ignoreSpace !== undefined && typeof ignoreSpace !== "boolean") || typeof stamp !== "string" || !stamp || stamp.length > 40)
+            return;
+
+        const absolute = await this.ownFile(changed, file);
+
+        if (!absolute)
+            return;
+
+        // The two sides as the page's diff shows them: before the turns, and the file now.
+        const before = await contentAt(changed.root, changed.before, file);
+
+        let now: Buffer | undefined;
+
+        try {
+
+            now = fs.readFileSync(absolute);
+
+        } catch {
+
+            // Deleted: an empty right side.
+        }
+
+        const binary = (bytes: Buffer | undefined) => bytes !== undefined && bytes.subarray(0, 8192).includes(0);
+        const beforeText = before?.toString("utf8");
+        const nowText = now?.toString("utf8") ?? "";
+
+        if (binary(before) || binary(now))
+            this.note("Not a text file.");
+
+        else if (diffStamp(beforeText, nowText) !== stamp)
+            this.note("The file changed after the diff was drawn. Look at it again.");
+
+        // Bytes that are not UTF-8 would change in lines nobody picked.
+        else if (beforeText?.includes("�") || nowText.includes("�"))
+            this.note("This file is not UTF-8 text, so only the whole file can be undone.");
+
+        else {
+
+            let text: string | undefined;
+
+            try {
+
+                text = applyPicked(beforeText ?? "", nowText, picked, "back", { ignoreSpace: ignoreSpace === true });
+
+            } catch (error) {
+
+                this.note((error as Error).message);
+            }
+
+            if (text !== undefined) {
+
+                fs.mkdirSync(path.dirname(absolute), { recursive: true });
+                fs.writeFileSync(absolute, text, "utf8");
+            }
+        }
+
+        await this.diffFile(changed, file);
     }
 
     /** The person's answer from the chat's own page. What went wrong is said in a notice. */

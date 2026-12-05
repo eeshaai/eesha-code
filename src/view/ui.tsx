@@ -111,8 +111,12 @@ export { FileTreePanel } from "../../SubModules/ui-lib/src/components/primitives
 export type { FileEntry } from "../../SubModules/ui-lib/src/components/primitives/FileTreePanel/FileTreePanel";
 export { FILE_TREE_DRAG_MIME } from "../../SubModules/ui-lib/src/components/primitives/FileTreePanel/FileTreePanel";
 export { FileViewer } from "../../SubModules/ui-lib/src/components/primitives/FileViewer/FileViewer";
-export type { FileSelection } from "../../SubModules/ui-lib/src/components/primitives/FileViewer/FileViewer";
-export { CodeDiff, type CodeDiffSection, type DiffLine } from "../../SubModules/ui-lib/src/components/primitives/CodeDiff/CodeDiff";
+export type { FileBlame, FileLens, FileLensLink, FileSelection } from "../../SubModules/ui-lib/src/components/primitives/FileViewer/FileViewer";
+export { CodeDiff, codeDiffChanges, type CodeDiffAction, type CodeDiffChange, type CodeDiffSection, type DiffLine } from "../../SubModules/ui-lib/src/components/primitives/CodeDiff/CodeDiff";
+export { MultiFileDiff, type MultiFileDiffAction, type MultiFileDiffFile } from "../../SubModules/ui-lib/src/components/primitives/MultiFileDiff/MultiFileDiff";
+export { ChangePeek, type ChangePeekAction } from "../../SubModules/ui-lib/src/components/primitives/ChangePeek/ChangePeek";
+export { BlameCard } from "../../SubModules/ui-lib/src/components/primitives/BlameCard/BlameCard";
+export { MergeEditor, type MergePart, type MergePick } from "../../SubModules/ui-lib/src/components/primitives/MergeEditor/MergeEditor";
 export { languageOf } from "../../SubModules/ui-lib/src/components/primitives/CodeDiff/codeColors";
 export type { IconName };
 export type { AgentModeOption, ModelOption, ProviderPart, PromptInputReference, PromptInputAttachment, ToolOption, McpServerOption, MentionMenuItem, PromptCommandOption, FileMentionOption, PathMentionOption, GrammarChecker, GrammarSuggestion } from "../../SubModules/ui-lib/src/components/agent/PromptInput/PromptInput";

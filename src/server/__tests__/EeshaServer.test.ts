@@ -1955,6 +1955,42 @@ describe("the git panel", () => {
         expect(JSON.parse((await post("/api/git/commit-files", { view: "view-0033", root, hash: "-x" })).text)).toEqual({ problem: "Not a commit id." });
     });
 
+    it("answers who changed each line of a file, only in a repository of the chat and only inside it, as the diff is", async () => {
+
+        const [work, other] = [repository(), repository()];
+
+        fs.writeFileSync(path.join(work, "a.txt"), "one\ntwo\n");
+
+        saveChat("chat-g6", [work]);
+
+        await (await events("view-0045", "chat-g6")).next("eesha.hello");
+
+        const root = JSON.parse((await post("/api/git/status", { view: "view-0045" })).text).repos[0].root;
+        const answer = JSON.parse((await post("/api/git/blame", { view: "view-0045", root, path: "a.txt" })).text);
+
+        // Line 1 is in the first commit; line 2 is not committed yet.
+        expect(answer.lines).toHaveLength(2);
+        expect(answer.lines[1]).toBe("");
+        expect(answer.commits[answer.lines[0]]).toMatchObject({ author: "Test", subject: "first" });
+
+        expect((await post("/api/git/blame", { view: "view-0045", root: other, path: "a.txt" })).status).toBe(404);
+        expect(JSON.parse((await post("/api/git/blame", { view: "view-0045", root, path: "../a.txt" })).text)).toEqual({ problem: "Only files inside the repository." });
+        expect(JSON.parse((await post("/api/git/blame", { view: "view-0045", root })).text)).toEqual({ problem: "Not a file path." });
+        expect((await post("/api/git/blame", { view: "view-no-such-tab", root, path: "a.txt" })).status).toBe(409);
+
+        // A block of a file goes through the action route: refused while the agent works, like every action.
+        const stagePart = { kind: "stagePart", path: "a.txt", picked: { removed: [], added: [2] }, stamp: "x" };
+
+        made[made.length - 1].working = true;
+
+        expect((await post("/api/git/action", { view: "view-0045", root, action: stagePart })).status).toBe(409);
+
+        made[made.length - 1].working = false;
+
+        expect(JSON.parse((await post("/api/git/action", { view: "view-0045", root, action: stagePart })).text))
+            .toEqual({ problem: "The file changed after the diff was drawn. Look at it again." });
+    });
+
     it("tells the tab when a file in a watched repository changes, while the panel is open", async () => {
 
         const work = repository();

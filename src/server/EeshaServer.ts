@@ -39,8 +39,8 @@ import { MemoryStore } from "./memory/memoryStore";
 import { gitReposIn, isInside, listFiles, listFolders, workingFoldersHere } from "./folders";
 import { chatAboutPlace, repoRootOf } from "./chatAbout";
 import { explorerFile, explorerFiles } from "./explorer";
-import { COMMIT_LIMIT, commitFiles, commitList, fileDiff, findRepos, GitError, isGitAction, isGraphRefs, repoLists, repoOf, repoStatus, RepoWatch, runAction } from "./git";
 import { checkExplorerState, EXPLORER_STATE_KEY, explorerStateNow, SESSION_TABS_KEY, sessionTabsIn, withSessionTabs } from "./explorerState";
+import { blame, COMMIT_LIMIT, commitFiles, commitList, fileDiff, findRepos, GitError, isGitAction, isGraphRefs, repoLists, repoOf, repoStatus, RepoWatch, runAction } from "./git";
 import { pullRequestPrompt, writeCommitMessage } from "./gitMessage";
 import { deleteInKiro, KiroList, kiroSessionOf, renameInKiro } from "./kiroList";
 import { eeshaPath, readJson } from "./paths";
@@ -2380,6 +2380,7 @@ export class EeshaServer implements HostServer, SddServer {
             case API.gitCommits:
             case API.gitCommitFiles:
             case API.gitDiff:
+            case API.gitBlame:
             case API.gitAction:
             case API.gitWatch:
             case API.gitMessage:
@@ -2607,6 +2608,10 @@ export class EeshaServer implements HostServer, SddServer {
 
                     return sendJson(response, 200, await fileDiff(repo, ask as never));
                 }
+
+                // The path is checked in `blame`: inside the repository, relative to it.
+                case API.gitBlame:
+                    return sendJson(response, 200, await blame(repo, body.path));
 
                 case API.gitAction: {
 

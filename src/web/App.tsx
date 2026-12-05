@@ -15,6 +15,8 @@ import { CommandBlock } from "./CommandBlock";
 import { type Aliases, baseName, folderName, listOrder, namesOf, NO_ALIASES } from "./chatGroups";
 import { PromptDialog, ReviewDialog, ShortcutsDialog, Toast, Toasts } from "./Dialogs";
 import EditorArea, { type DiffLayout, type EditorHelp } from "./EditorArea";
+import { tabNames } from "./diffTabs";
+import { runGitAction } from "./gitRequest";
 import EeshaLogo from "./EeshaLogo";
 import { closeTab, EditorTab, keepTab, NO_TABS, openTab, showTab, tabId, TabsState, TabWhat, toolTabTitle, type TurnDiff } from "./editorTabs";
 import type { ToolTextAsk } from "../server/protocol";
@@ -470,6 +472,12 @@ export default function App() {
     /** Diffs inline or side by side, for every diff tab. Not saved: a reload goes back to side by side. */
     const [diffLayout, setDiffLayout] = useState<DiffLayout>("split");
 
+    /** Diffs hide lines that differ only in spaces, for every diff tab. Not saved, as the layout. */
+    const [ignoreSpace, setIgnoreSpace] = useState(false);
+
+    /** File tabs say who last changed the cursor line, for every file tab. Not saved, as the layout. */
+    const [blame, setBlame] = useState(false);
+
     /** "AI changes" in a file tab: the diff the chat sent, by `pathKey` of the file - and which files asked for one. */
     const [agentDiffs, setAgentDiffs] = useState<Record<string, TurnDiff>>({});
     const askedAgentDiffs = useRef(new Set<string>());
@@ -487,10 +495,12 @@ export default function App() {
      */
     const [specPicks, setSpecPicks] = useState<Record<string, string>>({});
 
-    /** What `open` needs to know of the layout now, without being made again on each change. */
-    const layout = useRef({ listOpen, navWidth, widths });
-
-    layout.current = { listOpen, navWidth, widths };
+    /**
+     * What `open` needs to know of the layout now, without being made again
+     * on each change. `chatBeside`: a session's chat is on the right of the
+     * editor; set once the page knows (below).
+     */
+    const layout = useRef({ listOpen, navWidth, widths, chatBeside: false, workspacePage: false });
 
     /**
      * Opens a file, a diff or a spec as a tab, and shows the editor. When
@@ -504,7 +514,10 @@ export default function App() {
 
         const now = layout.current;
 
-        if (now.listOpen && !editorFits(pageWidth(window.innerWidth), now.navWidth, now.widths.chat))
+        // Something on the right of the editor: a session's chat, or on a workspace page a spec's pane. Nothing on the start page.
+        const right = now.chatBeside || (now.workspacePage && what.kind === "spec") ? now.widths.chat : 0;
+
+        if (now.listOpen && !editorFits(pageWidth(window.innerWidth), now.navWidth, right))
             setListOpen(false);
     }, []);
 
@@ -612,6 +625,33 @@ export default function App() {
         turnMessages,
         layout: diffLayout,
         onLayout: setDiffLayout,
+        ignoreSpace,
+        onIgnoreSpace: setIgnoreSpace,
+        blame,
+        onBlame: setBlame,
+        repos,
+        // A tab's git step: a failure in a toast, as the Git view shows it.
+        // The repositories are read again either way, for the marks and lists.
+        gitAction: async (root, action) => {
+            const result = await runGitAction(root, action);
+            if (!result.ok)
+                addToast(result.problem);
+            void bridge.request<{ repos?: GitStatus[] }>(API.gitStatus, bridge.viewBody())
+                .then(answer => { if (answer.repos) setRepos(answer.repos); })
+                .catch(() => undefined);
+            return result.ok;
+        },
+        // The chat sends the file's AI diff again after it: marked as asked, so it lands in the tab.
+        undoAgentPart: (file, picked, ignore, stamp) => {
+            askedAgentDiffs.current.add(pathKey(file.path));
+            bridge.toChat({ type: "undoPart", changed: { root: file.root, before: file.before, after: file.after }, path: file.file, picked, ...(ignore ? { ignoreSpace: true } : {}), stamp });
+        },
+        onOpen: (what, keep) => {
+            if (what.kind === "git")
+                open(what, fileName(what.ask.path), `${what.ask.path} - ${gitWhere(what.ask)}`, keep);
+            else
+                open(what, tabNames(what).title, tabNames(what).tip, keep);
+        },
         agentDiffs,
         askAgentDiff: file => {
             askedAgentDiffs.current.add(pathKey(file.path));
@@ -1263,6 +1303,8 @@ export default function App() {
     /** There is a chat the panels and tabs can show things of. */
     const chatOn = chat !== undefined && !unknown && !moved && !settings;
 
+    layout.current = { listOpen, navWidth, widths, chatBeside: chatOn, workspacePage };
+
     /** The session has a folder: AI changes needs one. */
     const hasFolder = (chat?.folders.length ?? 0) > 0;
 
@@ -1312,9 +1354,12 @@ export default function App() {
     /** On a workspace page: a spec tab, or a file the spec opened, shows beside the page. */
     const workspaceEditorShown = workspacePage && tabs.tabs.length > 0 && !editorHidden;
 
+    /** On the start page: a file or a diff that the Git or Files view opened shows beside the page. */
+    const startEditorShown = startPage && tabs.tabs.length > 0 && !editorHidden;
+
     // The editor hidden or its last tab closed: a maximize is over, so the
     // chat (or the page) is back, and the next tab opens beside it.
-    const editorBeside = editorShown || workspaceEditorShown;
+    const editorBeside = editorShown || workspaceEditorShown || startEditorShown;
 
     useEffect(() => {
 
@@ -1397,10 +1442,10 @@ export default function App() {
     }, [tabs, specRestored, chatsLoaded, chats, settings, oldSpecLink, unknown, chatId, workspacePage, workspaceAt, sddWorkspace]);
 
     // The server watches the chat's repositories while the Git view, the
-    // Files view (its git colors) or a git tab is open, and says when one
+    // Files view (its git colors), a git diff tab, an All changes tab or a merge tab is open, and says when one
     // changed. Turned on again when the stream comes back: the server
     // may have restarted.
-    const watchGit = viewPlace !== undefined && (viewShown("git") || viewShown("files") || tabs.tabs.some(tab => tab.what.kind === "git"));
+    const watchGit = viewPlace !== undefined && (viewShown("git") || viewShown("files") || tabs.tabs.some(tab => tab.what.kind === "git" || tab.what.kind === "changes" || tab.what.kind === "merge"));
     const watchKey = viewPlace?.key ?? "";
 
     useEffect(() => {
@@ -2167,18 +2212,23 @@ export default function App() {
         )
         : null;
 
-    /** The editor's column, between the panel on the left and the agent pane (or the workspace page). A session's drawer opens at its foot. */
-    const editorColumn = (beside: string) => (
+    /**
+     * The editor's column, between the panel on the left and the agent pane
+     * (or a spec's pane on a workspace page). Nothing beside it on the start
+     * page. A session's drawer opens at its foot.
+     */
+    const editorColumn = (beside?: string) => (
         <div className="eesha-editor-column">
             <EditorArea
                 state={tabs}
                 emptyText=""
                 help={editorHelp}
+                running={chatOn ? running : workspaceWorking}
                 onShow={id => setTabs(current => showTab(current, id))}
                 onClose={id => setTabs(current => closeTab(current, id))}
                 onKeep={id => setTabs(current => keepTab(current, id))}
                 onHide={() => setEditorHidden(true)}
-                beside={beside}
+                {...(beside ? { beside } : {})}
                 maximized={besideHidden}
                 onMaximize={() => setBesideHidden(now => !now)} />
             {editorShown ? drawer : null}
@@ -2424,6 +2474,14 @@ export default function App() {
                                             onRepos={setRepos}
                                             onOpenDiff={(diff, keep) => open({ kind: "git", root: diff.root, ask: diff.ask }, diff.title, diff.tip, keep)}
                                             onOpenFile={(path, keep) => open({ kind: "file", path }, fileName(path), path, keep)}
+                                            onOpenChanges={(root, list, commit) => {
+                                                const what: TabWhat = { kind: "changes", root, list, ...(commit ? { commit } : {}) };
+                                                open(what, tabNames(what).title, tabNames(what).tip, true);
+                                            }}
+                                            onOpenMerge={(root, path) => {
+                                                const what: TabWhat = { kind: "merge", root, path };
+                                                open(what, tabNames(what).title, tabNames(what).tip, true);
+                                            }}
                                             onReveal={path => {
 
                                                 // The Files view comes up (out of a maximized editor too) and shows the file.
@@ -2466,12 +2524,16 @@ export default function App() {
                         : workspacePage
                             ? (
                                 <>
-                                    {/* The editor in the middle, the workspace page on the right at the chat's width. */}
+                                    {/*
+                                      * The workspace page takes the editor's place: it shows while no tab is open (or
+                                      * the editor is hidden). A spec tab in front keeps the spec's pane on the right,
+                                      * at the chat's width: its box sends to the spec.
+                                      */}
                                     <div className="eesha-stage">
 
-                                        {workspaceEditorShown ? editorColumn("workspace page") : null}
+                                        {workspaceEditorShown ? editorColumn(specBesidePage ? "workspace page" : undefined) : null}
 
-                                        {/* One element whether the editor shows or not, as for a session's chat. */}
+                                        {/* One element whether it shows or not, so it keeps what was typed in it. */}
                                         <SidePanel
                                             width={widths.chat}
                                             min={CHAT_MIN}
@@ -2479,7 +2541,7 @@ export default function App() {
                                             edge="left"
                                             label="Width of the workspace page"
                                             className={`eesha-chat${workspaceEditorShown ? "" : " eesha-chat--fill"}`}
-                                            hidden={workspaceEditorShown && besideHidden}
+                                            hidden={workspaceEditorShown && (besideHidden || !specBesidePage)}
                                             onWidth={chat => setWidths(current => ({ ...current, chat }))}>
                                             <main className="eesha-main eesha-main--start eesha-workspace-main eesha-scroll">
                                                 <WorkspacePage
@@ -2499,17 +2561,24 @@ export default function App() {
                             )
                         : !chatId
                             ? (
-                                <main className="eesha-main eesha-main--start eesha-scroll">
-                                    <StartPage
-                                        chats={chats}
-                                        loaded={chatsLoaded}
-                                        aliases={aliases}
-                                        workspaces={workspaces}
-                                        {...(headerPlace.shown.workspace ? { headerWorkspace: headerPlace.shown.workspace } : {})}
-                                        onStart={(folder, text, pick, workspace) => void newChat(folder, text, pick, workspace, true)}
-                                        onSearch={() => setSearching(true)}
-                                        onAddFolder={() => setFolderWindow({})} />
-                                </main>
+                                // The start page takes the editor's place: it shows while no tab is open (or the editor is hidden).
+                                <div className="eesha-stage">
+
+                                    {startEditorShown ? editorColumn() : null}
+
+                                    {/* Kept, hidden, while a tab shows, so it keeps what was typed in it. */}
+                                    <main className="eesha-main eesha-main--start eesha-scroll" hidden={startEditorShown}>
+                                        <StartPage
+                                            chats={chats}
+                                            loaded={chatsLoaded}
+                                            aliases={aliases}
+                                            workspaces={workspaces}
+                                            {...(headerPlace.shown.workspace ? { headerWorkspace: headerPlace.shown.workspace } : {})}
+                                            onStart={(folder, text, pick, workspace) => void newChat(folder, text, pick, workspace, true)}
+                                            onSearch={() => setSearching(true)}
+                                            onAddFolder={() => setFolderWindow({})} />
+                                    </main>
+                                </div>
                             )
                             : (
                                 <>

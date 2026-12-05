@@ -2,6 +2,7 @@ import type { SavedAnswer } from "../core/models/permissionCard";
 import type { LogMeta, RuntimeCommand, TurnChanges } from "../core/models/run";
 import type { FileMatch, PathMatch, SentFile } from "./composeFiles";
 import type { AiChoiceMessage, StageAi } from "./runMessages";
+import type { PickedLines } from "../view/diff/partApply";
 
 /** One saved permission answer as the list shows it: `shown` is the pattern in a person's words. */
 export interface SavedAnswerRow extends SavedAnswer {
@@ -183,6 +184,9 @@ export type ToChatHost =
 
     /** Put these files back as they were before the turn. */
     | { type: "undoFiles"; changed: TurnChanges; paths: string[] }
+
+    /** Put some lines of a file back as they were before the turns: one block or some lines of its AI diff. `stamp`: diffStamp of the two texts the page drew. */
+    | { type: "undoPart"; changed: Omit<TurnChanges, "files">; path: string; picked: PickedLines; ignoreSpace?: boolean; stamp: string }
 
     /** Every file in these changes, before the turn against now, in one window. */
     | { type: "reviewFiles"; changes: TurnChanges[] }

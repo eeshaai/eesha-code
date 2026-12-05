@@ -69,6 +69,8 @@ import { cutKiroConversation, isKiroV3 } from "../../core/agent/providers/kiroSe
 import { lastSession, parseEvents } from "../../core/events/runEvents";
 import { listChats } from "../chatHistory";
 import { CARRY_PREFIX, TITLES_KEY } from "../ChatController";
+import { snapshot } from "../turnSnapshot";
+import { diffStamp } from "../../view/diff/partApply";
 
 const runSessionMock = vi.mocked(runCall);
 const cutPointMock = vi.mocked(claudeCutPoint);
@@ -1194,6 +1196,53 @@ describe("the changed-files bar across several repositories", () => {
         await new Promise(resolve => setTimeout(resolve, 300));
 
         expect(shown).toEqual([{ root: api, before: "t0", after: "t1", file: "a.ts" }]);
+    });
+
+    it("undoes one block of a file's AI diff, refuses it once the file changed, and shows the diff again either way", async () => {
+
+        const api = repoIn("api");
+        const file = path.join(api, "f.txt");
+
+        const { host, notes } = fakeHost();
+
+        host.workspace = () => api;
+        host.changeFolders = () => [api];
+
+        const shown: string[] = [];
+
+        host.showDiff = async (_changed, one) => { shown.push(one); };
+
+        const { chat } = chatOn(host);
+
+        // Before the turn, and what the agent did: two blocks changed.
+        const old = "1\n2\n3\n4\n5\n6\n7\n8\n9\n";
+        const now = "1\nTWO\n3\n4\n5\n6\n7\nEIGHT\n9\n";
+
+        fs.writeFileSync(file, old);
+        const before = await snapshot(api);
+        fs.writeFileSync(file, now);
+        const changed = { root: api, before, after: await snapshot(api) };
+
+        const undoPart = (stamp: string, picked = { removed: [8], added: [8] }) =>
+            chat.receive({ type: "undoPart", changed, path: "f.txt", picked, stamp });
+
+        // Not what the page should send: nothing happens.
+        undoPart(diffStamp(old, now), { removed: [], added: [] });
+
+        undoPart(diffStamp(old, now));
+
+        await until(() => shown.length === 1);
+
+        expect(fs.readFileSync(file, "utf8")).toBe("1\nTWO\n3\n4\n5\n6\n7\n8\n9\n");
+        expect(shown).toEqual(["f.txt"]);
+
+        // The same stamp again: the file is no longer what that diff showed.
+        undoPart(diffStamp(old, now), { removed: [2], added: [2] });
+
+        await until(() => shown.length === 2);
+
+        expect(notes).toContain("The file changed after the diff was drawn. Look at it again.");
+        expect(fs.readFileSync(file, "utf8")).toBe("1\nTWO\n3\n4\n5\n6\n7\n8\n9\n");
     });
 });
 

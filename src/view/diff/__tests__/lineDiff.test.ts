@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { changedLineMarks, diffLines, diffSections, hunkHeader, lineCounts, splitLines } from '../lineDiff';
+import {
+  changedLineMarks,
+  deletedAfter,
+  diffLines,
+  diffSections,
+  hunkHeader,
+  lineCounts,
+  markWords,
+  spaceOnlyLines,
+  splitLines,
+} from '../lineDiff';
 
 const kinds = (before: string, after: string) => diffLines(before, after).map((line) => `${line.kind[0]}:${line.text}`);
 
@@ -64,5 +74,97 @@ describe('changedLineMarks', () => {
       [2, 'changed'],
       [4, 'added'],
     ]);
+  });
+});
+
+describe('diffLines with ignoreSpace', () => {
+  const before = 'a\n  b\nc\t\nd';
+  const after = 'a\nb\nc\nD';
+
+  it('off: a line whose spaces changed is removed and added, as before', () => {
+    expect(kinds(before, after)).toEqual(['s:a', 'r:  b', 'r:c\t', 'r:d', 'a:b', 'a:c', 'a:D']);
+    expect(diffLines('a', 'a').every((line) => line.beforeText === undefined)).toBe(true);
+  });
+
+  it('on: such a line is kept, with the new text and the old one beside it', () => {
+    expect(diffLines(before, after, { ignoreSpace: true })).toEqual([
+      { kind: 'same', text: 'a', before: 1, after: 1 },
+      { kind: 'same', text: 'b', before: 2, after: 2, beforeText: '  b' },
+      { kind: 'same', text: 'c', before: 3, after: 3, beforeText: 'c\t' },
+      { kind: 'removed', text: 'd', before: 4 },
+      { kind: 'added', text: 'D', after: 4 },
+    ]);
+  });
+
+  it('on: spaces inside a line still count', () => {
+    expect(diffLines('a b', 'a  b', { ignoreSpace: true }).map((line) => line.kind)).toEqual(['removed', 'added']);
+  });
+});
+
+describe('spaceOnlyLines', () => {
+  it('counts the lines that differ only in leading or trailing spaces', () => {
+    expect(spaceOnlyLines('a \n b\nc\nd', 'a\nb\nC\nd')).toBe(2);
+    expect(spaceOnlyLines('a\nb', 'a\nb')).toBe(0);
+  });
+});
+
+describe('markWords', () => {
+  const marked = (before: string, after: string) => markWords(diffLines(before, after));
+
+  it('marks only the renamed word, on both lines', () => {
+    const lines = marked('x\nconst total = price * count;\ny', 'x\nconst sum = price * count;\ny');
+
+    expect(lines[1]).toMatchObject({ kind: 'removed', marks: [[6, 11]] });
+    expect(lines[2]).toMatchObject({ kind: 'added', marks: [[6, 9]] });
+    expect(lines[0].marks).toBeUndefined();
+  });
+
+  it('gives a rewritten line no marks', () => {
+    const lines = marked('alpha beta gamma', 'one two three four');
+
+    expect(lines.map((line) => line.marks)).toEqual([undefined, undefined]);
+  });
+
+  it('joins touching ranges into one', () => {
+    const lines = marked('value = old_name + 1', 'value = new.name + 1');
+
+    expect(lines[0].marks).toEqual([[8, 16]]);
+    expect(lines[1].marks).toEqual([[8, 16]]);
+  });
+
+  it('pairs the first removed line with the first added one; a line with no pair gets no marks', () => {
+    const lines = marked('let a = 1;', 'let a = 2;\nlet b = 3;');
+
+    expect(lines[0].marks).toEqual([[8, 9]]);
+    expect(lines[1].marks).toEqual([[8, 9]]);
+    expect(lines[2].marks).toBeUndefined();
+  });
+
+  it('leaves the lines it is given as they were', () => {
+    const lines = diffLines('a = 1', 'a = 2');
+
+    markWords(lines);
+
+    expect(lines.every((line) => line.marks === undefined)).toBe(true);
+  });
+
+  it('gives a line over 2000 characters no marks', () => {
+    const long = 'x '.repeat(1001);
+
+    expect(marked(`${long}1`, `${long}2`).map((line) => line.marks)).toEqual([undefined, undefined]);
+  });
+});
+
+describe('deletedAfter', () => {
+  it('gives the kept line above each run that only removes lines: at the top, in the middle, at the end', () => {
+    expect([...deletedAfter('a\nb\nc', 'b\nc')]).toEqual([0]);
+    expect([...deletedAfter('a\nb\nc', 'a\nc')]).toEqual([1]);
+    expect([...deletedAfter('a\nb\nc', 'a\nb')]).toEqual([2]);
+    expect([...deletedAfter('a\nb\nc\nd\ne', 'b\nd')]).toEqual([0, 1, 2]);
+  });
+
+  it('marks nothing where lines were replaced or only added', () => {
+    expect([...deletedAfter('a\nb\nc', 'a\nB\nc')]).toEqual([]);
+    expect([...deletedAfter('a', 'a\nb')]).toEqual([]);
   });
 });

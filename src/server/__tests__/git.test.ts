@@ -8,10 +8,12 @@ import * as path from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
-    checkName, checkPath, commitFiles, commitList, fileDiff, findRepos, GitError, isGitAction, isGraphRefs, parseStatus, repoLists, repoOf, repoStatus,
+    blame, checkName, checkPath, commitFiles, commitList, fileDiff, findRepos, GitError, isGitAction, isGraphRefs, parseStatus, repoLists, repoOf, repoStatus,
     runAction
 } from "../git";
-import type { GitRepo } from "../protocol";
+import type { GitAction, GitRepo } from "../protocol";
+import { parseConflicts } from "../../view/diff/conflicts";
+import { diffStamp } from "../../view/diff/partApply";
 
 /*
  * The git panel's server side: reading `git status`, the checks on what
@@ -92,6 +94,12 @@ describe("checks on what the page sends", () => {
         expect(isGitAction({ kind: "ignore", paths: ["a"] })).toBe(true);
         expect(isGitAction({ kind: "rm -rf" })).toBe(false);
         expect(isGitAction(null)).toBe(false);
+    });
+
+    it("knows the actions on part of a file and on its conflicts", () => {
+
+        for (const kind of ["stagePart", "unstagePart", "revertPart", "resolveConflicts"])
+            expect(isGitAction({ kind })).toBe(true);
     });
 
     it("knows which branches Graph can show: Auto, All, or a list of at most 200 names", () => {
@@ -744,5 +752,209 @@ describe("in a real repository", () => {
 
         expect(status.branch).toBe("from-first");
         expect(status.commit).toBe(first);
+    });
+
+    describe("part of a file: stage, unstage and revert a block or some lines", () => {
+
+        // Two blocks: line 2 and line 8 changed.
+        const committed = "1\n2\n3\n4\n5\n6\n7\n8\n9\n";
+        const onDisk = "1\nTWO\n3\n4\n5\n6\n7\nEIGHT\n9\n";
+
+        /** The fingerprint of the diff the page would draw now. */
+        const drawn = async (side: "changes" | "staged", file = "a.txt"): Promise<string> => {
+
+            const diff = await fileDiff(repo, { side, path: file });
+
+            return diffStamp(diff.before, diff.after);
+        };
+
+        const staged = (file = "a.txt"): string => sh(root, "show", `:${file}`);
+        const disk = (file = "a.txt"): string => fs.readFileSync(path.join(root, file), "utf8");
+
+        beforeEach(() => {
+
+            write("a.txt", committed);
+            commit("nine lines");
+            write("a.txt", onDisk);
+        });
+
+        it("stages one block of two and leaves the other unstaged", async () => {
+
+            await runAction(repo, { kind: "stagePart", path: "a.txt", picked: { removed: [2], added: [2] }, stamp: await drawn("changes") }, deps);
+
+            expect(staged()).toBe("1\nTWO\n3\n4\n5\n6\n7\n8\n9\n");
+            expect(disk()).toBe(onDisk);
+            expect(await fileDiff(repo, { side: "changes", path: "a.txt" })).toEqual({ before: staged(), after: onDisk });
+        });
+
+        it("stages only the picked lines of a block", async () => {
+
+            write("a.txt", "1\nTWO\nTHREE\n4\n5\n6\n7\n8\n9\n");
+
+            // Line 3's change only: old line 3 goes, new line 3 comes in.
+            await runAction(repo, { kind: "stagePart", path: "a.txt", picked: { removed: [3], added: [3] }, stamp: await drawn("changes") }, deps);
+
+            expect(staged()).toBe("1\n2\nTHREE\n4\n5\n6\n7\n8\n9\n");
+        });
+
+        it("unstages one block of a staged file", async () => {
+
+            sh(root, "add", "a.txt");
+
+            await runAction(repo, { kind: "unstagePart", path: "a.txt", picked: { removed: [8], added: [8] }, stamp: await drawn("staged") }, deps);
+
+            expect(staged()).toBe("1\nTWO\n3\n4\n5\n6\n7\n8\n9\n");
+            expect(disk()).toBe(onDisk);
+        });
+
+        it("reverts one block on disk and leaves the staged copy alone", async () => {
+
+            await runAction(repo, { kind: "revertPart", path: "a.txt", picked: { removed: [8], added: [8] }, stamp: await drawn("changes") }, deps);
+
+            expect(disk()).toBe("1\nTWO\n3\n4\n5\n6\n7\n8\n9\n");
+            expect(staged()).toBe(committed);
+        });
+
+        it("refuses when the file changed after the diff was drawn, and changes nothing", async () => {
+
+            const stamp = await drawn("changes");
+
+            write("a.txt", `${onDisk}10\n`);
+
+            await expect(runAction(repo, { kind: "stagePart", path: "a.txt", picked: { removed: [2], added: [2] }, stamp }, deps))
+                .rejects.toThrow("The file changed after the diff was drawn. Look at it again.");
+            expect(staged()).toBe(committed);
+        });
+
+        it("refuses picked lines that are not lines of the diff, and values that are not what the page should send", async () => {
+
+            const stamp = await drawn("changes");
+            const part = (extra: Record<string, unknown>) => ({ kind: "stagePart", path: "a.txt", picked: { removed: [2], added: [2] }, stamp, ...extra }) as GitAction;
+
+            await expect(runAction(repo, part({ picked: { removed: [1], added: [] } }), deps)).rejects.toThrow("The picked lines are not in this diff.");
+
+            for (const bad of [
+                { picked: { removed: [], added: [] } },
+                { picked: { removed: [0], added: [] } },
+                { picked: { removed: ["2"], added: [] } },
+                { picked: undefined },
+                { ignoreSpace: "yes" },
+                { stamp: "x".repeat(41) },
+                { stamp: 5 },
+                { path: "../outside.txt" }
+            ])
+                await expect(runAction(repo, part(bad), deps)).rejects.toThrow(GitError);
+
+            expect(staged()).toBe(committed);
+        });
+
+        it("stages part of a new file, then unstages it: with nothing left, the file leaves the staged list", async () => {
+
+            write("n.txt", "x\ny\n");
+
+            await runAction(repo, { kind: "stagePart", path: "n.txt", picked: { removed: [], added: [1] }, stamp: await drawn("changes", "n.txt") }, deps);
+
+            expect(staged("n.txt")).toBe("x\n");
+            expect((await repoStatus(repo)).files).toEqual(expect.arrayContaining([{ path: "n.txt", index: "A", work: "M" }]));
+
+            await runAction(repo, { kind: "unstagePart", path: "n.txt", picked: { removed: [], added: [1] }, stamp: await drawn("staged", "n.txt") }, deps);
+
+            expect((await repoStatus(repo)).files).toEqual(expect.arrayContaining([{ path: "n.txt", index: "?", work: "?" }]));
+            expect(disk("n.txt")).toBe("x\ny\n");
+        });
+    });
+
+    describe("conflicts of one file", () => {
+
+        /** A merge that stops with two conflicts in a.txt. The file's text. */
+        const conflicted = async (): Promise<string> => {
+
+            write("a.txt", "a\nb\nc\nd\ne\nf\ng\n");
+            commit("seven lines");
+
+            sh(root, "switch", "-q", "-c", "other");
+            write("a.txt", "A-other\nb\nc\nd\ne\nf\nG-other\n");
+            commit("on other");
+
+            sh(root, "switch", "-q", "main");
+            write("a.txt", "A-main\nb\nc\nd\ne\nf\nG-main\n");
+            commit("on main");
+
+            await expect(runAction(repo, { kind: "merge", branch: "other" }, deps)).rejects.toThrow(GitError);
+
+            return fs.readFileSync(path.join(root, "a.txt"), "utf8");
+        };
+
+        it("settles the picked conflicts and keeps the marks of the others, without staging", async () => {
+
+            const text = await conflicted();
+
+            expect(parseConflicts(text)?.count).toBe(2);
+
+            await runAction(repo, { kind: "resolveConflicts", path: "a.txt", picks: ["current", null], stamp: diffStamp(undefined, text) }, deps);
+
+            const left = fs.readFileSync(path.join(root, "a.txt"), "utf8");
+
+            expect(left.startsWith("A-main\nb\n")).toBe(true);
+            expect(parseConflicts(left)?.count).toBe(1);
+            expect((await repoStatus(repo)).files).toEqual([{ path: "a.txt", index: "U", work: "U", conflict: true }]);
+        });
+
+        it("Complete merge: every conflict needs a pick, then the file is settled and staged", async () => {
+
+            const text = await conflicted();
+            const stamp = diffStamp(undefined, text);
+
+            await expect(runAction(repo, { kind: "resolveConflicts", path: "a.txt", picks: ["both", null], stage: true, stamp }, deps))
+                .rejects.toThrow("Pick a side for every conflict first.");
+            await expect(runAction(repo, { kind: "resolveConflicts", path: "a.txt", picks: ["both"], stage: true, stamp }, deps))
+                .rejects.toThrow("send one pick for each");
+            await expect(runAction(repo, { kind: "resolveConflicts", path: "a.txt", picks: ["both", "incoming"], stage: true, stamp: diffStamp(undefined, "old") }, deps))
+                .rejects.toThrow("The file changed after the diff was drawn.");
+            await expect(runAction(repo, { kind: "resolveConflicts", path: "a.txt", picks: ["left" as never, "incoming"], stage: true, stamp }, deps))
+                .rejects.toThrow(GitError);
+
+            expect(fs.readFileSync(path.join(root, "a.txt"), "utf8")).toBe(text);
+
+            await runAction(repo, { kind: "resolveConflicts", path: "a.txt", picks: ["both", "incoming"], stage: true, stamp }, deps);
+
+            expect(fs.readFileSync(path.join(root, "a.txt"), "utf8")).toBe("A-main\nA-other\nb\nc\nd\ne\nf\nG-other\n");
+            expect((await repoStatus(repo)).files).toEqual([{ path: "a.txt", index: "M", work: "." }]);
+        });
+
+        it("refuses a file with no conflict marks", async () => {
+
+            await expect(runAction(repo, { kind: "resolveConflicts", path: "a.txt", picks: [], stamp: diffStamp(undefined, "one\n") }, deps))
+                .rejects.toThrow("This file has no conflict marks.");
+        });
+    });
+
+    describe("who changed each line", () => {
+
+        it("names the commit of each committed line, and none for a line not committed yet", async () => {
+
+            const first = sh(root, "rev-parse", "HEAD").trim();
+
+            write("a.txt", "one\ntwo\n");
+
+            const answer = await blame(repo, "a.txt");
+
+            expect(answer.lines).toEqual([first, ""]);
+            expect(Object.keys(answer.commits)).toEqual([first]);
+            expect(answer.commits[first]).toMatchObject({ hash: first, short: first.slice(0, 7), author: "Test", subject: "first" });
+            expect(answer.commits[first].at).toBeGreaterThan(Date.now() - 24 * 60 * 60_000);
+        });
+
+        it("gives an untracked file no commit on any line, and refuses a binary file or one outside the repository", async () => {
+
+            write("u.txt", "x\ny\n");
+
+            expect(await blame(repo, "u.txt")).toEqual({ lines: ["", ""], commits: {} });
+
+            fs.writeFileSync(path.join(root, "bin.dat"), Buffer.from([0, 1, 2, 0]));
+
+            await expect(blame(repo, "bin.dat")).rejects.toThrow("Not a text file.");
+            await expect(blame(repo, "../outside.txt")).rejects.toThrow(GitError);
+        });
     });
 });

@@ -5,7 +5,7 @@ import { createBranchName, filterBranches } from "../view/git/branchFilter";
 import { branchLabel, groupsOf, panelCommitInfo, panelCommits, panelLists, panelRepo, shortAgo, splitPath } from "../view/git/gitStatusView";
 import {
     BranchDialog, type BranchPick, FormDialog, type GitFormField, type GitGroup, GitPanel, type GitPanelCommit, type GitPanelCommitInfo, type GitPanelCommitList,
-    type GitPanelListAction, type GitPanelListItem, type GitPanelLists, type GitPanelMenuEntry, type GitPanelMenuItem, type GitPanelNote, type GitPanelRow, PickDialog,
+    type GitPanelListAction, type GitPanelListItem, type GitPanelLists, type GitPanelMenuEntry, type GitPanelMenuItem, type GitPanelNote, type GitPanelRepo, type GitPanelRow, PickDialog,
     StashDialog
 } from "../view/ui";
 import {
@@ -16,6 +16,7 @@ import "./gitPane.scss";
 import { PromptDialog } from "./Dialogs";
 import { pathKey } from "./fileMarks";
 import { discardQuestion, fullPath, type GitAsk } from "./gitView";
+import { runGitAction } from "./gitRequest";
 import { loadGitTree, saveGitTree } from "./sideState";
 
 /*
@@ -41,7 +42,11 @@ import { loadGitTree, saveGitTree } from "./sideState";
  * (`onNote`), since the Git view may be closed.
  *
  * A click on a file opens its diff as a tab: one click in
- * the preview tab, a double-click keeps the tab.
+ * the preview tab, a double-click keeps the tab. A file with conflicts
+ * opens as it is on disk instead, with a row of picks above each
+ * conflict; its hover button opens the merge editor. The Changes and
+ * Staged Changes headings, and a commit's menu, open all their files'
+ * diffs in one tab.
  *
  * When the agent changed any file of a repository in this chat, each
  * list (conflicts, staged, changes) is split in two: "Changed by the AI"
@@ -103,7 +108,7 @@ const request = <T,>(route: string, body: Record<string, unknown>) => bridge.req
 
 const copy = (text: string): void => void navigator.clipboard?.writeText(text);
 
-export default function GitPane({ place, session, hidden, running, agentFiles, onRepos, onOpenDiff, onOpenFile, onReveal, ask: footerAsk, onNote }: {
+export default function GitPane({ place, session, hidden, running, agentFiles, onRepos, onOpenDiff, onOpenFile, onOpenChanges, onOpenMerge, onReveal, ask: footerAsk, onNote }: {
     /**
      * Where Git works: the session's folders, or with no session the
      * workspace page's. `key` changes when the place does. Nothing:
@@ -135,6 +140,12 @@ export default function GitPane({ place, session, hidden, running, agentFiles, o
 
     /** "Open file": the file itself as a tab, by its full path. */
     onOpenFile(path: string, keep: boolean): void;
+
+    /** "Open all changes": every file of the Changes or Staged Changes list, or of one commit (`commit`: its id), in one tab. */
+    onOpenChanges?(root: string, list: "changes" | "staged" | "commit", commit?: string): void;
+
+    /** "Open merge editor" on a file with conflicts. `path`: relative to the repository. */
+    onOpenMerge?(root: string, path: string): void;
 
     /** "Reveal in Files view": the Files view shows the file's row. */
     onReveal(path: string): void;
@@ -514,16 +525,14 @@ export default function GitPane({ place, session, hidden, running, agentFiles, o
 
         try {
 
-            const answer = await request<{ ok?: boolean; text?: string }>(API.gitAction, { root, action });
+            const answer = await runGitAction(root, action);
 
             if (!answer.ok) {
 
-                const problem = answer.problem ?? "Git did not say what went wrong.";
-
-                note(root, { text: problem, error: true });
+                note(root, { text: answer.problem, error: true });
 
                 if (tell)
-                    tellRef.current?.(problem, true);
+                    tellRef.current?.(answer.problem, true);
 
                 return false;
             }
@@ -537,15 +546,6 @@ export default function GitPane({ place, session, hidden, running, agentFiles, o
             }
 
             return true;
-
-        } catch {
-
-            note(root, { text: "Could not reach the server.", error: true });
-
-            if (tell)
-                tellRef.current?.("Could not reach the server.", true);
-
-            return false;
 
         } finally {
 
@@ -994,8 +994,9 @@ export default function GitPane({ place, session, hidden, running, agentFiles, o
         const label = `${item.short} ${item.subject}`;
 
         return [
+            ...(onOpenChanges ? [{ label: "Open all changes", icon: "diff-multiple", onSelect: () => onOpenChanges(root, "commit", item.hash) } as MenuItem] : []),
             {
-                label: "Check out (no branch)", writes: true,
+                label: "Check out (no branch)", writes: true, line: Boolean(onOpenChanges),
                 onSelect: () => confirm(`Check out ${item.short} with no branch? Commits made then belong to no branch until you create one.`, "Check out", () => void act(root, { kind: "checkoutCommit", hash: item.hash }))
             },
             { label: "Create branch here...", icon: "branch-new", writes: true, onSelect: () => newBranch(root, false, { ref: item.hash, label }) },
@@ -1164,8 +1165,13 @@ export default function GitPane({ place, session, hidden, running, agentFiles, o
                 }}
                 onSync={(repo, kind) => void act(repo.root, { kind })}
                 onOperation={(repo, kind) => void act(repo.root, { kind })}
-                onOpenFile={(repo, row, keep) => openRowDiff(repo.root, row, keep)}
+                onOpenFile={(repo, row, keep) => row.group === "conflicts"
+                    // A file with conflicts opens as it is on disk, with its picks above each conflict.
+                    ? onOpenFile(fullPath(repo.root, row.file.path), keep)
+                    : openRowDiff(repo.root, row, keep)}
                 onOpenFileItself={(repo, row) => onOpenFile(fullPath(repo.root, row.file.path), false)}
+                {...(onOpenChanges ? { onOpenAll: (repo: GitPanelRepo, list: "staged" | "changes") => onOpenChanges(repo.root, list) } : {})}
+                {...(onOpenMerge ? { onOpenMerge: (repo: GitPanelRepo, row: GitPanelRow) => onOpenMerge(repo.root, row.file.path) } : {})}
                 commits={panelGraphs}
                 onLoadMore={root => void loadCommits(root, true)}
                 commitInfo={infos}
