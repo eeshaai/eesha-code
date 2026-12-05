@@ -67,16 +67,20 @@ import { type SddPlace, sddPlace } from "./workspacePick";
  * page, then the footer (PageFooter.tsx).
  *
  * With a session open, left to right: the icon bar, the panel with the
- * one view it picked (Sessions, Specs, Files or Git - see sideState.ts),
- * then the agent pane: the chat and its tabs Changes, Plan and Session,
- * with the message box at the bottom on every tab. When a file, a diff
- * or a spec opens, the editor takes the middle and the agent pane moves
- * to the right at its own width. The drawer (jobs and logs) opens under
- * the editor, or under the agent pane when no editor shows.
+ * one view it picked (Sessions, Specs, Files, Git or AI changes - see
+ * sideState.ts), then the agent pane: one chat thread with no tabs, the
+ * plan or the last turn's changed files above the message box. When a
+ * file, a diff or a spec opens, the editor takes the middle and the agent
+ * pane moves to the right at its own width. The drawer (jobs, logs and a
+ * watched command) opens under the editor, or under the agent pane when
+ * no editor shows.
  *
- * Nothing of this is kept across a reload: a reload shows the session's
- * chat full screen. Moving to another session, to the start page or to
- * Settings is a real page load.
+ * A reload of a session shows the same view, panel and drawer tab again
+ * (sideState.ts), and its file tabs come back from the server. Moving to
+ * another session, a workspace page, the start page or Settings loads no
+ * page: the address changes and the page is drawn afresh for it
+ * (`goTo` in pageRoute.ts). Only the Evaluator, File explorer and old
+ * `/sdd` links are real page loads.
  *
  * With no session in the address, the page is the start page.
  */
@@ -294,7 +298,7 @@ export default function App() {
     /**
      * A workspace page's address: the workspace's key (empty when the
      * address names none). Nothing: not a workspace page. Moving to a
-     * session or a spec from it is a real page load.
+     * session or a spec from it loads no page (`goTo` in pageRoute.ts).
      */
     const [workspaceAt] = useState(workspaceInAddress);
 
@@ -733,7 +737,7 @@ export default function App() {
 
     /**
      * Makes a session - with no folder, or in `folder` with its saved
-     * defaults - and goes to it: a real page load. `text` waits for it in
+     * defaults - and goes to it, with no page load (`goTo`). `text` waits for it in
      * this tab's storage. `send`: true sends it once the session's page is
      * drawn (the Send button of the start page and a workspace page);
      * false only puts it in the message box. `pick`: the start box's

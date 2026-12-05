@@ -27,8 +27,8 @@ export type { StartPickBody } from "./startPicks";
  * the recent specs of every workspace from the server, again whenever a
  * spec changes. It moves the times on every minute.
  *
- * Every link to a session is a plain link: opening a session loads the
- * page again.
+ * Every link to a session is a plain link: opening a session loads no
+ * page (`followLinks` in pageRoute.ts).
  */
 
 export interface StartPageProps {

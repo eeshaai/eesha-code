@@ -44,7 +44,7 @@ export const DEFAULT_PORT = 7420;
  */
 export const FONT_SIZE = { default: 16, min: 11, max: 24 } as const;
 
-/** Whether a value is a text size the page takes: a whole number from 12 to 24. */
+/** Whether a value is a text size the page takes: a whole number from 11 to 24. */
 export function isFontSize(value: unknown): value is number {
 
     return typeof value === "number" && Number.isInteger(value) && value >= FONT_SIZE.min && value <= FONT_SIZE.max;

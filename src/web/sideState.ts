@@ -19,7 +19,8 @@
  *
  * The open view, whether the panel shows, and the open drawer tab are
  * kept per session in this browser tab, so a reload of a session shows
- * them again. The editor and its tabs are not kept.
+ * them again. A session's file tabs are kept too, by the server, not
+ * here (App.tsx asks for them by the session's id).
  * The chat's dragged width, the drawer's dragged height, whether the Git
  * view shows its files as a tree, and whether the Needs you, Waiting and
  * Chats groups of the Sessions view are closed, are kept in this browser.

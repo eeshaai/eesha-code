@@ -40,8 +40,8 @@ import { dueText } from "../view/chat/BackgroundStrip";
  *    shows the dot of its most urgent row.
  * 5. Done - the archived sessions here. Closed until clicked.
  *
- * Each row is a plain link: a click loads the page for it - a real page
- * load. A chat's "⋯" menu has Rename, Pin or Unpin, Archive or Unarchive
+ * Each row is a plain link: a click goes there with no page load
+ * (`followLinks` in pageRoute.ts). A chat's "⋯" menu has Rename, Pin or Unpin, Archive or Unarchive
  * and Delete. A row whose agent waits for your answer says what it wants
  * on a red line under its name - "Wants to edit: notes.txt".
  */
@@ -195,7 +195,7 @@ export default function ChatList({ chats, loaded, current, place, kiro, onOpenKi
     /** "Done" is open. Starts closed. */
     const [doneOpen, setDoneOpen] = useState(false);
 
-    /** The groups closed on their heading. Kept in this browser, since a row click loads a new page. */
+    /** The groups closed on their heading. Kept in this browser, so they stay closed after a reload and in other tabs. */
     const [closed, setClosed] = useState<SessionGroupKey[]>(loadClosedGroups);
 
     /** A Needs you, Waiting or Chats heading clicked: the group closes, or opens when it is closed. */

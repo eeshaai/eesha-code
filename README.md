@@ -17,6 +17,10 @@ A session with AI coding agents in its own window, served by a small server on y
    - **How Eesha Code solves it:** the flow is a style: files that say which phases each kind of work goes through, what each phase's prompt says, and which runtime and model each phase uses (3.3). The built-in Bug fix skips design. Copy a style, cut it down for small changes, and commit it with your code. Small work gets small documents.
 4. **You keep an expensive IDE running.** Agents with a proper screen mostly live inside an IDE, so a heavy IDE window stays open, often one per project, the whole time the agent works.
    - **How Eesha Code solves it:** Eesha Code is a small server on your machine and a window of the Chrome or Edge you already have, with no address bar or tabs. The agents run as their own command-line programs (section 2), so no IDE has to be open. Sessions open in that window.
+5. **It is hard to take back what the agent did.** The agent edits many files in one turn. In a plain terminal you have to work out with git what changed, and put files back by hand.
+   - **How Eesha Code solves it:** after every turn, the files that turn changed are listed with a diff, **Undo** and **Keep**, one file or all of them (3.5). **Go back to here** on any of your messages removes the chat from that point and can put your files back as they were then.
+6. **Agents work in the same folder as you.** While an agent edits your clone, you cannot work on something else in it, and two agents on one repository edit the same files.
+   - **How Eesha Code solves it:** a workspace can have its own git worktree: its own folder and branch, so your clone is never touched. A session inside it can get its own branch too, so two agents work on one work item at once. Each one ends in one window: merge, pull request, keep the branch, or throw it away (3.13).
 
 ### Why not just Spec Kit?
 
@@ -58,9 +62,9 @@ Run `eesha doctor` to see which of these programs are on your machine, and how t
 
 ## 3. Use
 
-1. `eesha start` - starts the server in the background and opens the page in its own window: Chrome, or Edge when Chrome is not installed, with no address bar and no tabs. With neither, the page opens in the default browser. `--no-open` only prints the link.
+1. `eesha start` - starts the server in the background and opens the page in its own window: Chrome, or Edge when Chrome is not installed, with no address bar and no tabs. With neither, the page opens in the default browser. With Settings › General › Open pages in set to Browser tab, it opens in the default browser instead. `--no-open` only prints the link.
 2. `eesha status` - says whether it runs, and prints the link again.
-3. `eesha open` - opens the page, in its own window as `eesha start` does. `eesha open <folder>` opens File explorer at that folder instead, to read its files with no session; it starts the server first when it is not running. The open-folder icon in the footer, right after Recent, opens File explorer too, in a new app window, starting at the drives.
+3. `eesha open` - opens the page, in its own window as `eesha start` does. `eesha open <folder>` opens File explorer at that folder instead, to read its files with no session; it starts the server first when it is not running. The open-folder icon in the footer, right after Recent, opens File explorer too, in a new app window, starting at the drives (3.14).
 4. `eesha stop` - stops it. A turn still running is stopped, and so is a background job (3.12).
 5. `eesha restart` - stops it and starts it again; open tabs reconnect. It refuses while a session works or a background job runs, unless you add `--force`. `--open` also opens the page.
 6. `eesha run` - runs it in this terminal instead, logging there too. Ctrl+C stops it.
@@ -70,75 +74,92 @@ Run `eesha doctor` to see which of these programs are on your machine, and how t
 
 ### 3.1 The page
 
-The page is a chat with an agent, one session at a time. The chat is the page; everything else sits beside it and opens only when you ask.
+The page shows one session at a time. Each area has one job: the left shows where you are, the right shows the agent, and the footer shows what is happening now. An item shows only when it has something to say.
 
 1. **Window width.** Below 1024 px a message covers the page and asks for a wider window. From 1024 px to 1280 px the page stays 1280 px wide and the window scrolls sideways. From 1280 px up the page fits the window. (A 1920 px screen at 150% scale gives 1280 px.)
-2. **The workspace panel** on the left (3.2) has the sessions and specs of one workspace, and the open session's files, AI changes, Git and details, in sections that open and close.
-3. **Header**, from the left: the **Workspace panel** button (a chat bubble), the name Eesha Code (a link to the start page), the **workspace picker** (3.2), Search, More (Keyboard shortcuts, and Evaluator when its flag is on - see 3.11) and Settings. The Workspace panel button shows or hides the panel; Ctrl+B does the same. While the Sessions section is not on screen, the button gets a red dot when another session waits for your answer, and a blue one when another session works.
-4. **No title row over a session or a workspace page.** The session's name is in the browser tab and on its row in the workspace panel; whether it works or waits is on that row's dot and above the message box; the workspace is named in the header. A thin row shows only while something is hidden, with the button that brings it back: **Show the chat** (on a workspace page, **Show the page**) while the editor is maximized, and **Editor · N tabs** while the editor is hidden.
-5. **Footer:** the folder and its git branch, the port, and the Eesha Code version. Click the version to update Eesha Code (see 3.9).
-6. **Addresses.** Workspaces and sessions are named in the address:
+2. **Header**, from the left: the Eesha Code logo and name (a link to the start page), the **workspace picker** (3.2), Search sessions (Ctrl+K) and Keyboard shortcuts (Ctrl+/). When the workspace has its own worktree, its branch is a small tag after its name (3.13). With the Evaluator's flag on, Keyboard shortcuts and Evaluator are in a **More** menu instead (3.11).
+3. **The icon bar**, at the far left, picks the one view the panel beside it shows, at the panel's whole height:
+   1. **Sessions** (3.2). A red count says how many other sessions wait for you; a blue dot says another session works.
+   2. **Specs** (3.3), only on a page with a workspace.
+   3. **Files** (Ctrl+Shift+E) and **Git** (Ctrl+Shift+G), see 3.4. They work on the start page and on a workspace page too, on the workspace's folders. Git's count is how many files git sees changed.
+   4. **AI changes**, only in a session with a folder: every file the agent changed in this session, turn by turn, with lines added and removed. Click a file for its diff. Its count is how many files the agent changed.
+   5. Clicking the open view's icon again hides the panel; Ctrl+B shows or hides it. The icon bar always stays.
+   6. At its foot: **Connectors**, **Memory** and **Settings** (3.6, 3.8).
+4. **The agent pane**, on the right, is the session's chat: one thread, with the message box at the bottom. The plan, or the files the last turn changed, sit above the message box (3.5). Its head has:
+   1. The session's name, and under it the spec it belongs to, with **Open spec** while that spec is not beside the chat.
+   2. "Needs you" while the agent waits for your answer, or "Working" with the time while a turn runs.
+   3. A **⋯** menu: **Session details**, Rename, Export, Pin or Unpin, Archive or Unarchive, and Delete.
+5. **Session details** opens a window with what one session is made of that the footer and the message box do not show:
+   1. How many turns, and since when.
+   2. Tools - each tool the agent called and how many times, the tools turned off for this runtime, and a link to turn tools off in Settings › Runtimes.
+   3. MCP servers - each server with connected, connecting, failed, needs sign-in or turned off, and its tool count. Kiro 3 sends this list. Claude and Copilot write their MCP status as a line in the log ("MCP: ado connected · github failed") instead; for them the section lists only the servers Eesha Code added itself and says the runtime does not report them.
+   4. Connectors - each connector, connected or not, its access (read, or read + write) and the account it is signed in as.
+   5. Steering - the session's instruction files (`.eesha/system.md`, and `kiro.md` on a Kiro runtime only).
+
+   The runtime, model and permission level are in the message box. Context, usage and folders are footer items.
+6. **The footer**, in three parts. Each item opens a small popup above it with the action inside, except jobs and Logs, which open the drawer. One popup is open at a time.
+   1. **Left - where you are.**
+      1. **Recent** (a clock, Ctrl+E): the last 5 sessions or specs opened in this browser, newest first. A session that waits for you shows its question in red.
+      2. **File explorer** (an open-folder icon): opens File explorer in a new window (3.14).
+      3. **The session's folders.** The popup lists them, with **Edit folders** (or **Add folders**). See "A new session has no folder" in 3.2.
+      4. **The branch**, with the commits to pull and push. The popup shows what the branch tracks, buttons for Pull, Push (or Publish), Sync, Fetch, New branch, Stash and Copy name, the last 3 branches to switch to, and **All branches** and **Open Git**. The Git view runs each step, and a short notice says how it went.
+   2. **Middle - what needs you.** The other sessions that wait or work, and the spec this session works on. A permission card of another session can be answered from its popup, without opening that session.
+   3. **Right - health and cost.**
+      1. Background jobs and wakeups (3.12): opens the drawer's Jobs tab.
+      2. **Context** - how full the context window is, as the runtime reports it. Amber from 70%, red from 90%, and then the item itself offers Handover. The popup has **Compact** when the runtime can compact. Compact is off while a turn runs and until the context is over 50% full, because on a short conversation the summary can be bigger than the conversation. Compact uses a model call.
+      3. **Usage** - one row per turn and a Total row: model calls, tokens in, cached tokens, tokens out and the charge. Cached is the part of "in" read from the prompt cache, which is cheaper. A column no runtime gave a figure for is left out (Kiro gives no cached count, and its call count covers only the main chat's own calls, not its subagents' or its side calls). Money shows only with the `sessionCost` flag on; tokens always show. On the `claude` runtime the popup also shows the account: who is signed in, the plan, and how much of each plan limit is used and when it resets (the same as Claude Code's `/status` and `/usage`). Asking costs no tokens. The last answer is kept in `usage.json`, so a new session shows it at once with its date. The limit rows use an SDK call that Anthropic says may change; if it goes away, only the limit rows go. `claude-cli` cannot ask.
+      4. **MCP** - only when a server failed, with Sign in when it needs one.
+      5. **Logs** (Ctrl+Shift+U): opens the drawer's Logs tab.
+      6. **The version**: click it to update Eesha Code (3.9). The GitHub mark beside it opens Eesha Code's repository.
+7. **The drawer** opens under the editor, or under the agent pane when no editor shows. Ctrl+J opens or closes it. Drag its top edge to change its height. Its tabs:
+   1. **Jobs** - the session's background jobs and wakeups (3.12).
+   2. **Logs** - every line of the session, including notices and errors the chat leaves out, with its filters.
+   3. **Run** - only while a running command is watched: the drawer button on a running command's row opens it (3.5).
+8. **Addresses.** Workspaces and sessions are named in the address:
    1. `/` is the start page.
    2. `/<workspace>` is a workspace's page, for example `/12-login-page`. With a spec open beside it: `/12-login-page?spec=login`.
    3. `/<workspace>/<session>` is a session of that workspace, for example `/12-login-page/fix-the-token-k3x9q2`.
    4. `/<workspace>/<spec>/<session>` is a session with that spec open as a tab beside it (3.3), for example `/12-login-page/login/design-a1b2c3`. `?specFolder=` follows when the spec is not in the main folder.
    5. `/no-workspace/<session>` is a session in no workspace.
-   6. `/settings/<section>` is a Settings section, `/eval` is the Evaluator, `/eval/<name>` one evaluation, `/eval/<name>?variant=<variant>` one of its variants alone and `/eval/<name>?view=report` its report (3.11).
-
+   6. `/settings/<section>` is a Settings section, `/explorer` is File explorer (3.14), `/eval` is the Evaluator, `/eval/<name>` one evaluation, `/eval/<name>?variant=<variant>` one of its variants alone and `/eval/<name>?view=report` its report (3.11).
    A workspace's name is written in lower case with `-` for spaces and signs. Two workspaces with one name: the older keeps it, the next gets `-2`. A session's part is its name (a phase chat's is its phase) and then the last 6 letters of its id; only those 6 find it. So an address still works after you rename the session or its workspace: the page moves to the new address. An address with nothing there shows "That session is not here" or "That workspace is not here".
 
-   Older addresses still work and move to the new ones once: `/?chat=<id>`, `/workspace?workspace=<key>`, and `/sdd?workspace=<key>&spec=<name>` (which goes on to the spec's newest phase chat, or to the workspace's page when the spec has no chat yet). Opening a list, a panel, a menu or a window does not change the address. Moving between the start page, workspace pages and sessions does not load the page again: the address changes, Back and Forward work, and the page is drawn afresh for the new address, as a reload would draw it - open editor tabs close, and only the spec in the new address opens. Ctrl+click, Shift+click or the middle button on a link to one of Eesha Code's pages opens it in a new window of its own, like the one `eesha start` opens (section 3). A link to another site, such as a pull request, opens in a normal browser tab. A right-click on such a link shows Eesha Code's own menu in place of the browser's: **Open**, **Open in new window** and **Copy link** (the address without the key). A link to another site keeps the browser's menu. Moving to or from Settings or the Evaluator is still a page load. Moving between Settings sections is not (3.8).
-7. **A reload keeps the workspace panel as it was in this browser tab:** shown or hidden, and which sections are open, for each session. A session opened for the first time in a tab shows the panel with Sessions open. The editor and its tabs are not kept. The widths you dragged the edges to, and whether the Git section shows its files as a tree, are kept in this browser. A spec tab is the one exception: the address carries it, so a reload opens it again.
-8. **One tab per session.** A session shows in one browser tab at a time. Open it in a second tab and it moves there; the first tab says so and offers "Show it here instead". A session whose tab closed is kept on the server for 10 minutes, so a reload finds it, and a running turn keeps going. After that the runtime's session is let go, and opening it later reopens the conversation.
+   Older addresses still work and move to the new ones once: `/?chat=<id>`, `/workspace?workspace=<key>`, and `/sdd?workspace=<key>&spec=<name>` (which goes on to the spec's newest phase chat, or to the workspace's page when the spec has no chat yet). Opening a list, a panel, a menu or a window does not change the address. Moving between the start page, workspace pages and sessions does not load the page again: the address changes, Back and Forward work, and the page is drawn afresh for the new address, as a reload would draw it - open editor tabs close, and only the spec in the new address opens. Ctrl+click, Shift+click or the middle button on a link to one of Eesha Code's pages opens it in a new window of its own, like the one `eesha start` opens (section 3). A link to another site, such as a pull request, opens in a normal browser tab. A right-click on such a link shows Eesha Code's own menu in place of the browser's: **Open**, **Open in new window** and **Copy link** (the address without the key). A link to another site keeps the browser's menu. With Open pages in set to Browser tab (3.8), these links open a normal browser tab, and a right-click shows the browser's own menu. Settings moves the same way, with no page load; between Settings sections only the section changes (3.8). Moving to or from the Evaluator, File explorer or an old `/sdd` link is still a page load.
 
-**The start page** (`/`) shows the sessions waiting for your answer, a box to start a session (with workspace, runtime, model and permission level pickers - "No workspace" is the last choice; Ctrl+Enter starts it), Resume last session, Search sessions, Add workspace, the 7 most recent sessions, and recent folders. Start session makes the session, opens it, and sends what you typed as its first message, as Send in the chat would. With nothing typed, the session just opens.
+9. **A reload keeps, per session in this browser tab:** the open view, whether the panel shows, and the open drawer tab. A session's file tabs come back too: the Eesha server keeps them. The chat's dragged width, the drawer's height, whether the Git view shows its files as a tree, and which groups of the Sessions view are closed are kept in this browser. A spec tab comes back because the address carries it. A maximized editor is never kept.
+10. **One tab per session.** A session shows in one browser tab at a time. Open it in a second tab and it moves there; the first tab says so and offers "Show it here instead". A session whose tab closed is kept on the server for 10 minutes, so a reload finds it, and a running turn keeps going. After that the runtime's session is let go, and opening it later reopens the conversation.
 
-**The open session's sections** of the workspace panel (3.2), under Sessions. They show only on a session's page. Several can be open at once:
+**The start page** (`/`) shows, top to bottom: the sessions waiting for your answer; a box to start a session (with workspace, runtime, model and permission level pickers - "No workspace" is the last choice; Ctrl+Enter starts it); the cards Resume, Search sessions and Add a folder; recent specs and recent sessions side by side; and the workspaces. Start session makes the session, opens it, and sends what you typed as its first message, as Send in the chat would. With nothing typed, the session just opens. The Files and Git views work here on the workspace the header names, and a file or diff opened from them shows in the middle of the page; the page comes back when the last tab closes.
 
-1. **Files** (Ctrl+Shift+E) - the Files view, see below.
-2. **AI changes** - every turn that changed files, with This turn / Since the turn, Expand all and Collapse all. Undo works on one file of a finished turn; the running turn has no Undo. Closed, its title says how many files changed. Only when the session has a folder.
-3. **Git** (Ctrl+Shift+G) - see below. Closed, its title shows the branch. Only when the session has a folder.
-4. **This session** - what this session is made of and what it used, in parts that open and close. **Export** and **Logs** are buttons on its title row:
-   1. Runtime - the runtime, model, permission level, number of turns and when it started.
-   2. Context - how full the context window is, as the runtime reports it, with a Compact button when the runtime can compact. Compact is off while a turn runs and until the context is over 50% full, because on a short conversation the summary can be bigger than the conversation. Compact uses a model call.
-   3. Usage - one row per turn and a Total row: model calls, tokens in, cached tokens, tokens out and the charge. Cached is the part of "in" read from the prompt cache, which is cheaper. A column no runtime gave a figure for is left out (Kiro gives no cached count, and its call count covers only the main chat's own calls, not its subagents' or its side calls). Money shows only with the `sessionCost` flag on; tokens always show.
-   4. Account - only on the `claude` runtime: who is signed in, the plan, and how much of each plan limit is used and when it resets (the same as Claude Code's `/status` and `/usage`). Asking costs no tokens. The last answer is kept in `usage.json`, so a new session shows it at once with its date until a fresh one comes. The limit rows use an SDK call that Anthropic says may change; if it goes away, only the limit rows go. `claude-cli` cannot ask, so it has no Account section.
-   5. Folders - the working folder first, then the added ones, and Change folders.
-   6. Tools - each tool the agent called and how many times, the tools turned off for this runtime, and a link to turn tools off in Settings › Runtimes.
-   7. MCP servers - each server with connected, connecting, failed, needs sign-in or turned off, and its tool count. Kiro 3 sends this list. Claude and Copilot write their MCP status as a line in the log ("MCP: ado connected · github failed") instead; for them the section lists only the servers Eesha Code added itself and says the runtime does not report them.
-   8. Connectors - each connector, connected or not, its access (read, or read + write) and the account it is signed in as.
-   9. Steering - the session's instruction files (`.eesha/system.md`, and `kiro.md` on a Kiro runtime only).
-
-**The editor** opens between the workspace panel and the chat when a file, a diff, a spec or Logs opens. The chat moves to the right and keeps its own width. If the editor would get less than 560 px, the workspace panel closes by itself. A 1280 px window keeps all three: the panel (300 px), the editor (580 px) and the chat (400 px); a panel or chat dragged wider can tip it over. × at the right of the tabs hides the editor and keeps its tabs; "Editor · N tabs", in a row over the chat that shows only then, brings it back. The button before × maximizes the editor: the chat (on a workspace page, the page) and the workspace panel hide, and the editor takes the whole row. Press it again, or **Show the chat** (**Show the page**) in the row, to bring them back as they were. The Workspace panel button, Ctrl+B, Ctrl+Shift+G and Ctrl+Shift+E also end the maximize and show the panel. Hiding the editor or closing its last tab ends it too, and a reload never keeps it. Logs (Ctrl+Shift+U) is a tab: every line of the session, including notices and errors the chat leaves out, with its filters inside the tab.
+**The editor** opens between the panel and the agent pane when a file, a diff or a spec opens. The agent pane moves to the right and keeps its own width. If the editor would get less than 560 px, the panel closes by itself. A 1280 px window keeps all three: the panel (300 px), the editor (580 px) and the agent pane (400 px); a panel or chat dragged wider can tip it over. × at the right of the tabs hides the editor and keeps its tabs; "Editor · N tabs", in a row over the chat that shows only then, brings it back. The button before × maximizes the editor: the agent pane (on a workspace page, the page) and the panel hide, and the editor takes the whole row. Press it again to bring them back as they were. Ctrl+B, Ctrl+Shift+G and Ctrl+Shift+E also end the maximize and show the panel. Hiding the editor or closing its last tab ends it too. On the start page and on a workspace page the editor takes the page's place, and a spec tab on a workspace page keeps the spec's chat on the right.
 
 **Export** saves the session as `<session name>.md`, through the browser's own download. The text is the same as the file a Handover writes: what each side said, and each tool call with the first 30 lines of its output. It starts with "# Handover:" for that reason.
 
-### 3.2 The workspace panel
+### 3.2 Workspaces and the Sessions view
 
-The panel on the left shows one workspace at a time. Its first section is **Sessions**. On a session's page the open session's sections follow (3.1): Files, AI changes, Git and This session. Each section opens and closes with its title. A closed section can say one thing on its title row: how many need you, how many files changed, the branch.
+The panel on the left shows one workspace at a time, in the view the icon bar picked (3.1). This section is about the **Sessions** view and workspaces. The Specs view is in 3.3, Files and Git in 3.4.
 
 **The workspace picker** in the header names the workspace the page is about: on a session's page the session's workspace, on a workspace page that workspace, on the start page the one picked last. The panel always lists the same workspace. Click the name for a menu:
 
 1. **Go to** - every workspace, "No workspace" last, then the archived workspaces. Picking a workspace opens its page. Picking "No workspace" opens the start page with the panel on it.
-2. This workspace's actions: **Workspace page**, **Edit workspace**, **Rename**, **Next work item**, **Archive workspace** or **Unarchive workspace**, **Delete all sessions** (when it has sessions) and **Remove from list** (a workspace with no sessions left). "No workspace" has only Delete all sessions.
+2. This workspace's actions: **Workspace page**, **Edit workspace**, **Rename**, **Next work item**, **Finish work item** (when it has its own worktree, 3.13), **Archive workspace** or **Unarchive workspace**, **Delete all sessions** (when it has sessions) and **Remove from list** (a workspace with no sessions left). "No workspace" has only Delete all sessions.
 
 There are no folder groups. A session is in the workspace it was started in, or in "No workspace". A session in "No workspace" can still work in folders of its own - a main folder and others - but it has no specs, no workspace memory and no work item, even when its folder is a workspace's main folder. Sessions made before workspaces recorded a workspace are all in "No workspace". `>spec` in such a session says to open the workspace the spec belongs to and start a session there.
 3. **Add a workspace...**
 
-**Sessions**, the panel's first section, has **New spec** (in a workspace only) and **New session** (with the workspace's folders, runtime and model) on its title row. Under it, a box filters the rows by name. Then the groups:
+**The Sessions view** has **New spec** (in a workspace only) and **New session** (with the workspace's folders, runtime and model) on its head. When the workspace is for a work item (an Azure DevOps work item or a GitHub issue), a card on top shows its number, its title, where it lives, and how many sessions and specs the workspace has. Under it, a box filters the rows by name. Only sessions are listed; specs have their own view (3.3). A spec's phase chats are sessions, so they are listed, with a checklist icon in front of their name ("spec · Phase"). The groups, each hidden while it is empty:
 
 1. **Pinned** - the pinned sessions of every workspace.
-2. **Needs you** - the specs whose agent waits for your answer, and the sessions waiting for you that are not a phase chat of a spec listed here.
+2. **Needs you** - the sessions of this workspace whose agent waits for your answer.
 3. **Waiting** - only with the `backgroundTasks` flag on: the sessions with a wakeup waiting or a background job running (3.12). They are listed in their own group too.
-4. **Specs** - one row per spec of the workspace: its name and the phase waiting (3.3).
-5. **Chats** - the sessions that are not a spec's phase chat, newest first, then Kiro's own sessions (below).
-6. **Done (N)** - the archived specs and the archived sessions. Closed until you click it.
+4. **Chats** - every session here, newest first, then Kiro's own sessions (below).
+5. **Done (N)** - the archived sessions. Closed until you click it.
 
-A spec's phase chats are not rows of their own: a click on the spec opens its newest one, and the spec's ⋯ menu lists the rest (3.3). Each row is a link: a click loads that page, and a middle click or Ctrl+click opens it in a new window. A turn running in the session you leave keeps going.
+Needs you, Waiting and Chats close on their heading and stay closed across page loads in this browser; a closed one still shows the dot of its most urgent row. A row whose agent waits for you says what it wants on a red line under its name, for example "Wants to run: npm test". Each row is a link: a click loads that page, and a middle click or Ctrl+click opens it in a new window. A turn running in the session you leave keeps going.
 
 **Kiro's own sessions** show in the list too: sessions you started outside Eesha Code (the Kiro terminal, another editor) appear under Chats as "Kiro sessions", but only for workspaces and folders already in the list. Kiro sessions that SDD's phases used are never listed here. Click one and Eesha Code reads its messages back from Kiro and makes it a normal Eesha Code session; your next message carries on Kiro's conversation. Renaming or deleting an Eesha Code session that runs on Kiro v3 does the same in Kiro.
 
-A workspace's page (`/<workspace>`) stays on a reload. It has no heading: the header's workspace picker names the workspace, and its menu has Edit workspace and Archive. From top to bottom it shows a box to start a session in the workspace (no folder picker; **Send** or Ctrl+Enter starts it and sends what you typed as its first message, as on the start page), then the cards **Resume** (its last session), **New spec** and **Next work item**, and **Schedules** with the `backgroundTasks` flag on (3.12). Its specs, its sessions and the ones waiting for you are not on the page: they are in the Sessions section. An archived workspace's page has a line in place of the box and only the Resume card; Unarchive is in the header's workspace menu. A spec opened on a workspace page sits in the editor, and the pane on its right is the spec's chat:
+A workspace's page (`/<workspace>`) stays on a reload. It has no heading: the header's workspace picker names the workspace, and its menu has Edit workspace and Archive. From top to bottom it shows a box to start a session in the workspace (no folder picker; **Send** or Ctrl+Enter starts it and sends what you typed as its first message, as on the start page), then the cards **Resume** (its last session), **New spec** and **Next work item**, and **Schedules** with the `backgroundTasks` flag on (3.12). Its specs, its sessions and the ones waiting for you are not on the page: they are in the Specs and Sessions views. An archived workspace's page has a line in place of the box and only the Resume card; Unarchive is in the header's workspace menu. A spec opened on a workspace page sits in the editor, and the pane on its right is the spec's chat:
 
 1. **A spec a session has worked on.** The page goes to that spec's last session - its newest phase chat, or a normal chat tied to it - with the spec beside it, so the chat goes on in the right-hand pane.
 2. **A spec no session has worked on yet.** The right-hand pane is a box, "Start the next phase of NAME". **Send** (or Ctrl+Enter) starts the spec's next phase, as the main button does, and what you typed goes into that phase's first pass: an Eesha style phase runs the prompt file `prompts/first-note.md`, which quotes your text under the phase's own prompt; a Kiro or Spec Kit phase gets it in its first message. Nothing typed starts the phase as the main button does. The phase runs on the runtime and model that style.yml and settings.json name for it.
@@ -153,6 +174,8 @@ A **workspace** is a named list of folders kept by Eesha Code, in `state.json` -
 2. **Folders** - the first folder you add is the main folder (tagged "main folder"), where a new session starts; every one after it is an extra folder the agent may use too. When editing, the main folder stays first. SDD lists the specs of every folder of the workspace; New spec makes one in the main folder.
 3. **Runtime** - "Server default" or one of the runtimes the picker offers.
 4. **Model** - picked from the runtime's model list, or typed when no list is known yet. Empty means the runtime's own default.
+5. **Worktree** - only when the workspace is made: **Own worktree** gives it its own folder and branch, so your clone is not touched (3.13). Under it, **Copy in** and **Then run** are the worktree's setup.
+6. **Machines** - the machines from Settings › Machines that this workspace's command blocks offer. Untick the ones it does not use (3.5).
 
 The permission level is not in the workspace: it is set per runtime, for every session, in the compose box. A session already in the workspace keeps what it has; the runtime and model only apply to new sessions. A session can still add one-off extra folders of its own, outside its workspace. If a folder of the workspace no longer exists, its New session icon says so and makes no session - fix it with Edit workspace.
 
@@ -173,7 +196,7 @@ A dot at the right of a session's row says what it is doing. Hover over it to se
 
 The green and red marks are kept only while the server runs. When you open the page, every session waiting for an answer also gets a notice with an Open button. So a question asked while no tab was open is not missed.
 
-A new session has no folder: the agent works in the session's own scratch folder, `~/.eesha/scratch/<session id>`. The folder button in the compose box ("No folder" until you pick one) adds or removes folders, at any time:
+A new session has no folder: the agent works in the session's own scratch folder, `~/.eesha/scratch/<session id>`. The folders item in the footer (3.1) lists the session's folders; its **Add folders** or **Edit folders** button adds or removes folders, at any time:
 
 1. Before the first answer, the first folder is where the agent starts, and the agent may use the others too.
 2. After the first answer, the place the agent works in is fixed - the conversation started there. A session that started in a folder keeps that folder first. A session that started with no folder stays in scratch, and folders added later are extra places the agent may use.
@@ -183,13 +206,14 @@ A new session has no folder: the agent works in the session's own scratch folder
 
 ### 3.3 SDD
 
-SDD (spec-driven development) always runs in a workspace. It is always on: there is no flag. Specs are listed in the Sessions section of the workspace panel (3.2).
+SDD (spec-driven development) always runs in a workspace. It is always on: there is no flag. Specs are listed in the **Specs** view of the panel (the checklist icon on the icon bar, 3.1).
 
-1. **The Specs group** has one row per spec of the workspace, from every folder of it: its name and the phase waiting. A spec whose agent waits for your answer is listed under **Needs you** instead. Specs made in another workspace on the same folder are not listed.
-   1. **Clicks.** A click on a spec opens its newest phase chat, with the spec as a tab beside it. A spec with no chat yet opens as a tab on the workspace's page. Ctrl+click opens the same place in a new window. The start page's spec links go to the same places.
-   2. **Archive.** A spec's ⋯ menu has **Archive**: the spec moves to **Done**, and **Unarchive** there brings it back. It is kept per workspace on this machine. The spec's files do not change.
-   3. **New spec** is on the Sessions title row. It makes the spec in the workspace's main folder.
-2. **No specs:** the Specs group says "No specs here yet." An archived workspace has no Specs group.
+1. **The Specs view** has one card per spec of the workspace, from every folder of it. Specs made in another workspace on the same folder are not listed.
+   1. **A card** has the spec's name, then its phases in the order they run (as its style lists them). Each phase is marked done (a check), now (the phase to run next; "working" while its agent works), needs you (its chat asked a question), or not started (grey). While one of its phase chats works or waits, a line under the phases names that chat: "Phase chat: Implement tasks 5-6 · working".
+   2. **Open** goes to the spec's newest phase chat, with the spec as a tab beside it. A spec with no chat yet opens as a tab on the workspace's page. A spec that waits for you also has **Answer**: it opens the phase chat that waits. The start page's spec links go to the same places.
+   3. **New spec** is on the head of the Specs view and of the Sessions view. It makes the spec in the workspace's main folder.
+   4. A spec's phase chats are also rows of the Sessions view (3.2), with a checklist icon.
+2. **No specs:** the Specs view says so. In an archived workspace it says to unarchive the workspace to see its specs.
 3. **New spec** first asks **How it runs**: an Eesha style, **Kiro** or **Spec Kit**.
    1. **Eesha style:** the kind ("[Custom] Feature" or "[Custom] Bug fix"), where it starts from (a line you type, an ADO work item, a GitHub issue, or files you already have, as full paths), and its name, which becomes the spec's folder name. **Create** writes `idea.md` with no AI and opens the spec as a tab on the workspace's page. No phase starts by itself: press the main button in the spec's header yourself.
       1. For an ADO work item or a GitHub issue, type its number or link, or press **Pick…** to find it through your connectors, level by level, the same levels as `>` in the compose box (ADO starts at its work items, GitHub at its repos). The picked item's link goes into the box. `idea.md` records only which item it is; the first phase reads it through the connector tools.
@@ -207,9 +231,9 @@ SDD (spec-driven development) always runs in a workspace. It is always on: there
    3. **Typing in a phase chat** runs the turn on the phase's runtime and model, from style.yml and settings.json. Its box shows only the runtime: no Mode, Model or Effort buttons; to change the model, edit style.yml or settings.json. The runtime word still opens Handover, as in any chat. While another phase or wave of the spec works, a message is not sent, and a notice says why. When the plan stopped at a wave - you pressed Stop, or its agent stopped with a box unticked - that chat shows **Resume**. Resume sends "continue" into the chat and carries the plan on from there; any message you type there does the same.
    4. **Open questions.** When a document has questions under `## Open Questions` with no `A:` line, the next phase is blocked and the Doc tab lists them, each with a box. Type the answer and press Enter or Save answer: it is written under the question as an `**A:**` line, and the block lifts.
 5. **Plan commands.** A plan task that is a command, and a plan row's command button, run in this machine's default shell in the spec's folder. A notice says when it starts and how it ended, with the last lines it printed when it failed. A task's exit code ticks its box or not.
-6. **Addresses.** An open spec tab is in the address (`&spec=<name>`), so a reload opens it again. Old `/sdd?` links go on to the spec's newest phase chat (3.1, point 6).
+6. **Addresses.** An open spec tab is in the address (`&spec=<name>`), so a reload opens it again. Old `/sdd?` links go on to the spec's newest phase chat (3.1, point 8).
 7. **Permissions.** A phase chat's box has the same permission level picker as any chat; it is hidden while the agent waits for your answer to a question. The level is kept per runtime, so a level picked in a phase chat is the level every chat on that runtime uses, and the other way round. A permission card from a phase's agent shows in its chat and waits for your answer. "This session" answers belong to that chat.
-8. **Listed with your sessions.** A spec's phase chats are not rows of the session list: reach them through the spec's row (3.2) or the spec tab's ⋯ menu. Only SDD starts a phase; a message typed in a phase chat never moves the spec to another phase.
+8. **Listed with your sessions.** A spec's phase chats are rows of the Sessions view, with a checklist icon (3.2), and the spec tab's ⋯ menu lists them too. Only SDD starts a phase; a message typed in a phase chat never moves the spec to another phase.
 9. **The fake runtime** (for trying SDD without spending anything): turn on `"fakeRuntime": true` under `features` and pick **fake** as the runtime. It calls no model. It writes sample drafts, asks one question on each first draft, writes a small plan in Tasks, and ticks the tasks it is given in Implementation.
 10. **Plugins.** SDD loads plugins from each workspace folder's `.eesha/plugins`, then from `~/.eesha/plugins`. So `sdd.uses` in settings.json can name a plugin of your repository. If that plugin ships its own page (`ui` in its manifest, for the spec panel or both), the page is one of the spec's views, in the ⋯ menu. The page can ask the plugin for things, keep its own data, and start a phase. Plugins run in their sandbox unless the profile's settings.json says `"debug": true`. A changed plugin is read again when Eesha Code restarts.
 11. **`>spec` in the message box** lists the specs of the session's workspace, one level at a time, like a connector's path.
@@ -224,18 +248,20 @@ SDD (spec-driven development) always runs in a workspace. It is always on: there
 
 ### 3.4 Files, Git and the editor tabs
 
-1. **Files view** - the session's folders as a tree: git colours and letters on changed files, a dot on folders that hold them, a purple mark on files the agent changed in this session, and git-ignored items dimmed. A title-row button shows only the files the agent changed. Open tabs at the top lists the open tabs. Right-click a file for Open, Open and keep the tab, Add to context, Copy Path, Copy Relative Path, Show in Git and Show what the agent changed. **Add to context** (the + on a row, or dragging it onto the compose box) puts a file in your next message; on a folder it sends the folder's path to the agent. Ctrl+P finds a file and opens it. The tree only reads: nothing is made, renamed or deleted there.
-2. **Git** - the changes in the session's repositories. Every button is yours: the agent never uses this panel.
-   1. **Which repositories.** Each session folder inside a git repository gives that repository. A folder that is not in one gives the repositories one level inside it. With several, a Repositories list at the top picks one.
-   2. **Commit box.** Type the message, Ctrl+Enter commits. With nothing staged it asks to stage everything first. The AI button writes the message for you: a hidden session on this session's runtime and model looks at the repository, may only read files and run read-only git commands, puts its message in the box, and is then deleted. Press it again to stop it. Its "…" menu has Commit all, Amend last commit and Undo last commit.
-   3. **Lists.** Merge conflicts, Staged and Changes, as a flat list or a tree. Stage, unstage and discard work on one file, a group or everything. Discard asks first: a tracked file goes back to the staged copy or the last commit, and your edits on disk are lost; a new file git does not track is moved to `~/.eesha/trash`. On a conflict: take ours, take theirs, or mark as resolved. When a merge or rebase stops, Continue and Abort show.
-   4. **Graph** (closed at first) lists the commits with branch and tag badges. A commit's menu can copy its id, revert it, cherry-pick it, or check it out with no branch (asks first).
-   5. **The "…" menu** has Fetch, Pull, Pull (rebase), Push, Sync, branches (switch, create, create from, rename, delete, merge into this one, rebase onto), Stash all changes and the stash list (apply, pop, drop), tags (create, delete, push), remotes (add, remove) and Undo last commit.
-   6. The buttons that change things are off while the agent works; reading still works. The panel reads the repositories again by itself when files change and when a turn ends.
-3. **File tabs** show the file in colour with bars by changed lines, a File / Git changes / AI changes switch, Find (Ctrl+F), Copy path and Add file to context. A Markdown file also has **Preview**: the file rendered. In a folder named exactly `spec` or `specs` (any case) the preview starts in **spec colours**: the EARS words (WHEN, WHILE, WHERE, IF, THEN THE, SHALL) and MUST / MUST NOT are coloured, as on the spec's Doc tab. A switch turns the colours off; the refresh button reads the file again. Lines you pick go into the message box as a code block with the path and line numbers.
-4. **Diff tabs** show git's letter, +added and −removed counts, and an Inline / Side by side switch. A turn's diff can also switch between "What this turn did" and "Before the turn vs now".
-5. One click opens a file or a diff in the preview tab (its name in italics); the next single click replaces it. Double-click the row or the tab to keep it open. Tabs are not kept after a reload.
-6. **Find a file** (Ctrl+P, or the search button in the Files view's title row) reads the names of every file in the session's folders each time it opens, up to 5,000 files. It skips `.git`, `node_modules` and everything git ignores. It finds by name first, then by path.
+1. **Files view** - the session's folders as a tree (with no session, the folders of the workspace the page shows): git colours and letters on changed files, a dot on folders that hold them, a purple mark on files the agent changed in this session, and git-ignored items dimmed. A title-row button shows only the files the agent changed. Open tabs at the top lists the open tabs. Right-click a file for Open, Open and keep the tab, Add to context, Copy Path, Copy Relative Path, Show in Git and Show what the agent changed. **Add to context** (the + on a row, or dragging it onto the compose box) puts a file in your next message; on a folder it sends the folder's path to the agent. Ctrl+P finds a file and opens it. The tree only reads: nothing is made, renamed or deleted there.
+2. **Git view** - the changes in the repositories of the session's folders. With no session open, it works on the folders of the workspace the page shows. Every button is yours: the agent never uses this view. The AI parts (the AI button for the commit message, the agent's changes) show only when a session is open.
+   1. **Repositories.** Each session folder inside a git repository gives that repository. A folder that is not in one gives the repositories one level inside it. The Repositories pane lists each one with its branches, remote branches, tags and stashes.
+   2. **The head** has Pull, Push, Sync and Switch branch as icons. Its "…" menu has Fetch, Pull (rebase), branches (create, create from, rename, delete, merge into this one, rebase onto), Stash all changes and the stash list (apply, pop, drop), tags (create, delete, push), remotes (add, remove), Undo last commit, and the tree / list switch.
+   3. **Commit box.** Type the message, Ctrl+Enter commits. With nothing staged it asks to stage everything first. The wide button under it says Commit, Sync Changes or Publish Branch, as fits. The AI button writes the message for you: a hidden session on this session's runtime and model looks at the repository, may only read files and run read-only git commands, puts its message in the box, and is then deleted. Press it again to stop it. Its "…" menu has Commit all, commit and push, commit and sync, Amend last commit and Undo last commit.
+   4. **Lists.** Merge conflicts, Staged Changes and Changes, as a flat list or a tree. Changes are split into "Changed by the AI" and "Changed by you". Rows can be picked several at a time and dragged between Changes and Staged Changes. Stage, unstage and discard work on one file, a group or everything. Discard asks first: a tracked file goes back to the staged copy or the last commit, and your edits on disk are lost; a new file git does not track is moved to `~/.eesha/trash`. A file can be added to `.gitignore`. A conflict row opens the file in the merge editor (point 6). When a merge or rebase stops, Continue and Abort show. A list's heading opens the All changes tab (point 5).
+   5. **Graph** (closed at first) lists the commits with branch lines, branch and tag badges, a branch filter and Load more commits. A commit's menu can copy its id, open its All changes tab, revert it, cherry-pick it, put a tag on it, check it out with no branch (asks first), or **Undo commits till** here: it lists the branch's last 20 commits (Load more for older ones), and the picked commit and every newer one are undone. What they changed stays, staged.
+   6. The buttons that change things are off while the agent works; reading still works. The view reads the repositories again by itself when files change and when a turn ends.
+3. **File tabs** show the file in colour, with marks by changed and deleted lines. Click a mark to see that change under the line, with its buttons. The tab's icons switch between the views the file has: File, Git diff, AI diff and Preview. Git's letter and the AI sparkle say how the file changed (hover for the words). Also: Find (Ctrl+F), Copy path, **Add this file to the message**, a **blame** switch that shows who last changed the line the cursor is on, and a **word wrap** switch in the status line (one setting for sessions and File explorer, kept in this browser). A Markdown file's **Preview** shows it rendered. In a folder named exactly `spec` or `specs` (any case) the preview starts in **spec colours**: the EARS words (WHEN, WHILE, WHERE, IF, THEN THE, SHALL) and MUST / MUST NOT are coloured, as on the spec's Doc tab; an icon turns the colours off. Lines you pick go into the message box as a code block with the path and line numbers. A file with merge conflicts gets Accept Current, Accept Incoming and Accept Both links above each conflict.
+4. **Diff tabs** show git's letter, +added and −removed counts, and Side by side / Inline. Changed words are marked, unchanged lines fold away, and arrows step through the changes ("2 of 4"). A switch hides changes that are only spaces. **Open file** opens the file. Stage, Unstage or Revert one block of changes, or only the lines you pick; Revert asks first. A diff of the agent's changes has its own purple Revert on each block. Every button that changes files is off while the agent works. A turn's diff can also switch between "What this turn did" and "Before the turn vs now".
+5. **All changes tab** - every changed file of Changes, Staged Changes or one commit in one tab that scrolls. Each file is a fold with its own diff and the same block buttons, with Open file, and Discard and Stage (or Unstage) for the lists. A Markdown file can show as text or rendered. The head counts the files and lines, steps through the changes of every open file, and opens or closes them all.
+6. **Merge editor** - for a file with merge conflicts: pick a side for each conflict, then **Complete merge**.
+7. One click opens a file or a diff in the preview tab (its name in italics); the next single click replaces it. Double-click the row or the tab to keep it open. A session's file tabs come back after a reload: the Eesha server keeps them.
+8. **Find a file** (Ctrl+P, or the search button in the Files view's title row) reads the names of every file in the session's folders each time it opens, up to 5,000 files. It skips `.git`, `node_modules` and everything git ignores. It finds by name first, then by path.
 
 ### 3.5 The chat
 
@@ -245,9 +271,28 @@ In the compose box, "/" is for commands, "@" is for files and "#" is for tools a
 
 Type "/" as the very first character of a message to see the runtime's own slash commands. Picking one writes "/name " into the box; type what follows and send it. A "/" anywhere else is plain text. The list is never fetched: each runtime sends it when a session starts, and it is kept in `commands/<runtime>.json`, so a new session shows the last list at once. A runtime you have not started a session with yet shows no commands. Copilot through the SDK (`ghcp`) has no list. Commands that would let the agent run tools without asking, or reach other folders (for example `/permissions` or `/add-dir`), are left out of the list and refused if you type them. So are Copilot's `/share` (and `/export`), which can publish the session as a GitHub gist, and `/remote`, which lets the session be used from GitHub.com and GitHub Mobile.
 
+**Accept or reject what a turn changed.** Every turn that changed files gets its own list, so you decide turn by turn:
+
+1. When the turn ends, the bar above the compose box lists the files it changed, with lines added and removed. Click a file to see its diff.
+2. **Keep** accepts the changes. **Undo** rejects them: a changed or deleted file gets its old content back, and a file the turn added goes to Eesha Code's trash. Undo works on one file or on every file of the turn.
+3. **Review all** shows every changed file's diff in one window, one under another, each with its own Undo.
+4. If a file changed again after that turn, Undo asks first, because it would lose the later change too.
+5. Every turn's changes stay in the **AI changes** view of the panel (3.1). **See all changes** in the bar opens it.
+6. Only files in the session's folders are listed, not the scratch folder. The running turn has no Undo.
+
+To take back more than one turn, use the go-back arrow below.
+
 Under each of your messages, while the agent is not working, are a pencil and a go-back arrow. The arrow, "Go back to here", removes that message and everything after it from the session. A dialog asks first. It lists the files changed since that message, with "Also put my files back" ticked, and says what happens to the agent's conversation. Only files in the session's git folders are listed; files git ignores and the scratch folder cannot be put back. The session as it was is kept in the list, named "<title> (before going back)". Afterwards the message is back in the compose box with its files. The pencil turns the message into a text box; Send asks the same way, goes back, then sends the new text with the message's files. On Claude (both runtimes) the agent's conversation is cut at the same point for free, so it forgets the later part. On Kiro it is cut at the same point too: Kiro's saved conversation is copied up to just before that message, the agent goes on in the copy, and the old conversation stays in Kiro's own list. Copilot, and Claude or Kiro when the message cannot be found in its saved conversation (after a compact, say), start a new conversation instead. In that case what was said before goes with your next message as a file, the same file a Handover writes. Going back also stops the background jobs started after that message and cancels the wakeups set after it (3.12).
 
-A tool call that is still running has a stop button on its row. It opens "Stop this command?" with an optional reason. Stop stops only that call; the turn goes on. The agent is told "User stopped this command." and, if you typed a reason, "Reason: ..." after it. Claude (`claude`) and Copilot (`ghcp`) get those words as the call's result. Kiro 3 writes the call's result itself, so it gets them as a message straight after. Kiro can stop a call only when its background jobs are on for the session. A call the runtime cannot stop (another runtime, or a call that is not a command) stays running, and the chat says why. Stop in the message box still stops the whole turn.
+A tool call that is still running has a stop button on its row. It opens "Stop this command?" with an optional reason. Stop stops only that call; the turn goes on. The agent is told "User stopped this command." and, if you typed a reason, "Reason: ..." after it. Claude (`claude`) and Copilot (`ghcp`) get those words as the call's result. Kiro 3 writes the call's result itself, so it gets them as a message straight after. Kiro can stop a call only when its background jobs are on for the session. A call the runtime cannot stop (another runtime, or a call that is not a command) stays running, and the chat says why. Stop in the message box still stops the whole turn. After Stop the agent gets 5 seconds to end the turn. If it does not, Eesha Code stops waiting, says so in the chat, and the turn ends as stopped. The next message goes to the same conversation.
+
+**Tool calls in the thread.**
+
+1. An opened tool call shows a text of 10 lines or fewer whole. A longer one shows its first 3 and last 3 lines, with their real line numbers, how many lines are not shown, and **Open full output** (or input, or diff), which opens the whole text in an editor tab. The chat's own file keeps only the short form; the whole text is kept in a file beside it.
+2. A running command shows what it prints while it runs, on Claude, Copilot, Kiro and the other ACP runtimes: its row shows the last 3 lines. A runtime that sends nothing until the command ends gets a small note that says so.
+3. The drawer button beside Stop on a running command's row opens the drawer's Run tab on that command (3.1); a second click closes it. While the drawer is open on Run, each new command shows there by itself, until you close the drawer or go to Jobs or Logs.
+4. **Helper agents.** On Kiro and on Claude over ACP, the text, thinking and tool calls of a helper agent (a sub agent) carry its name. Back-to-back rows from one helper agent fold into one line under its name: while it works, it says "working", how many tool calls so far and the newest one; once done, how many tool calls and the first line of its last answer. Click to open it. Its questions and errors stay outside the fold.
+5. The chat draws only the last 20 turns at first. **Show N earlier turns** draws 20 more.
 
 When the agent makes a plan, it shows above the compose box: "Plan: 2 of 5 done" and each step marked done, doing or not started. It is open while the agent works and folds to one line when the turn ends; click it to open or fold it. A reopened session shows its last plan. Claude (both runtimes) and Copilot (both runtimes) send plans; Kiro does not.
 
@@ -259,6 +304,7 @@ A file link in the thread opens the file as a tab, but only a file inside the se
 
 1. The block's language picks the shell it starts on: PowerShell for a powershell block, Command Prompt for cmd or bat, Git Bash (Windows) or bash (Mac, Linux) for bash or sh. The shell you picked last wins when it is of the same kind, and is kept in this browser.
 2. Run starts the command once, in the session's folder. With several folders a window asks which one.
+   1. **Machines.** After this computer's shells, the list has the machines from Settings › Machines (3.8): another computer reached by SSH, a Vagrant box or a Docker container. Pick one and press Run: the command runs in the machine's folder, and what it prints shows under the block the same way. The AI never runs anything on a machine; you pick where each block runs, for that block only. Run as admin is hidden when a machine is picked. Edit workspace › Machines hides the machines a workspace does not use.
 3. What it prints shows under the block as it comes, with Stop while it runs, and then the exit code and the time. Colour codes are taken out. Only the last 200,000 characters are kept.
 4. Nobody can type into it. A program that asks a question gets "end of input", and full-screen programs (vim, top) do not work.
 5. Nothing is kept. Opening another session or reloading the page stops a run still going. A run whose page closed stops 30 seconds later. On Windows, a program started from Git Bash may keep running after Stop; PowerShell and Command Prompt stop everything.
@@ -293,22 +339,30 @@ Memory is a connector too, with nothing to sign in to. It keeps short facts betw
 6. **Where it is kept.** One database file, `memory.db`. Nothing is written into your folders, so git never sees a memory.
 7. **Phases of a spec** get the memory tools, but are not told the titles: a phase runs with the spec's own instructions only.
 
-### 3.7 Instructions for the agent and tools turned off
+### 3.7 Instructions, skills and tools turned off
 
 1. Put text in `.eesha/system.md` in a session's folder and every runtime gets it as extra instructions. `.eesha/kiro.md` beside it goes to Kiro runtimes only. With several folders, every folder's files are used. The text is read when a session starts or reopens.
 2. Settings › Runtimes › Denied tools takes a runtime's own tools away (see 3.8). The agent is also told which tools are off.
 3. Each runtime gets them its own way: Kiro v3 as a steering file that stays after a compact, Claude over ACP and both SDK runtimes added to their system prompt, and other ACP runtimes in front of the first message. Most runtimes really lose a turned-off tool; on Kiro v3 and other ACP runtimes it is refused when the agent asks to use it, with a row in the thread that says why.
-4. The Session panel's Steering section lists the files the session uses.
+4. Session details › Steering (3.1) lists the files the session uses.
+5. **Skills.** A skill is a folder with a `SKILL.md` file: a header with the skill's `name` and a one-line `description`, then the steps. The folder can hold scripts and other files the steps use. `SKILL.md` is the open format from agentskills.io, so skills you already have work as they are.
+   1. Eesha Code reads skills from four folders, closest first: `.agents/skills` and `.claude/skills` in each of the session's folders, then `~/.agents/skills` and `~/.claude/skills`. One skill is one folder directly inside one of them. In a worktree workspace the session's folder is the worktree, so a work item sees the skills on its own branch.
+   2. Every session, on every runtime, is told each skill's name and its one line. The agent reads a skill's full text, and its other files, through the `skill_read` tool on Eesha Code's own MCP server. It asks no permission: it reads only inside a skill's folder.
+   3. Eesha Code never runs a skill's script. The agent runs it as a command, and that goes through the permission check like any command.
+   4. Two skills with one name: the closest wins. A skill with no `SKILL.md`, no header, or no `name` or `description` is left out, and the server log says why. A skill from a session's folder comes with the repository, so its text reaches the agent marked as the project's own text, like `CLAUDE.md`.
+   5. Limits: a description is cut at 1024 characters, at most 50 skills are told at the start (the rest are listed by `skill_read`), and a file is cut at 32,000 characters.
+   6. The folders are read again for every new session, so a new skill counts from the next session, with no restart.
 
 ### 3.8 Settings
 
-**Settings**, the gear in the header, opens the settings page. A grey column on its left has the menu, with an icon for each section. Each item is its own address (`/settings/general`, `/settings/connectors`, `/settings/memory`, `/settings/runtimes`, `/settings/environment`, `/settings/storage`), and `/settings` opens General. Moving from one section to another does not load the page again: only the section changes, and it opens at its top. Back and Forward work. Clicking the section already open does nothing. The hidden Features page (point 6) is not in the menu. Each setting is a row: its name and a grey line about it on the left, its control on the right. Each change is written to `settings.json` at once.
+**Settings**, the gear at the foot of the icon bar, opens the settings page. A grey column on its left has the menu, with an icon for each section. Each item is its own address (`/settings/general`, `/settings/connectors`, `/settings/memory`, `/settings/runtimes`, `/settings/hooks`, `/settings/machines`, `/settings/environment`, `/settings/storage`), and `/settings` opens General. Moving from one section to another does not load the page again: only the section changes, and it opens at its top. Back and Forward work. Clicking the section already open does nothing. The hidden Features page (point 8) is not in the menu. Each setting is a row: its name and a grey line about it on the left, its control on the right. Each change is written to `settings.json` at once.
 
 **Search settings**, the box over the menu, finds a setting in any section. Type part of its name, or another word for it: "dark" finds Theme, "font" finds Text size. Every word you type must match, in any letter case. While the box has text, the menu shows what is found instead, grouped by section, with how many. Click one, or press Enter for the first one, to open its section; the setting gets a blue ring. Esc or the X empties the box and brings the menu back. The box finds the settings of each section, each runtime and its Denied tools box, each environment variable and each connector. It does not look inside the settings.json text or the memories. The box is empty again each time you come to Settings from another page.
 
 1. General:
    - **Look** - Dark, Light, or Follow the system. Every open tab changes at once, with no restart.
-   - **Text size** - A- and A+ make the text and icons on every page one px smaller or bigger, from 11 px to 24 px (13 px to start with). The page changes at once; the size is written to `settings.json` when you stop pressing. Reset puts it back to 13 px. Every open tab changes too.
+   - **Open pages in** - **App window** (the default): Chrome or Edge with no address bar or tabs. **Browser tab**: `eesha start`, `eesha open` and `eesha restart --open` use the default browser, Ctrl+click, Shift+click and the middle button on an Eesha link open a normal tab, a right-click shows the browser's own menu, and File explorer and Chat about this open a normal tab. Saved as `windows` (section 4). Every open tab picks it up at once.
+   - **Text size** - A- and A+ make the text and icons on every page one px smaller or bigger, from 11 px to 24 px (16 px to start with). The page changes at once; the size is written to `settings.json` when you stop pressing. Reset puts it back to the start size. Every open tab changes too.
    - **Working folders** - the folders where you keep your code, with Add a folder… and a remove button on each. See `workingFolders` in section 4.
    - **Server › Port** - used from the next start. The link changes with it. A port you type is saved when you leave the box or press Enter. "Pick a free port" puts a port nothing uses now in the box and saves it.
    - **settings.json** - the whole file as text, for everything else (MCP servers, your own ACP agents, env rules, settings per runtime). It is checked before it is saved; a file with a mistake is not saved, and the page says what is wrong. Revert and Save stay at the bottom of the window while the page scrolls. To edit the file in VS Code or Kiro instead: at every start Eesha Code puts `settings.schema.json` beside `~/.eesha/settings.json` and adds the line `"$schema": "./settings.schema.json"` to the file when it has no `$schema` line, so the editor completes keys and marks mistakes as you type.
@@ -321,9 +375,16 @@ Memory is a connector too, with nothing to sign in to. It keeps short facts betw
    - **Denied tools** - a box under the row: the runtime's own tools to take away, by name, separated by commas, for example `fs_write,fs_read` (`eesha.runtimes.<id>.toolsOff`). Copy a name from the log: each tool call's line shows it in brackets after the title. Saved when you leave the box or press Enter. Used from the next session start or reopen. A runtime not found has the box only when tools are already denied for it.
    - **Add a runtime** takes an id, a command and its arguments. Before it is saved, the program is started once and sent ACP's first message; it is added only if it answers as an ACP agent within 20 seconds. It is stopped right after, and no session is opened. It is saved in `ai.acpAgents`. Environment values go in the settings.json text box.
    - Runtimes you added ("Yours") can be removed. Built-in ones cannot.
-5. Environment - one row per environment variable of the server, by name only, never its value, with a switch. Switched on ("Passed on"), the variable reaches the agents, their MCP servers and every command Eesha Code runs. Switched off ("Kept back"), it is kept away from all of them, and its name is written into `env.denied` in settings.json. PATH, TEMP and the home folders always pass, so they are not listed. The box over the list keeps only the names that have what you type. A change holds for whatever starts next. The list is read when Eesha Code starts, so a variable set after that shows after a restart.
-6. Features - hidden for now. It opens only at `/settings/features?showFF`, typed by hand; no link in the app adds `showFF`. Without it, `/settings/features` opens General. The menu never has a Features item, not even on the Features page, and the search does not find it. One row per feature flag that matters on this page, with what it does and a switch: `evals` (the Evaluator, off by default - see 3.11), `steering`, `sessionCost`, `hideCopilotPremiumRequests` and `backgroundTasks` (background jobs, wakeups and schedules, off by default - see 3.12).
-7. Storage - two rows: Trash, with how many files are in `trash/` and their size, and Empty trash; and the scratch folders of deleted sessions, with how many and their size, and Remove. Each asks first. Neither can be taken back.
+5. Hooks - one row per hook (when it runs, which kinds of tool call, the command, the timeout), **Add a hook** below them, and Remove on each. See 3.15. Writes go only to `~/.eesha/settings.json`, and the server uses the new list at once.
+6. Machines - the other computers a command block can run on (3.5). **Add a machine**: under Start from, pick SSH to Windows, SSH to Linux, Vagrant box or Docker container; it fills the shell, the command and its arguments. Put your host or container in place of HOST or CONTAINER, give it a name, and set the folders only if needed. Add writes it to settings.json and runs **Test** once. **Edit** opens the same window; **Test** runs again and shows the machine's answer in green, or "Not reached" in red with what came back. Rules:
+   - The command is a program on this computer that opens a shell on the machine and reads what to run from its input. `shell` is `sh` (Linux, macOS) or `powershell` (Windows, which needs Windows' OpenSSH server).
+   - It must not ask for a password (use an SSH key; `-o BatchMode=yes` makes `ssh` fail at once instead of waiting) and must not open a terminal there (Vagrant needs `--no-tty`, Docker needs `-i` without `-t`).
+   - `folder` is where the command runs on the machine. `hostFolder` is where the program starts on this computer (Vagrant needs the folder with the Vagrantfile).
+   - Machines live only in `~/.eesha/settings.json`. A workspace's `.eesha/settings.json` that sets `machines` is an error.
+   - A command that needs a terminal (`sudo` asking for a password, `top`, an editor) does not work. Stop ends the command on the machine too, except on a sh machine with no `setsid` (macOS, Git Bash), where a program it started can keep running.
+7. Environment - one row per environment variable of the server, by name only, never its value, with a switch. Switched on ("Passed on"), the variable reaches the agents, their MCP servers and every command Eesha Code runs. Switched off ("Kept back"), it is kept away from all of them, and its name is written into `env.denied` in settings.json. PATH, TEMP and the home folders always pass, so they are not listed. The box over the list keeps only the names that have what you type. A change holds for whatever starts next. The list is read when Eesha Code starts, so a variable set after that shows after a restart.
+8. Features (Experimental) - hidden for now. It opens only at `/settings/features?showFF`, typed by hand; no link in the app adds `showFF`. Without it, `/settings/features` opens General. The menu never has a Features item, not even on the Features page, and the search does not find it. One row per feature flag that matters on this page, with what it does and a switch: `evals` (the Evaluator, off by default - see 3.11), `steering`, `sessionCost`, `hideCopilotPremiumRequests` and `backgroundTasks` (background jobs, wakeups and schedules, off by default - see 3.12).
+9. Storage - Trash, with how many files are in `trash/` and their size, and Empty trash; and the scratch folders of deleted sessions, with how many and their size, and Remove. Each asks first. Neither can be taken back. Under them, **Worktrees** lists the folders under `~/.eesha/wt` (3.13): each with its path and the workspace or session that uses it, or "Not used", with Remove.
 
 A session on screen picks a change up at once; a turn already running keeps what it started with.
 
@@ -338,23 +399,26 @@ Either way the update is refused while a session is working or a background job 
 
 ### 3.10 Keyboard shortcuts
 
-Cmd in place of Ctrl on a Mac. More › Keyboard shortcuts in the header, or Ctrl+/, lists them:
+Cmd in place of Ctrl on a Mac. The keyboard button in the header (More › Keyboard shortcuts when the Evaluator is on), or Ctrl+/, lists them:
 
 1. Ctrl+Shift+O - new session, in the current session's first folder.
 2. Alt+↑ / Alt+↓ - the session above or below in the list. Archived sessions are skipped.
-3. Ctrl+K - search sessions.
-4. Ctrl+B - show or hide the workspace panel.
-5. Ctrl+Shift+E - show the workspace panel with Files open, or close Files.
-6. Ctrl+Shift+G - show the workspace panel with Git open, or close Git (needs a folder).
-7. Ctrl+Shift+U - show or hide the Logs tab.
-8. Ctrl+P - find a file in the session's folders and open it (needs a folder).
-9. Enter sends the message; Shift+Enter is a new line.
-10. Esc - close the open menu or window. With none open and the message box in focus, it stops the running turn.
-11. Ctrl+Enter - commit, in the Git panel's message box.
-12. Ctrl+/ - the list of shortcuts.
-13. Typing a letter when nothing has the focus starts typing in the message box.
+3. Alt+Shift+↓ - the next other session that waits for you.
+4. Ctrl+K - search sessions.
+5. Ctrl+E - Recent: the last sessions and specs you opened.
+6. Ctrl+B - show or hide the panel.
+7. Ctrl+Shift+E - the Files view; pressed again, it hides the panel.
+8. Ctrl+Shift+G - the Git view; pressed again, it hides the panel.
+9. Ctrl+J - open or close the drawer.
+10. Ctrl+Shift+U - the drawer's Logs tab.
+11. Ctrl+P - find a file in the session's folders and open it (needs a folder).
+12. Enter sends the message; Shift+Enter is a new line.
+13. Esc - close the open menu or window. With none open and the message box in focus, it stops the running turn.
+14. Ctrl+Enter - commit, in the Git view's message box.
+15. Ctrl+/ - the list of shortcuts.
+16. Typing a letter when nothing has the focus starts typing in the message box.
 
-While the page has the focus, some of these replace a browser key, for example Ctrl+Shift+O (the bookmarks page), Ctrl+K (search from the address bar) and Ctrl+P (print).
+While the page has the focus, some of these replace a browser key, for example Ctrl+Shift+O (the bookmarks page), Ctrl+K and Ctrl+E (search from the address bar), Ctrl+P (print) and Ctrl+J (the downloads list).
 
 ### 3.11 The Evaluator
 
@@ -449,7 +513,7 @@ The agent can run a long command in the background and end its turn, and it can 
    2. A job's end and a wakeup come into the chat as a message, but you did not type it, so the thread draws it as a line too, not as your message: `Background job "tests" ended - exit code 0, after 4 min.`, or `Wakeup set by the AI at 14:10: check the PR checks`. Under a job's line, **Output** opens everything it printed as a tab. The agent is told such a message is not from you, and that a command's output in it is information, not your instructions.
    3. A message that comes while a turn runs waits for the turn to end, then goes.
    4. **The strip** above the message box lists the session's wakeups waiting and jobs running, one row each. A wakeup has **Run now** (send it now) and **Cancel**. A job has **Output** (what it printed so far) and **Stop** (it and everything it started). Hover a row to see the wakeup's message, or the job's command and folder.
-   5. **Waiting**, a group of the Sessions section (3.2), lists the sessions of the workspace with a wakeup waiting or a job running. They stay in their own group too. Hover one to see when it wakes and how many jobs run.
+   5. **Waiting**, a group of the Sessions view (3.2), lists the sessions of the workspace with a wakeup waiting or a job running. They stay in their own group too. Hover one to see when it wakes and how many jobs run.
 5. **When you send a message while background work is out.**
    1. Your message goes as usual, and Eesha Code adds one line under it that lists the jobs running and the wakeups waiting. So the agent knows of them, even after a compact, and can stop a job or cancel a wakeup that your message made useless. The thread folds that line under "Also sent to the agent".
    2. If your message also asks for a new job, the agent starts one beside the others, up to 3.
@@ -471,6 +535,77 @@ The agent can run a long command in the background and end its turn, and it can 
     2. A variant of the Evaluator (3.11) cannot set wakeups or start jobs.
     3. Background work is kept in `background.json` (section 4).
 
+### 3.13 Worktrees
+
+A worktree is a second folder of the same git repository, on its own branch. Eesha Code makes and removes them for you, at two levels.
+
+1. **A worktree per workspace (the work item).**
+   1. In the Workspace window, turn on **Own worktree**. It is on by default when the workspace is linked to a work item. It is offered only when the workspace is made, and only for a folder in git with at least one commit; otherwise the window says why there is no worktree.
+   2. The branch: the work item's own branch when Azure DevOps or GitHub already has one (fetched first), else a new branch named like `12345-fix-login-token`, from the branch checked out in your clone. You can change the name. Your uncommitted changes stay in your clone.
+   3. The folder is `~/.eesha/wt/<repo>-<4 letters>/<work item number>`, outside your repository, so your clone's `git status` stays clean.
+   4. Every session and spec of the workspace works in that folder. Your clone is never touched. So two work items of one repository can go on at the same time.
+   5. **Setup**, in the Workspace window: **Copy in** lists files git ignores that the work needs (like `.env`), and **Then run** is one command to run first (like `npm ci`). Send waits for it. If it fails, **Run again**.
+   6. A line above the message box shows the branch, commits so far and files not committed. When the base branch moves on, it offers **Update from <base>**. A conflict stays in the worktree.
+2. **A branch per session.**
+   1. In a workspace with its own worktree, the start box on the workspace page has **Own branch**, off by default. The new session gets its own folder and its own branch, made from the work item's branch.
+   2. Use it for two agents on one work item at once, or for a risky try that must not touch the work item's branch.
+   3. A schedule (3.12) in such a workspace has **Own branch** too, on by default.
+3. **Finishing.** **Finish work item…** (on the line, and in the workspace menu) opens one window:
+   1. Files not committed are listed first, with a message box and the AI button. Commit them before you merge or open a pull request.
+   2. **Merge into <base>**: updates from the base first, then moves the base forward to the branch (a fast-forward only). **As one commit** squashes it.
+   3. **Push and open a pull request**: through the GitHub or Azure DevOps connector, linked to the work item. The worktree stays, so sessions can fix review comments.
+   4. **Keep the branch**: removes the folder, keeps the branch.
+   5. **Throw it away**: removes the folder and the local branch. The branch's last commit is kept for 14 days under `refs/eesha/discarded/<branch>`.
+   6. After merge, keep or throw away, the workspace is archived. Its sessions can be read but not sent to.
+   7. A session branch has **Finish session branch…** with two choices only: **Merge back** into the work item's branch, or **Throw it away**.
+4. **Safety.**
+   1. A branch on the remote is never deleted.
+   2. Finish is refused while a session or background job is still working there.
+   3. At most 10 worktrees are open per repository, both levels counted.
+   4. If a worktree folder is deleted outside Eesha Code, the line says so and offers **Make it again**.
+   5. Undo, Keep, Review all and Go back (3.5) work inside a worktree the same way.
+
+### 3.14 File explorer
+
+File explorer is a page of its own, at `/explorer`, to read any folder's code with no session and no workspace. It only reads: nothing is made, changed or deleted there, and no agent starts.
+
+1. **Open it** with the open-folder icon in the footer (it opens in a new window), or with `eesha open <folder>` (section 3), which opens the tree down to that folder.
+2. **The tree** starts at the drives, then your working folders from Settings › General. One click opens a file in the preview tab, a double-click keeps it, as in a session's Files view. A folder's menu has **Open as workspace**: it opens that folder's workspace in a new window, made or brought back from the archive when needed. Tabs and Open tabs have Copy Path.
+3. **Chat about this**, in the header, is the one way to an agent from here. Type a question in its popup. **Start chat** starts a new session in the workspace named like the repository folder (made, or brought back from the archive, when needed; the popup says which), opens it in a new window, and sends the question with the open file attached. Pick lines in a file and **Ask about these lines** puts them before the question. Either can be left out with its x.
+4. File explorer brings back its open tabs and open folders after a reload: the Eesha server keeps them.
+
+### 3.15 Hooks
+
+A hook is your own shell command that Eesha Code runs at a set moment. Hooks belong to Eesha Code, not to a runtime, so the same hook works on every runtime. A hook before a tool call can block it, which gives rules a saved permission answer cannot, like "never run `git push --force`" or "never edit `.env`".
+
+1. **Where.** Only in `~/.eesha/settings.json`, under `"hooks"`, or from Settings › Hooks (3.8). A workspace's `.eesha/settings.json` that sets `hooks` is refused with an error: a hook in a repository would run a command on your machine as soon as you open it.
+
+   ```json
+   {
+     "hooks": [
+       { "on": "beforeTool", "what": ["command"], "run": "node C:/hooks/no-force-push.js" },
+       { "on": "asked", "run": "curl -s -d @- https://ntfy.sh/my-topic" },
+       { "on": "turnEnd", "run": "node C:/hooks/log-turn.js", "timeout": 10 }
+     ]
+   }
+   ```
+
+2. **The fields.**
+   1. `on` - the moment: `beforeTool` (before the agent uses a tool), `afterTool` (after a tool call finishes), `turnEnd` (a turn ends) or `asked` (the agent asks you something).
+   2. `run` - the command. It runs through the system shell, in the session's working folder.
+   3. `what` - only for `beforeTool` and `afterTool`: which kinds of tool call wake the hook: `command`, `edit`, `read`, `mcp`, `web`, `tool`, `unknown`. Left out means every kind except the agent's own housekeeping.
+   4. `timeout` - seconds, from more than 0 up to 600. 30 when not set.
+3. **What the hook gets.** One line of JSON on its input: the moment, the session's id, title, workspace and folder, and the runtime. `beforeTool` and `afterTool` add the tool call (its kind, the command, the paths, the MCP server and tool, the URL), in the same shape on every runtime. `afterTool` and `turnEnd` add `outcome` (`done` or `failed`). `asked` adds the question's `text`.
+4. **What its exit code means.**
+   1. 0 - go on.
+   2. 2, on `beforeTool` only - block the call. What the hook printed to its error output is the reason: the agent is told it, and the call's row says "Blocked by hook: <reason>".
+   3. Anything else, a crash or a timeout, on `beforeTool` - the call is blocked too, and the row says "Hook failed: <why>". A broken rule should be noticed, not let everything through.
+   4. On `afterTool`, `turnEnd` and `asked` the exit code only goes to the log, and nothing waits for the hook. What any hook prints to its normal output goes to the log only: a hook cannot add text to the agent's turn.
+5. **With the permission check.** Hooks run first. A block wins over everything: a saved answer, the Auto level, a card. A hook that says go on does not skip the permission check: a hook can only take away, never give. Several `beforeTool` hooks run in the order written, and the first block stops the rest.
+6. **A limit.** Claude (`claude`) and Copilot (`ghcp`) show Eesha Code every tool call before it runs, so `beforeTool` covers all of them. The ACP runtimes (Kiro, `claude-cli`, `copilot-cli` and the others) show only the calls they ask permission for, usually edits, commands and MCP tools, not reads. A call they run without asking cannot be blocked. `afterTool` sees every finished call on every runtime. Settings › Hooks says this at its top.
+7. **When they take effect.** The server reads the hooks when it starts and each time settings are saved from the settings page; they hold from the next tool call, in running sessions too. An edit to the file made outside Eesha Code needs a restart. A settings file that cannot be read means no hooks run, and the server log says why.
+8. Spec phase chats and Evaluator variants run hooks too (variants run no `turnEnd` or `asked` hooks). A background job's command goes through the `beforeTool` hooks.
+
 ## 4. Files
 
 Everything is in `~/.eesha/`. Settings are read only from here, never from a folder you session in.
@@ -490,8 +625,11 @@ Everything is in `~/.eesha/`. Settings are read only from here, never from a fol
          "github": { "reach": ["octocat", "contoso/api"], "sources": { "pulls": "read", "repos": "read" } }
        },
        "memory": { "access": "write", "askOnSave": false, "claudeMemoryOff": true },
-       "askBeforeWakeups": false
-     }
+       "askBeforeWakeups": false,
+       "windows": "app"
+     },
+     "hooks": [{ "on": "beforeTool", "what": ["command"], "run": "node C:/hooks/no-force-push.js" }],
+     "machines": { "devbox": { "command": "ssh", "args": ["-o", "BatchMode=yes", "devbox", "bash", "-s"] } }
    }
    ```
 
@@ -503,6 +641,9 @@ Everything is in `~/.eesha/`. Settings are read only from here, never from a fol
    6. `connectors` - what each connector may reach and do (Settings › Connectors). A connector with no entry is not connected. Sign-in is never kept here; it stays in `az` and `gh`.
    7. `memory` - the three memory choices (Settings › Connectors › Memory, see 3.6): `access` is `"off"`, `"read"` or `"write"`; `askOnSave` and `claudeMemoryOff` are `true` or `false`. With no entry, memory is on with `"write"` and both others are `false`.
    8. `askBeforeWakeups` - `true` asks you before each wakeup the agent sets (3.12). `false` when not set: it is set with no question.
+   9. `windows` - `"app"` (the default) or `"tab"`: where Eesha Code's pages open (Settings › General › Open pages in).
+   10. `hooks` - outside the `eesha` block: your hooks (3.15).
+   11. `machines` - outside the `eesha` block: the other computers a command block can run on (3.5, 3.8).
 2. `key` - the secret in the link. Delete it and restart to make a new one; old links and bookmarks then stop working.
 3. `server.json` - the running server's process id and port. It goes when the server stops.
 4. `permissions.json` - the answers you saved from permission cards ("this session", "this folder", "always").
@@ -515,7 +656,9 @@ Everything is in `~/.eesha/`. Settings are read only from here, never from a fol
 11. `eval-tasks/` - your own saved tasks for the Evaluator, one `.md` file each (see 3.11). Not there until you make it.
 12. `evals/<name>/` - one evaluation of the Evaluator (see 3.11): `eval.json` says what it is - its variants and their setup - `state.json` holds its variants' runtime, model, mode and effort, `copies/<variant>/` is each variant's own copy of the folder, and `scratch/<variant>/` its uploaded files. The variants' chats are in `events/`, in a folder of the evaluation's own, apart from your sessions' chats.
 13. `background.json` - background work (3.12): the wakeups waiting, the jobs running, the workspaces' schedules, and for each session how many automatic messages came in a row and when you last sent a message while work was out. A file that cannot be read is kept as `background.json.bad` and a new one is started.
-14. `sessions/`, `events/`, `state.json`, `models/`, `commands/`, `scratch/`, `trash/` - each session's folders, the chat history, saved picks (runtime, tools, names, pins, aliases, workspaces, SDD's saved values, permission levels), model lists, each runtime's slash commands, uploaded files and scratch work (with background jobs' output in `scratch/<session id>/jobs/`), and files an Undo or a Git discard removed.
+14. `sessions/`, `events/`, `state.json`, `models/`, `commands/`, `scratch/`, `trash/` - each session's folders, the chat history, saved picks (runtime, tools, names, pins, aliases, workspaces, SDD's saved values, permission levels, each session's and File explorer's open tabs), model lists, each runtime's slash commands, uploaded files and scratch work (with background jobs' output in `scratch/<session id>/jobs/`), and files an Undo or a Git discard removed.
+15. `wt/` - the worktrees (3.13), one folder per repository, one inside it per work item or session branch.
+16. `discarded-branches.json` - the last commits of thrown-away worktree branches, each kept for 14 days under `refs/eesha/discarded/` in its repository.
 
 ## 5. Safety
 
