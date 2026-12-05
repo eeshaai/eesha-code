@@ -30,7 +30,7 @@ A session with AI coding agents in its own window, served by a small server on y
 
 ## 1. Install
 
-You need Node.js 20.19 or later (22.12 or later on Node 22).
+You need Node.js 22.13 or later. Eesha Code uses the SQLite that comes with Node, and older versions do not have it or need a special flag to turn it on.
 
 ```bash
 npm install -g @eeshaai/code
