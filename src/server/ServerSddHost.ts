@@ -82,7 +82,7 @@ export interface SddHostServer {
     /** A phase chat, opened with no tab when none shows it. Nothing when it is gone. */
     phaseChat(chatId: string): PhaseChat | undefined;
 
-    /** The person's hooks in force now - none with the phase2 flag off. Nothing: no hooks here. */
+    /** The person's hooks in force now. Nothing: no hooks here. */
     hooks?(): readonly HookSetting[];
 
     /** A stopped plan waits on this phase chat, or no longer does - see `SddHost.resumeChanged`. */

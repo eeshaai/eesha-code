@@ -15,8 +15,7 @@ import { endText, shownOutput } from "./runOutput";
  * of machine and runs Test once on the new machine. With no machine,
  * one box says what a machine is. Each block, and the Add a machine
  * line, carries a `data-setting` mark (`machine:<name>`, `machines:add`)
- * for the settings search. Only with the phase2 flag on. Drawn
- * with the UI library's own buttons, fields and window; the layout is
+ * for the settings search. Drawn with the UI library's own buttons, fields and window; the layout is
  * in page.scss (.eesha-machines).
  */
 

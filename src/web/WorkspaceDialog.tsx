@@ -44,7 +44,7 @@ import { FolderChoice, useRecentFolders } from "./WorkspaceFolders";
 /** The runtime and model lists' "no default" choice. */
 const NONE = "";
 
-export default function WorkspaceDialog({ editing, editKey, next, phase2 = false, onClose, onAdded }: {
+export default function WorkspaceDialog({ editing, editKey, next, onClose, onAdded }: {
 
     /** The workspace changed - or, for a folder sessions work in that is no workspace yet, the one it becomes. Nothing: a new one. */
     editing?: Workspace;
@@ -54,9 +54,6 @@ export default function WorkspaceDialog({ editing, editKey, next, phase2 = false
 
     /** "Next work item": a new workspace like this one. */
     next?: Workspace;
-
-    /** The phase2 flag is on: a new workspace can have its own worktree. */
-    phase2?: boolean;
 
     onClose(): void;
 
@@ -80,12 +77,12 @@ export default function WorkspaceDialog({ editing, editKey, next, phase2 = false
 
     /**
      * The machines its command blocks leave out of the Run list
-     * (docs/phase-2/6-machines.md). Sent back on every save, also with the
-     * phase2 flag off, so a save never loses them.
+     * (docs/phase-2/6-machines.md). Sent back on every save, so a save
+     * never loses them.
      */
     const [hiddenMachines, setHiddenMachines] = useState<string[]>(base?.hiddenMachines ?? []);
 
-    /** Every machine in settings.json, by name. None with the phase2 flag off. */
+    /** Every machine in settings.json, by name. */
     const [machines, setMachines] = useState<string[]>([]);
 
     /** The worktree setup: files copied from the clone (one per line), and a command run in it. */
@@ -185,10 +182,9 @@ export default function WorkspaceDialog({ editing, editKey, next, phase2 = false
     const mainFolder = folders[0];
     const extras = folders.slice(1);
 
-    // Its own worktree: only for a new workspace, on a main folder in git,
-    // with the phase2 flag on. `adding` also decides what Save says.
+    // Its own worktree: only for a new workspace, on a main folder in git.
+    // `adding` also decides what Save says.
     const adding = !(editing && editKey);
-    const offering = adding && phase2;
     const [offer, setOffer] = useState<WorktreeOffer | undefined>();
 
     /** The switch as you set it. Unset: on when a work item is picked. */
@@ -229,7 +225,7 @@ export default function WorkspaceDialog({ editing, editKey, next, phase2 = false
 
         setOffer(undefined);
 
-        if (!offering || !mainFolder)
+        if (!adding || !mainFolder)
             return;
 
         let live = true;
@@ -239,7 +235,7 @@ export default function WorkspaceDialog({ editing, editKey, next, phase2 = false
             .catch(() => undefined);
 
         return () => { live = false; };
-    }, [offering, mainFolder]);
+    }, [adding, mainFolder]);
 
     // A new main folder takes the first place. If it was an extra folder,
     // it is no longer one.
@@ -539,7 +535,7 @@ export default function WorkspaceDialog({ editing, editKey, next, phase2 = false
 
                 {link ? <p className="eesha-ws-hint">Sessions here tell the AI about it, and the "&gt;" list offers it first.</p> : null}
 
-                {offering && mainFolder
+                {adding && mainFolder
                     ? (
                         <>
                             <h3 className="eesha-ws-heading">Worktree</h3>

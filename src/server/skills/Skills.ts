@@ -10,8 +10,7 @@ import { findSkills, readSkillFile, type Skill, skillFiles } from "./skillFolder
  * docs/phase-2/3-skills.md. Finding and reading the folders is in
  * skillFolders.ts.
  *
- * The server uses it only with the phase2 flag on. The folders are read
- * again on every use, so a skill added on disk counts from the next
+ * The folders are read again on every use, so a skill added on disk counts from the next
  * session (and the next `skill_read`) on.
  */
 

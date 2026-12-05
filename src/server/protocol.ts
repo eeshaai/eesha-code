@@ -17,11 +17,8 @@ import type { PickedLines } from "../view/diff/partApply";
 /** Messages only the Eesha Code page knows. Every type starts with `eesha.`, so none clashes with a chat message. */
 export type ToPage =
 
-    /** The stream is open. Sent first, and again after every reconnect. `evals`, `phase2`: those flags are on. */
-    | { type: "eesha.hello"; view: string; theme: ThemeChoice; fontSize: number; evals: boolean; phase2: boolean; version: string; install: "npm" | "source"; chat?: ChatInfo; upgraded?: UpgradedView }
-
-    /** The `phase2` flag was turned on or off on the settings page: its parts show or hide at once. */
-    | { type: "eesha.phase2"; on: boolean }
+    /** The stream is open. Sent first, and again after every reconnect. `evals`: that flag is on. */
+    | { type: "eesha.hello"; view: string; theme: ThemeChoice; fontSize: number; evals: boolean; version: string; install: "npm" | "source"; chat?: ChatInfo; upgraded?: UpgradedView }
 
     /** A variant of this evaluation started or ended a turn, or the evaluation was made: its page reads it again. */
     | { type: "eesha.evalChanged"; name: string }
@@ -2075,7 +2072,7 @@ export const API = {
      * `{ view }` → `{ shells: ShellChoice[], admin: boolean, machines: string[] }`.
      * The shells on this machine, the default first. `admin`: Run as
      * admin works here (Windows only). `machines`: the names of the
-     * machines this tab's workspace offers (phase2 flag only; see
+     * machines this tab's workspace offers (see
      * docs/phase-2/6-machines.md).
      */
     shells: "/api/shells",
@@ -2157,7 +2154,7 @@ export const API = {
      */
     machineTest: "/api/settings/machine/test",
 
-    /** `{}` → `{ machines: string[] }`: every machine's name, for the workspace window. None with the phase2 flag off. */
+    /** `{}` → `{ machines: string[] }`: every machine's name, for the workspace window. */
     machines: "/api/machines",
 
     /** `{}` → `{ port }`: a port nothing listens on now, for the Port box. Nothing is written. */

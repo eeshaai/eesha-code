@@ -90,14 +90,6 @@ const REPO_URL = "https://github.com/eeshaai/eesha-code";
 const NO_AGENT_FILES: readonly AgentFile[] = [];
 
 /** A git diff tab's hover text - what the two sides are, as the Git list says it. */
-/** A workspace as the page shows it with the phase2 flag off: no worktree. The server keeps it. */
-function withoutWorktree(workspace: Workspace): Workspace {
-
-    const { worktree: _worktree, ...rest } = workspace;
-
-    return rest;
-}
-
 function gitWhere(ask: GitDiffAsk): string {
 
     switch (ask.side) {
@@ -246,19 +238,7 @@ export default function App() {
     const [folderAliases, setAliases] = useState<Aliases>(() => lastLists?.aliases ?? NO_ALIASES);
 
     /** The workspaces - sent with the chat list. */
-    const [listedWorkspaces, setWorkspaces] = useState<readonly Workspace[]>(() => lastLists?.workspaces ?? []);
-
-    /**
-     * Phase 2 work is on (the `phase2` flag). Off, the page shows every
-     * workspace as if it had no worktree, so no worktree part is drawn:
-     * not the work item line, Finish, the header's branch, Own branch, or
-     * the worktree parts of the workspace and schedule windows.
-     */
-    const [phase2, setPhase2] = useState(false);
-
-    const workspaces = useMemo(
-        () => phase2 ? listedWorkspaces : listedWorkspaces.map(one => one.worktree ? withoutWorktree(one) : one),
-        [phase2, listedWorkspaces]);
+    const [workspaces, setWorkspaces] = useState<readonly Workspace[]>(() => lastLists?.workspaces ?? []);
 
     /** The names every list shows: each workspace's own name, and the aliases of other folders. */
     const aliases = useMemo(() => namesOf(folderAliases, workspaces), [folderAliases, workspaces]);
@@ -839,7 +819,6 @@ export default function App() {
                     applyTheme(message.theme);
                     applyFontSize(message.fontSize);
                     setEvalsOn(message.evals === true);
-                    setPhase2(message.phase2 === true);
                     setVersion(message.version);
                     setInstall(message.install);
 
@@ -857,9 +836,6 @@ export default function App() {
 
                 case "eesha.windows":
                     return applyWindows(message.windows);
-
-                case "eesha.phase2":
-                    return setPhase2(message.on);
 
                 case "eesha.chat":
                     return setChat(message.chat);
@@ -2517,7 +2493,7 @@ export default function App() {
                         ? (
                             <div className="eesha-page eesha-page--settings">
                                 <main className="eesha-main eesha-scroll">
-                                    <SettingsPage section={page} phase2={phase2} />
+                                    <SettingsPage section={page} />
                                 </main>
                             </div>
                         )
@@ -2706,7 +2682,6 @@ export default function App() {
                         editing={folderWindow.editing}
                         editKey={folderWindow.editing && workspaces.some(one => workspaceKey(one) === workspaceKey(folderWindow.editing!)) ? workspaceKey(folderWindow.editing) : undefined}
                         next={folderWindow.next}
-                        phase2={phase2}
                         onClose={() => setFolderWindow(undefined)}
                         onAdded={key => {
 

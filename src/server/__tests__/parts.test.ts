@@ -72,7 +72,7 @@ describe("settings", () => {
 
     it("uses port 7420 and the dark theme when there is no file", () => {
 
-        expect(readServerSettings(path.join(temporaryFolder(), "settings.json"))).toEqual({ port: DEFAULT_PORT, theme: "dark", fontSize: 16, workingFolders: [], runtimes: {}, askBeforeWakeups: false, problems: [] });
+        expect(readServerSettings(path.join(temporaryFolder(), "settings.json"))).toEqual({ port: DEFAULT_PORT, theme: "dark", fontSize: 16, windows: "app", workingFolders: [], runtimes: {}, askBeforeWakeups: false, problems: [] });
     });
 
     it("reads eesha.port and eesha.theme", () => {
@@ -81,7 +81,7 @@ describe("settings", () => {
 
         fs.writeFileSync(file, JSON.stringify({ ai: {}, eesha: { port: 8123, theme: "light" } }));
 
-        expect(readServerSettings(file)).toEqual({ port: 8123, theme: "light", fontSize: 16, workingFolders: [], runtimes: {}, askBeforeWakeups: false, problems: [] });
+        expect(readServerSettings(file)).toEqual({ port: 8123, theme: "light", fontSize: 16, windows: "app", workingFolders: [], runtimes: {}, askBeforeWakeups: false, problems: [] });
     });
 
     it("says what is wrong and keeps the defaults for a bad port or theme", () => {

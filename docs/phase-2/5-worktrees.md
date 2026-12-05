@@ -1,17 +1,8 @@
 # Phase 2 · 5. Git worktrees: one per work item, and a branch per session inside it
 
-Status: slices 1 to 5 built (section 10), on branch `phase-2`, behind the `phase2` feature flag. Not committed.
+Status: slices 1 to 5 built (section 10). The `phase2` feature flag was removed on 2026-12-05: worktrees are always on. A settings.json that still names the flag loads as before: the line is skipped.
 
-The `phase2` flag is the maintainer's own check before anyone else sees phase 2 work. It is off by default and not on the settings page: turn it on by hand in `~/.eesha/settings.json` with `"features": { "phase2": true }`. Saved through the settings page's text box, open tabs follow at once; edited elsewhere, after a restart. Once the work is checked, the flag and every check of it are deleted. Build first of the phase 2 items: schedules start sessions on their own, and those sessions must never edit the files you have open.
-
-With the `phase2` flag off:
-
-1. The page shows every workspace as if it had no worktree: no Own worktree switch, no work item or session line, no Finish, no branch in the header, no Own branch in the start box or the schedule form, and no worktree list in Settings › Storage.
-2. The server refuses every worktree step, and the reason names the flag.
-3. Worktrees already made stay on disk, and their sessions still work in them. Schedules in such a workspace run in the work item's folder, with no branch of their own. Remove from list on such a workspace says to turn the flag on and finish it first.
-4. The checks at server start wait until the flag is on.
-5. Deleting a session that has an open branch still throws the branch away, so no folder is left behind.
-6. Turning the flag on or off through the settings page's text box shows or hides the parts in every open tab at once.
+Build first of the phase 2 items: schedules start sessions on their own, and those sessions must never edit the files you have open.
 
 Where the build differs from this note:
 

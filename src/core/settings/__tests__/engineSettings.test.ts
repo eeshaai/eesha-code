@@ -235,7 +235,7 @@ describe("parseEngineSettings", () => {
     it("skips the removed flags", () => {
 
         expect(parseEngineSettings(
-            `{ "features": { "Feature-SDD": true, "widgets": true, "handover": false, "toolResults": true, "liveToolOutput": true, "steering": true } }`,
+            `{ "features": { "Feature-SDD": true, "widgets": true, "handover": false, "toolResults": true, "liveToolOutput": true, "phase2": true, "steering": true } }`,
             SOURCE).features)
             .toEqual({ steering: true });
     });
@@ -289,7 +289,7 @@ describe("mergeEngineSettings", () => {
         // asserted whole on purpose: a flag added without a default
         // would otherwise read as `undefined` at every call site and
         // never fire.
-        expect(merged.features).toEqual({ sessionCost: false, docDiff: true, steering: false, hideCopilotPremiumRequests: true, evals: false, fakeRuntime: false, backgroundTasks: false, phase2: false });
+        expect(merged.features).toEqual({ sessionCost: false, docDiff: true, steering: false, hideCopilotPremiumRequests: true, evals: false, fakeRuntime: false, backgroundTasks: false });
     });
 
     /* Per key, profile wins - a key the person set beats the team file, and the team file fills the rest. */
@@ -499,10 +499,10 @@ describe("mergeEngineSettings", () => {
         // switching them all off - `docDiff` stays on.
         expect(mergeEngineSettings(
             scope("profile", { features: { steering: true } }), scope("workspace")).features)
-            .toEqual({ sessionCost: false, docDiff: true, steering: true, hideCopilotPremiumRequests: true, evals: false, fakeRuntime: false, backgroundTasks: false, phase2: false });
+            .toEqual({ sessionCost: false, docDiff: true, steering: true, hideCopilotPremiumRequests: true, evals: false, fakeRuntime: false, backgroundTasks: false });
 
         expect(mergeEngineSettings(scope("profile"), scope("workspace")).features)
-            .toEqual({ sessionCost: false, docDiff: true, steering: false, hideCopilotPremiumRequests: true, evals: false, fakeRuntime: false, backgroundTasks: false, phase2: false });
+            .toEqual({ sessionCost: false, docDiff: true, steering: false, hideCopilotPremiumRequests: true, evals: false, fakeRuntime: false, backgroundTasks: false });
     });
 
     /* A flag that starts on is still a flag: a profile can turn it off. */
@@ -510,7 +510,7 @@ describe("mergeEngineSettings", () => {
 
         expect(mergeEngineSettings(
             scope("profile", { features: { hideCopilotPremiumRequests: false } }), scope("workspace")).features)
-            .toEqual({ sessionCost: false, docDiff: true, steering: false, hideCopilotPremiumRequests: false, evals: false, fakeRuntime: false, backgroundTasks: false, phase2: false });
+            .toEqual({ sessionCost: false, docDiff: true, steering: false, hideCopilotPremiumRequests: false, evals: false, fakeRuntime: false, backgroundTasks: false });
     });
 
     /* The diff view ships on, so the switch that matters is the one that takes it away. */
@@ -527,7 +527,7 @@ describe("mergeEngineSettings", () => {
         expect(mergeEngineSettings(
             scope("profile", { features: { steering: true, docDiff: false } }),
             scope("workspace", { features: { docDiff: true, sessionCost: true } })).features)
-            .toEqual({ sessionCost: true, docDiff: false, steering: true, hideCopilotPremiumRequests: true, evals: false, fakeRuntime: false, backgroundTasks: false, phase2: false });
+            .toEqual({ sessionCost: true, docDiff: false, steering: true, hideCopilotPremiumRequests: true, evals: false, fakeRuntime: false, backgroundTasks: false });
     });
 
     /* Per leaf, so a person's leaves and the team's leaves sit under one key. */

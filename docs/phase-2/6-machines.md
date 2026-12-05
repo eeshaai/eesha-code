@@ -1,12 +1,6 @@
 # Phase 2 · 6. Machines: run a command block on another computer
 
-Status: built, behind the `phase2` feature flag. Not committed. Not yet tried on a real Vagrant box or a real Windows machine over SSH.
-
-With the `phase2` flag off:
-
-1. Settings has no Machines section, and the Run list of a command block shows only this computer's shells.
-2. The server refuses a run on a machine and Test, and the reason names the flag.
-3. Machines written in `~/.eesha/settings.json` stay there. A workspace that hides some keeps that list when it is saved.
+Status: built. The `phase2` feature flag was removed on 2026-12-05: machines are always on. Not yet tried on a real Vagrant box or a real Windows machine over SSH.
 
 ## 1. What it is
 

@@ -17,7 +17,7 @@ import { endText, shellFor, shownOutput } from "./runOutput";
  * in its own admin window with the command shown, waiting for Enter (see
  * adminWindow.ts). Nothing comes back but whether the window opened.
  *
- * With the phase2 flag on, the list also has the machines settings.json
+ * The list also has the machines settings.json
  * names - a Vagrant box, a server over SSH - less the ones the session's
  * workspace hides (docs/phase-2/6-machines.md). A machine is never picked
  * for a block by itself: the person picks it on that block's list, and
@@ -101,8 +101,7 @@ let shellsAsked: Promise<Shells> | undefined;
 
 /**
  * Asks for the list again at the next block: the tab shows another
- * session (its workspace may offer other machines), the phase2 flag
- * changed, or machines were added, removed or hidden on this page.
+ * session (its workspace may offer other machines), or machines were added, removed or hidden on this page.
  */
 export function forgetShells(): void {
 
@@ -120,7 +119,7 @@ function loadShells(): Promise<Shells> {
 
         bridge.onPage(message => {
 
-            if (message.type === "eesha.hello" || message.type === "eesha.chat" || message.type === "eesha.phase2")
+            if (message.type === "eesha.hello" || message.type === "eesha.chat")
                 forgetShells();
         });
     }

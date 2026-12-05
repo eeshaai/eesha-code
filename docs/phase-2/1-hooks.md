@@ -1,6 +1,6 @@
 # Phase 2 · 1. Hooks
 
-Status: slices 1 to 6 built (section 8), behind the `phase2` feature flag (see 5-worktrees.md, section "Status"). With the flag off no hook runs, even when settings.json lists some. Not yet tried in the running app. SJ approved the picks in section 9 on 2026-12-01.
+Status: slices 1 to 6 built (section 8). The `phase2` feature flag was removed on 2026-12-05: hooks are always on. Not yet tried in the running app. SJ approved the picks in section 9 on 2026-12-01.
 
 ## 1. What it is
 
@@ -22,7 +22,6 @@ Status: slices 1 to 6 built (section 8), behind the `phase2` feature flag (see 5
 
 ```json
 {
-  "features": { "phase2": true },
   "hooks": [
     { "on": "beforeTool", "what": ["command"], "run": "node C:/hooks/no-force-push.js" },
     { "on": "beforeTool", "what": ["edit"], "run": "node C:/hooks/no-env-edits.js" },
@@ -39,7 +38,7 @@ Status: slices 1 to 6 built (section 8), behind the `phase2` feature flag (see 5
    4. `timeout`: seconds, more than 0 and at most 600. Default 30.
 5. The team's file, `<workspace folder>/.eesha/settings.json`, may not set `hooks`. It is refused with an error, the same way that file is refused when it sets `debug` (`src/core/settings/engineSettings.ts:747`). Refused, not skipped, so a hook never looks like it is in force when it is not.
 6. A wrong entry (unknown `on`, no `run`) is an error naming the file, like any other wrong setting in that file.
-7. The server reads the hooks when it starts and each time settings are saved from the settings page (its text editor included). From then on they hold for the next tool call, in sessions already running too. An edit made to the file outside Eesha Code needs a server restart, the same as the `phase2` flag itself.
+7. The server reads the hooks when it starts and each time settings are saved from the settings page (its text editor included). From then on they hold for the next tool call, in sessions already running too. An edit made to the file outside Eesha Code needs a server restart.
 8. A settings file that cannot be read (bad JSON, a hook written wrong) means no hooks run, and the server log says why.
 
 ## 4. What the hook gets
@@ -102,14 +101,14 @@ Status: slices 1 to 6 built (section 8), behind the `phase2` feature flag (see 5
 
 Each slice ends with typechecks and its own unit tests passing.
 
-1. **Read and run.** Read `"hooks"` from settings (only with `phase2` on). Run one hook: start the command, write the JSON, wait for the exit with the timeout, kill it on timeout, read exit code and error output. Tests use a small node script as the hook.
+1. **Read and run.** Read `"hooks"` from settings. Run one hook: start the command, write the JSON, wait for the exit with the timeout, kill it on timeout, read exit code and error output. Tests use a small node script as the hook.
 2. **Before a tool call, Claude and Copilot.** Our permission check today answers at once. The hook has to be waited for, so the first check in each of these two runtimes waits for the hooks, then asks the permission check. A block becomes the same "deny" our check already gives, with the hook's reason.
 3. **Before a tool call, ACP.** The same, in the one place where an ACP runtime's permission request reaches us.
 4. **Turn end and asked.** Both already pass through one place in the server, where it sends the page its notice. The hooks start there and nobody waits for them.
 5. **After a tool call.** Each runtime keeps the call as the agent sent it until its result comes in, then turns it into the same `tool` shape and starts the `afterTool` hooks through the permission check. Nothing waits for them.
-6. **A Hooks section on the Settings page** (SJ approved the UI library change on 2026-12-01). In the menu only with `phase2` on. One row per hook (when, kinds, command, timeout), "Add a hook" with a form the server checks the same way it reads the file, and Remove with a confirm. Writes go only to `~/.eesha/settings.json`, and the server uses the new list at once. Remove sends the hook's place and its command, and the server refuses it when the file changed in the meantime. With the flag off, `/settings/hooks` shows General.
+6. **A Hooks section on the Settings page** (SJ approved the UI library change on 2026-12-01). One row per hook (when, kinds, command, timeout), "Add a hook" with a form the server checks the same way it reads the file, and Remove with a confirm. Writes go only to `~/.eesha/settings.json`, and the server uses the new list at once. Remove sends the hook's place and its command, and the server refuses it when the file changed in the meantime.
 
-Built so far: slices 1 to 6. Unit tests cover reading the list, each exit code, the timeout, the input JSON, the order of hooks, and an `afterTool` call on each runtime. Server tests cover "no hooks with the flag off", a block, a turn end hook, and an `afterTool` hook. Nothing was tried in the running app.
+Built so far: slices 1 to 6. Unit tests cover reading the list, each exit code, the timeout, the input JSON, the order of hooks, and an `afterTool` call on each runtime. Server tests cover a block, a turn end hook, and an `afterTool` hook. Nothing was tried in the running app.
 
 Not checked yet:
 1. **Copilot's own time limit for its first check.** Claude is told to wait up to a day, so it never gives up before a hook ends. Copilot's SDK says nothing about a time limit for it. If it has a short one, a slow hook could be cut off there. Check with a hook that sleeps 60 seconds.

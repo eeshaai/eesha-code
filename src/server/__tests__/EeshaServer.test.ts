@@ -2451,7 +2451,7 @@ describe("memory", () => {
 
         const listed = async () => (JSON.parse((await control("/control/connectors/tools", { chat: "any" })).text).tools as { name: string }[]).map(tool => tool.name);
 
-        expect(await listed()).toEqual(["memory_list", "memory_search", "memory_read", "memory_save", "memory_delete"]);
+        expect(await listed()).toEqual(["memory_list", "memory_search", "memory_read", "memory_save", "memory_delete", "skill_read"]);
 
         saveChat("mem-info", [temporaryFolder()]);
 
@@ -2464,7 +2464,7 @@ describe("memory", () => {
 
         expect((await post("/api/memory/choices", { choices: { access: "off" } })).status).toBe(200);
 
-        expect(await listed()).toEqual([]);
+        expect(await listed()).toEqual(["skill_read"]);
         expect(JSON.parse((await post("/api/session/info", { view: "view-mem-info" })).text).sentServers).toEqual([]);
     });
 
@@ -3399,45 +3399,7 @@ describe("the Evaluator", () => {
     });
 });
 
-describe("worktrees behind the phase2 flag", () => {
-
-    it("refuses every worktree step while the flag is off", async () => {
-
-        const offer = await post("/api/workspaces/worktree-offer", { folder: temporaryFolder() });
-
-        expect(offer.status).toBe(409);
-        expect(offer.text).toContain("phase2 feature flag");
-        expect((await post("/api/worktrees", {})).status).toBe(409);
-        expect((await post("/api/session", { folders: [], ownBranch: true })).status).toBe(409);
-    });
-});
-
 describe("the line in the thread after Finish", () => {
-
-    // The flag on, written by hand into settings.json - it is not on the
-    // settings page. Every tab is told.
-    beforeEach(async () => {
-
-        const tab = await events("view-phase2");
-
-        expect((await post("/api/settings/save", { text: JSON.stringify({ features: { phase2: true } }) })).status).toBe(200);
-        expect(await tab.next("eesha.phase2")).toMatchObject({ on: true });
-    });
-
-    afterEach(async () => {
-
-        await post("/api/settings/save", { text: JSON.stringify({ features: { phase2: false } }) });
-    });
-
-    it("is not a switch on the settings page, and the page cannot turn it on", async () => {
-
-        const view = JSON.parse((await post("/api/settings", {})).text) as { flags?: { name: string }[] };
-
-        expect(view.flags?.length).toBeGreaterThan(0);
-
-        expect(view.flags?.some(flag => flag.name === "phase2")).toBe(false);
-        expect((await post("/api/settings/change", { flag: { name: "phase2", on: true } })).status).toBe(400);
-    });
 
     /** A git clone with one commit, and a work item workspace with its own worktree on it. */
     async function workItem(): Promise<{ clone: string; key: string; worktree: WorkspaceWorktree }> {
@@ -3503,7 +3465,7 @@ describe("the line in the thread after Finish", () => {
     });
 });
 
-describe("hooks behind the phase2 flag", () => {
+describe("hooks", () => {
 
     /** A hook that runs `code` as a node script. */
     function hook(on: string, code: string): { on: string; run: string } {
@@ -3524,7 +3486,7 @@ describe("hooks behind the phase2 flag", () => {
 
     afterEach(async () => {
 
-        await post("/api/settings/save", { text: JSON.stringify({ features: { phase2: false } }) });
+        await post("/api/settings/save", { text: JSON.stringify({}) });
         await vi.waitFor(() => expect(server.hooks()).toEqual([]));
     });
 
@@ -3541,20 +3503,7 @@ describe("hooks behind the phase2 flag", () => {
         return made.find(chat => chat.chatId === chatId)!;
     }
 
-    it("runs none while the flag is off", async () => {
-
-        expect((await post("/api/settings/save", { text: JSON.stringify({ hooks: [hook("beforeTool", BLOCK)] }) })).status).toBe(200);
-
-        const chat = await openChat("hooks-off");
-        const gate = (chat.host as Gated).gate("claude", temporaryFolder());
-
-        expect(server.hooks()).toEqual([]);
-        expect(await gate?.beforeTool?.(COMMAND)).toBeUndefined();
-    });
-
     it("holds a hook added or removed on the settings page at once", async () => {
-
-        expect((await post("/api/settings/save", { text: JSON.stringify({ features: { phase2: true } }) })).status).toBe(200);
 
         const added = await post("/api/settings/hook/add", { on: "turnEnd", run: "node end.js" });
 
@@ -3581,7 +3530,7 @@ describe("hooks behind the phase2 flag", () => {
             `process.stdin.on('end', () => require('fs').writeFileSync(${JSON.stringify(out)}, text));`
         ].join("\n"));
 
-        const saved = await post("/api/settings/save", { text: JSON.stringify({ features: { phase2: true }, hooks: [hook("beforeTool", BLOCK), turnEnd] }) });
+        const saved = await post("/api/settings/save", { text: JSON.stringify({ hooks: [hook("beforeTool", BLOCK), turnEnd] }) });
 
         expect(saved.status).toBe(200);
         await vi.waitFor(() => expect(server.hooks()).toHaveLength(2));
@@ -3607,7 +3556,7 @@ describe("hooks behind the phase2 flag", () => {
             `process.stdin.on('end', () => require('fs').writeFileSync(${JSON.stringify(out)}, text));`
         ].join("\n"));
 
-        const saved = await post("/api/settings/save", { text: JSON.stringify({ features: { phase2: true }, hooks: [afterTool] }) });
+        const saved = await post("/api/settings/save", { text: JSON.stringify({ hooks: [afterTool] }) });
 
         expect(saved.status).toBe(200);
         await vi.waitFor(() => expect(server.hooks()).toHaveLength(1));
@@ -3638,7 +3587,7 @@ describe("hooks behind the phase2 flag", () => {
     });
 });
 
-describe("skills behind the phase2 flag", () => {
+describe("skills", () => {
 
     /** The header `eesha mcp` proves itself with. */
     const control = (route: string, body: unknown) => call("POST", route, { [KEY_HEADER]: KEY, "content-type": "application/json" }, body);
@@ -3646,12 +3595,6 @@ describe("skills behind the phase2 flag", () => {
     const listed = async () => (JSON.parse((await control("/control/connectors/tools", { chat: "any" })).text).tools as { name: string }[]).map(tool => tool.name);
 
     type Instructed = { systemInstructions(provider: string): string | undefined; ownSkills(): boolean };
-
-    afterEach(async () => {
-
-        await post("/api/settings/save", { text: JSON.stringify({ features: { phase2: false } }) });
-        await vi.waitFor(() => expect(server.skillsOn()).toBe(false));
-    });
 
     /** A folder with one skill in `.agents/skills`, and a chat with a tab on it. */
     async function chatWithSkill(chatId: string): Promise<{ folder: string; chat: (typeof made)[number] }> {
@@ -3673,24 +3616,7 @@ describe("skills behind the phase2 flag", () => {
         return { folder, chat: made.find(one => one.chatId === chatId)! };
     }
 
-    it("gives no tool, no lines and refuses a call while the flag is off", async () => {
-
-        const { chat } = await chatWithSkill("skills-off");
-
-        expect(await listed()).not.toContain("skill_read");
-        expect((chat.host as Instructed).ownSkills()).toBe(false);
-        expect((chat.host as Instructed).systemInstructions("claude") ?? "").not.toContain("deploy");
-
-        const answer = JSON.parse((await control("/control/connectors/call", { chat: "skills-off", name: "skill_read", arguments: { name: "deploy" } })).text);
-
-        expect(answer.isError).toBe(true);
-        expect(answer.text).toContain("phase2 feature flag");
-    });
-
-    it("tells a session its skills and reads one, with the flag on", async () => {
-
-        expect((await post("/api/settings/save", { text: JSON.stringify({ features: { phase2: true } }) })).status).toBe(200);
-        await vi.waitFor(() => expect(server.skillsOn()).toBe(true));
+    it("tells a session its skills and reads one", async () => {
 
         const { chat } = await chatWithSkill("skills-on");
         const host = chat.host as Instructed;
@@ -3713,9 +3639,6 @@ describe("skills behind the phase2 flag", () => {
     });
 
     it("refuses a skill call from a session it does not hold", async () => {
-
-        expect((await post("/api/settings/save", { text: JSON.stringify({ features: { phase2: true } }) })).status).toBe(200);
-        await vi.waitFor(() => expect(server.skillsOn()).toBe(true));
 
         const answer = JSON.parse((await control("/control/connectors/call", { chat: "nobody", name: "skill_read", arguments: {} })).text);
 

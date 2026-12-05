@@ -431,8 +431,7 @@
         },
         "phase2": {
           "type": "boolean",
-          "description": "Phase 2 work not yet checked by the maintainer. Not for general use. Now it holds git worktrees (one per work item, a branch per session) and machines a command block can run on. Default: false.",
-          "default": false
+          "deprecationMessage": "Retired: worktrees, hooks, skills and machines are always on now. Eesha Code reads this line as nothing - you can delete it."
         },
         "Feature-SDD": {
           "type": "boolean",
@@ -531,7 +530,7 @@
     },
     "machines": {
       "type": "object",
-      "description": "Other computers a command block can run on: a Vagrant box, a server over SSH, a Docker container, a Windows server. Each one shows in the Run list of every command block, after this computer's shells, under its name here. Only in your own ~/.eesha/settings.json: a workspace's settings.json that sets machines is an error. Needs the phase2 feature flag for now.",
+      "description": "Other computers a command block can run on: a Vagrant box, a server over SSH, a Docker container, a Windows server. Each one shows in the Run list of every command block, after this computer's shells, under its name here. Only in your own ~/.eesha/settings.json: a workspace's settings.json that sets machines is an error.",
       "propertyNames": {
         "minLength": 1,
         "maxLength": 40,

@@ -198,31 +198,15 @@ export async function evalsOn(): Promise<boolean> {
     }
 }
 
-/** Phase 2 work is turned on (`features.phase2`). Off when the settings cannot be read. */
-export async function phase2On(): Promise<boolean> {
-
-    try {
-
-        return (await load()).features.phase2 === true;
-
-    } catch {
-
-        return false;
-    }
-}
-
 /**
- * The person's hooks in force (docs/phase-2/1-hooks.md): none while the
- * phase2 flag is off. None, and a line in the log, when the settings
+ * The person's hooks in force (docs/phase-2/1-hooks.md). None, and a line in the log, when the settings
  * cannot be read - a hook written wrong is said there.
  */
 export async function hooksInForce(): Promise<HookSetting[]> {
 
     try {
 
-        const settings = await load();
-
-        return settings.features.phase2 === true ? settings.hooks : [];
+        return (await load()).hooks;
 
     } catch (error) {
 
@@ -233,17 +217,14 @@ export async function hooksInForce(): Promise<HookSetting[]> {
 }
 
 /**
- * The person's machines on offer (docs/phase-2/6-machines.md): none while
- * the phase2 flag is off. None, and a line in the log, when the settings
+ * The person's machines on offer (docs/phase-2/6-machines.md). None, and a line in the log, when the settings
  * cannot be read - a machine written wrong is said there.
  */
 export async function machinesInForce(): Promise<MachineSetting[]> {
 
     try {
 
-        const settings = await load();
-
-        return settings.features.phase2 === true ? settings.machines : [];
+        return (await load()).machines;
 
     } catch (error) {
 

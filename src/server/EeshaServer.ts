@@ -65,7 +65,7 @@ import { checkWorktree, commitWorktree, copySetupFiles, dropOldDiscarded, finish
 import { WorktreeSetups } from "./worktreeSetup";
 import { readServerSettings, sameFolder, serverSettingsFrom, FONT_SIZE, type Theme, type WindowMode } from "./settings";
 import { shellEnv } from "./shellEnv";
-import { addHook, addMachine, addRuntime, backgroundOn, changeSettings, editMachine, evalsOn, freePort, hooksInForce, machinesInForce, type NewHook, type NewMachine, type NewRuntime, phase2On, removeHook, removeMachine, removeRuntime, saveSettingsText, settingsView } from "./settingsPage";
+import { addHook, addMachine, addRuntime, backgroundOn, changeSettings, editMachine, evalsOn, freePort, hooksInForce, machinesInForce, type NewHook, type NewMachine, type NewRuntime, removeHook, removeMachine, removeRuntime, saveSettingsText, settingsView } from "./settingsPage";
 import { Background, stampText } from "./background/Background";
 import type { Schedule } from "./background/backgroundStore";
 import { desktopNotice } from "./background/desktopNotice";
@@ -213,16 +213,6 @@ const DELETE_LIMIT = 5000;
 /** The longest end of a delete question - `in 'api'`, sent by the page. */
 const WHERE_LIMIT = 200;
 
-/** The routes of git worktrees (docs/phase-2/5-worktrees.md): refused while the phase2 flag is off. */
-const WORKTREE_ROUTES: ReadonlySet<string> = new Set([
-    API.worktreeOffer, API.worktreeState, API.finishWorktree, API.updateWorktree, API.commitWorktree,
-    API.pullRequestWorktree, API.worktreePrText, API.worktreeBranches, API.runWorktreeSetup,
-    API.remakeWorktree, API.worktreeFolders, API.removeWorktreeFolder
-]);
-
-/** Why a worktree step is refused with the flag off. */
-const PHASE2_OFF = "Worktrees are off. Turn on the phase2 feature flag in ~/.eesha/settings.json (features → phase2: true).";
-
 /**
  * How long a page's commands keep running after its stream ends. A
  * stream that comes back in time (the network blinked) keeps them; a
@@ -355,7 +345,7 @@ export class EeshaServer implements HostServer, SddServer {
     /** The memories kept between sessions - ~/.eesha/memory.db. See memory/Memory.ts. */
     readonly memory: Memory;
 
-    /** Skills from `.agents/skills` and `.claude/skills` - used only with the phase2 flag on. See skills/Skills.ts. */
+    /** Skills from `.agents/skills` and `.claude/skills`. See skills/Skills.ts. */
     readonly skills = new Skills();
 
     readonly cliPath: string;
@@ -407,13 +397,10 @@ export class EeshaServer implements HostServer, SddServer {
     /** Background work is on (`features.backgroundTasks`) - read at start and when the settings page writes. */
     private backgroundFlag = false;
 
-    /** Phase 2 work - worktrees and hooks now - is on (`features.phase2`). Read at start and when the settings page writes. */
-    private phase2 = false;
-
     /** Lets go thrown-away branches' kept last commits once a day - see `dropOldDiscarded`. */
     private discardedCheck?: ReturnType<typeof setInterval>;
 
-    /** The person's hooks (docs/phase-2/1-hooks.md): none with the phase2 flag off. Read at start and when the settings page writes. */
+    /** The person's hooks (docs/phase-2/1-hooks.md). Read at start and when the settings page writes. */
     private hookList: readonly HookSetting[] = [];
 
     /** Wakeups, background jobs and schedules - see background/Background.ts. */
@@ -487,7 +474,6 @@ export class EeshaServer implements HostServer, SddServer {
 
         this.evals = await evalsOn();
         this.backgroundFlag = await backgroundOn();
-        this.phase2 = await phase2On();
         this.hookList = await hooksInForce();
 
         const server = http.createServer((request, response) => {
@@ -522,15 +508,12 @@ export class EeshaServer implements HostServer, SddServer {
         this.background.start();
 
         // Each worktree record against the disk - never holds up the start.
-        // With the phase2 flag off: when it is turned on.
-        if (this.phase2)
-            this.checkWorktreesLater();
+        this.checkWorktreesLater();
 
-        // The same check that start makes, once a day, with the phase2 flag on.
+        // The same check that start makes, once a day.
         this.discardedCheck = setInterval(() => {
 
-            if (this.phase2)
-                void dropOldDiscarded().catch(error => logger.warning(`Eesha Code: letting go of thrown-away branches failed. ${(error as Error).message}`));
+            void dropOldDiscarded().catch(error => logger.warning(`Eesha Code: letting go of thrown-away branches failed. ${(error as Error).message}`));
 
         }, DISCARDED_CHECK_MS);
 
@@ -874,7 +857,7 @@ export class EeshaServer implements HostServer, SddServer {
 
         // The memory tools and the background ones sit on the same server as the connectors' tools.
         if (route === "/control/connectors/tools")
-            return sendJson(response, 200, { tools: [...this.connectors.tools(), ...this.memory.tools(), ...this.background.tools(), ...(this.phase2 ? this.skills.tools() : [])] });
+            return sendJson(response, 200, { tools: [...this.connectors.tools(), ...this.memory.tools(), ...this.background.tools(), ...this.skills.tools()] });
 
         if (route !== "/control/connectors/call")
             return sendJson(response, 404, { problem: "Not found." });
@@ -927,9 +910,6 @@ export class EeshaServer implements HostServer, SddServer {
         }
 
         if (body.name === SKILL_TOOL_NAME) {
-
-            if (!this.phase2)
-                return sendJson(response, 200, { text: "Skills are off. They need the phase2 feature flag in ~/.eesha/settings.json.", isError: true });
 
             // The same folders the session's memory reaches: none in a scratch folder.
             const place: SessionPlace | undefined = entry ? entry.host.memoryPlace() : chatId ? this.sdd.memoryPlaceOf(chatId) : undefined;
@@ -1037,10 +1017,6 @@ export class EeshaServer implements HostServer, SddServer {
     }
 
     private async api(response: http.ServerResponse, route: string, body: Record<string, unknown>): Promise<void> {
-
-        // Every worktree route waits for the phase2 flag.
-        if (!this.phase2 && WORKTREE_ROUTES.has(route))
-            return sendJson(response, 409, { problem: PHASE2_OFF });
 
         switch (route) {
 
@@ -1163,9 +1139,6 @@ export class EeshaServer implements HostServer, SddServer {
                 const chatId = newChatId(Date.now());
 
                 // "Own branch" in a worktree workspace's start box: a branch of its own.
-                if (body.ownBranch === true && !this.phase2)
-                    return sendJson(response, 409, { problem: PHASE2_OFF });
-
                 const own = body.ownBranch === true && saved
                     ? await this.makeOwnBranch(chatId, saved, checked.folders, typeof body.text === "string" ? body.text : "")
                     : undefined;
@@ -1438,9 +1411,6 @@ export class EeshaServer implements HostServer, SddServer {
 
                 if (checked.worktreeBranch) {
 
-                    if (!this.phase2)
-                        return sendJson(response, 409, { problem: PHASE2_OFF });
-
                     if (existing)
                         return sendJson(response, 400, { problem: "A worktree is only made when a workspace is added. Add a new workspace for it." });
 
@@ -1537,11 +1507,7 @@ export class EeshaServer implements HostServer, SddServer {
                     return sendJson(response, 400, { problem: "Send the workspace's key." });
 
                 if (worktreeOpen(workspaceByKey(this.store, key)?.worktree))
-                    return sendJson(response, 409, {
-                        problem: this.phase2
-                            ? "This workspace has its own worktree. Use Finish work item first: keep its branch or throw it away."
-                            : "This workspace has its own worktree. Turn on the phase2 feature flag in ~/.eesha/settings.json, then use Finish work item first."
-                    });
+                    return sendJson(response, 409, { problem: "This workspace has its own worktree. Use Finish work item first: keep its branch or throw it away." });
 
                 await removeWorkspace(this.store, key);
 
@@ -2296,7 +2262,7 @@ export class EeshaServer implements HostServer, SddServer {
 
             case API.shells: {
 
-                // The machines this tab's workspace offers (docs/phase-2/6-machines.md) - none with the phase2 flag off.
+                // The machines this tab's workspace offers (docs/phase-2/6-machines.md).
                 const machines = machinesFor(await machinesInForce(), this.tabWorkspace(body.view)).map(machine => machine.name);
 
                 return sendJson(response, 200, { shells: this.shells().map(({ id, label, kind }) => ({ id, label, kind })), admin: adminRunsHere(), machines });
@@ -2310,7 +2276,7 @@ export class EeshaServer implements HostServer, SddServer {
                 const machine = (await machinesInForce()).find(one => one.name === body.name);
 
                 if (!machine)
-                    return sendJson(response, 400, { problem: "That machine is not in settings.json, or the phase2 feature flag is off. Load the page again." });
+                    return sendJson(response, 400, { problem: "That machine is not in settings.json. Load the page again." });
 
                 return sendJson(response, 200, await testMachine(machine));
             }
@@ -2344,7 +2310,7 @@ export class EeshaServer implements HostServer, SddServer {
                     const machine = (await machinesInForce()).find(one => one.name === body.machine);
 
                     if (!machine)
-                        return sendJson(response, 400, { problem: "That machine is not in settings.json, or the phase2 feature flag is off. Load the page again." });
+                        return sendJson(response, 400, { problem: "That machine is not in settings.json. Load the page again." });
 
                     return sendJson(response, 200, { id: this.runs.startOn(tab.id, machine, code) });
                 }
@@ -2800,19 +2766,6 @@ export class EeshaServer implements HostServer, SddServer {
         // The hooks hold from the next tool call, in running sessions too.
         void hooksInForce().then(hooks => { this.hookList = hooks; });
 
-        // Phase 2's parts show or hide at once in every tab.
-        void phase2On().then(on => {
-
-            if (on === this.phase2)
-                return;
-
-            this.phase2 = on;
-            this.toAll({ type: "eesha.phase2", on });
-
-            if (on)
-                this.checkWorktreesLater();
-        });
-
         // Background work: what is due is looked at again, and the strips
         // on screen are drawn again - empty with the flag off.
         void backgroundOn().then(on => {
@@ -2958,7 +2911,7 @@ export class EeshaServer implements HostServer, SddServer {
         if (chatId !== undefined)
             this.sweepEmpty(chatId);
 
-        this.send(tab, { type: "eesha.hello", view, theme: this.theme, fontSize: this.fontSize, evals: this.evals, phase2: this.phase2, version: packageVersion(), install: installKind(), ...(entry ? { chat: this.infoOf(entry) } : {}), ...(this.recentUpgrade() ? { upgraded: this.recentUpgrade() } : {}) });
+        this.send(tab, { type: "eesha.hello", view, theme: this.theme, fontSize: this.fontSize, evals: this.evals, version: packageVersion(), install: installKind(), ...(entry ? { chat: this.infoOf(entry) } : {}), ...(this.recentUpgrade() ? { upgraded: this.recentUpgrade() } : {}) });
 
         if (chatId !== undefined && !entry)
             this.send(tab, { type: "eesha.unknownChat", chatId });
@@ -4156,8 +4109,7 @@ export class EeshaServer implements HostServer, SddServer {
         const chatId = newChatId(now);
 
         // In a worktree workspace each run gets a branch of its own, unless the schedule says otherwise.
-        // With the phase2 flag off, a run works in the work item's folder.
-        const own = this.phase2 && worktreeOpen(workspace.worktree) && !schedule.sharedFolder
+        const own = worktreeOpen(workspace.worktree) && !schedule.sharedFolder
             ? await this.makeOwnBranch(chatId, workspace, checked.folders, schedule.name)
             : undefined;
 
@@ -5417,12 +5369,6 @@ export class EeshaServer implements HostServer, SddServer {
     hooks(): readonly HookSetting[] {
 
         return this.hookList;
-    }
-
-    /** Whether sessions get skills now - see `HostServer.skillsOn`. */
-    skillsOn(): boolean {
-
-        return this.phase2;
     }
 
     /** Starts the `turnEnd` or `asked` hooks for one notice. How each ends goes only to the log. */

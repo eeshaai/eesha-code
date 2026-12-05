@@ -547,13 +547,9 @@ describe("machines", () => {
         expect(await removeMachine("b")).toEqual({ problem: expect.stringContaining("not in settings.json") });
     });
 
-    it("offers machines only with the phase2 flag on", async () => {
+    it("offers the machines settings.json names", async () => {
 
         await saveSettingsText(JSON.stringify({ machines: { devbox: { command: "ssh", args: ["devbox", "bash -s"] } } }));
-
-        expect(await machinesInForce()).toEqual([]);
-
-        await saveSettingsText(JSON.stringify({ features: { phase2: true }, machines: { devbox: { command: "ssh", args: ["devbox", "bash -s"] } } }));
 
         expect(await machinesInForce()).toEqual([{ name: "devbox", command: "ssh", args: ["devbox", "bash -s"], shell: "sh" }]);
     });

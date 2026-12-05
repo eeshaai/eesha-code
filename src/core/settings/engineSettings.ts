@@ -252,24 +252,7 @@ export const FEATURE_FLAGS = {
      * or schedule fires, and the workspace page shows no Schedules card.
      * What is saved stays in ~/.eesha/background.json.
      */
-    backgroundTasks: "Let the AI wake its chat later or when a background command ends, and let a workspace run a message on a schedule.",
-
-    /**
-     * The maintainer's own check of phase 2 work before anyone else sees
-     * it - see docs/phase-2. Not a choice for people using Eesha Code:
-     * it is not on the settings page, and it is turned on only by hand in
-     * settings.json. Once the work is checked, this flag and every check
-     * of it are deleted. Now it holds: git worktrees, one per work item
-     * and a branch per session (docs/phase-2/5-worktrees.md), and
-     * machines a command block can run on (docs/phase-2/6-machines.md).
-     *
-     * Off by default. Off, every worktree part is hidden: no new worktree
-     * or session branch is made, and the work item line, Finish, the
-     * header's branch name and Settings › Storage's worktree list are
-     * gone. Worktrees already made stay on disk, and their sessions still
-     * work in them.
-     */
-    phase2: "Phase 2 work not yet checked by the maintainer. Not for general use."
+    backgroundTasks: "Let the AI wake its chat later or when a background command ends, and let a workspace run a message on a schedule."
 } as const;
 
 /** The `features:` section - every known flag, on or off. @see FEATURE_FLAGS */
@@ -351,16 +334,13 @@ export interface EngineSettings {
     /**
      * The person's hooks (docs/phase-2/1-hooks.md). Profile scope only,
      * like `debug`: a hook runs a command on this machine, so a file
-     * that comes with a clone may not set one. Read here whatever the
-     * `phase2` flag says; the server runs them only with it on.
+     * that comes with a clone may not set one.
      */
     hooks: HookSetting[];
 
     /**
      * The person's machines (docs/phase-2/6-machines.md). Profile scope
      * only, like `hooks`: a machine runs a program on this computer.
-     * Read here whatever the `phase2` flag says; the server offers them
-     * only with it on.
      */
     machines: MachineSetting[];
 }
@@ -869,7 +849,7 @@ export function parseDeclared(
  * A file that still names one loads as before: the name is skipped,
  * not an error, so an upgrade never stops on a line that did its job.
  */
-export const RETIRED_FLAGS: readonly string[] =["Feature-SDD", "widgets", "handover", "toolResults", "liveToolOutput"];
+export const RETIRED_FLAGS: readonly string[] =["Feature-SDD", "widgets", "handover", "toolResults", "liveToolOutput", "phase2"];
 
 /**
  * The `features:` section of one file, checked: a mapping, only flags

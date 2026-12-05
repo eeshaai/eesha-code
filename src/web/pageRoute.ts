@@ -15,8 +15,7 @@
  *   /settings/<section>  Settings: general, connectors, memory, runtimes,
  *                        hooks, features, storage. Plain /settings is
  *                        General. Features opens only with `?showFF`
- *                        typed by hand: no link adds it. Hooks shows only
- *                        with the phase2 flag on (SettingsPage.tsx).
+ *                        typed by hand: no link adds it.
  *   /eval                the Evaluator: every evaluation, and a form to
  *                        make one.
  *   /eval/<name>         one evaluation: its variants' chats side by side.

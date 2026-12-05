@@ -8,7 +8,7 @@ import EnvironmentSettings from "./EnvironmentSettings";
 import MachinesSettings from "./MachinesSettings";
 import FolderPicker from "./FolderPicker";
 import MemoryPage from "./MemoryPage";
-import { FIRST_SECTION, goTo, type SettingsSection, settingsAddress } from "./pageRoute";
+import { goTo, type SettingsSection, settingsAddress } from "./pageRoute";
 import { findSettings, settingRows } from "./settingsSearch";
 import { shortPath } from "./shortPath";
 import { runtimeName } from "../shared/runtimeNames";
@@ -31,12 +31,9 @@ import { WorktreeFolders } from "./WorktreeLine";
  *               them, and Remove on the ones added.
  *   Hooks       one row per hook in settings.json (when it runs, which
  *               kinds of tool call, the command, the timeout), Add a hook
- *               below them, and Remove on each. Only with the phase2 flag
- *               on: off, its menu entry is gone and its address shows
- *               General.
+ *               below them, and Remove on each.
  *   Machines    MachinesSettings.tsx: the other computers a command block
- *               can run on, with Test, Add a machine and Remove. Only with
- *               the phase2 flag on, like Hooks.
+ *               can run on, with Test, Add a machine and Remove.
  *   Environment EnvironmentSettings.tsx: one box per environment
  *               variable of the server, ticked when allowed. Unticked
  *               names go into `env.denied`, and no agent, MCP server or
@@ -174,17 +171,11 @@ const HOOK_MOST_SECONDS = 600;
  */
 let kept: SettingsView | undefined;
 
-export default function SettingsPage({ section: asked, phase2 }: {
+export default function SettingsPage({ section }: {
 
     /** The section the address names. A move to another section changes it in place. */
     section: SettingsSection;
-
-    /** The phase2 flag is on: Hooks and Machines are in the menu, and Storage lists the worktrees. */
-    phase2: boolean;
 }) {
-
-    // Hooks and Machines are phase 2 work: with the flag off their addresses show General.
-    const section: SettingsSection = (asked === "hooks" || asked === "machines") && !phase2 ? FIRST_SECTION : asked;
 
     const [view, setView] = useState<SettingsView | undefined>(kept);
     const [problem, setProblem] = useState<string | undefined>();
@@ -365,7 +356,7 @@ export default function SettingsPage({ section: asked, phase2 }: {
     // The row of the match opened is marked once its section is on screen.
     useEffect(() => opened?.section === section ? markRow(opened.key) : undefined, [opened, section]);
 
-    const rows = useMemo(() => settingRows(view, phase2), [view, phase2]);
+    const rows = useMemo(() => settingRows(view), [view]);
 
     /** Typing starts over: no match opened, and no wait for its row. An empty box takes the mark off the rows. */
     const typeSearch = (next: string): void => {
@@ -539,10 +530,8 @@ export default function SettingsPage({ section: asked, phase2 }: {
     };
 
     // Features is never in the menu, not even on its own page: that page
-    // opens only with `?showFF` typed by hand (App.tsx). Hooks and
-    // Machines are in it only with the phase2 flag on.
-    const shownSections = SECTIONS
-        .filter(one => one.section !== "features" && ((one.section !== "hooks" && one.section !== "machines") || phase2));
+    // opens only with `?showFF` typed by hand (App.tsx).
+    const shownSections = SECTIONS.filter(one => one.section !== "features");
     const sections = shownSections.map(one => ({ id: one.section, label: one.label, href: settingsAddress(one.section), icon: one.icon }));
     const title = sectionLabel(section);
 
@@ -790,7 +779,7 @@ export default function SettingsPage({ section: asked, phase2 }: {
                 )
                 : null}
 
-            {section === "storage" && phase2 ? <WorktreeFolders /> : null}
+            {section === "storage" ? <WorktreeFolders /> : null}
         </>
     );
 }

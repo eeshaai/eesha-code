@@ -24,8 +24,8 @@ const view = {
 const ORDER: SettingsSection[] = ["general", "connectors", "memory", "runtimes", "hooks", "machines", "environment", "storage"];
 const LABEL = (section: SettingsSection): string => section[0]!.toUpperCase() + section.slice(1);
 
-const keys = (typed: string, order: SettingsSection[] = ORDER, phase2 = true): string[] =>
-    findSettings(settingRows(view, phase2), typed, order, LABEL).map(one => one.key);
+const keys = (typed: string, order: SettingsSection[] = ORDER): string[] =>
+    findSettings(settingRows(view), typed, order, LABEL).map(one => one.key);
 
 describe("the settings search", () => {
 
@@ -35,22 +35,17 @@ describe("the settings search", () => {
         expect(keys("   ")).toEqual([]);
     });
 
-    it("lists one row per runtime, a tools box only where the program is found, and the hooks and machines only with phase2", () => {
+    it("lists one row per runtime, a tools box only where the program is found, and the hooks and machines", () => {
 
-        const all = settingRows(view, true).map(one => one.key);
+        const all = settingRows(view).map(one => one.key);
 
         expect(all).toEqual(expect.arrayContaining(["runtime:claude", "tools:claude", "runtime:gemini", "runtime:add", "hook:0", "hooks:add", "machine:qmdev", "machines:add", "env:GITHUB_TOKEN"]));
         expect(all).not.toContain("tools:gemini");
-
-        const off = settingRows(view, false).map(one => one.key);
-
-        expect(off).not.toContain("hook:0");
-        expect(off).not.toContain("machines:add");
     });
 
     it("puts the names that start with the text first, then the names that have it, then the ones found by other words", () => {
 
-        const found = findSettings(settingRows(view, true), "port", ORDER, LABEL);
+        const found = findSettings(settingRows(view), "port", ORDER, LABEL);
 
         expect(found[0]).toMatchObject({ key: "port", match: [0, 4] });
         expect(found.filter(one => one.section === "general").map(one => one.key)).toEqual(["port"]);
@@ -58,7 +53,7 @@ describe("the settings search", () => {
 
     it("says which word matched when the name did not", () => {
 
-        const theme = findSettings(settingRows(view, true), "dark", ORDER, LABEL).find(one => one.key === "theme");
+        const theme = findSettings(settingRows(view), "dark", ORDER, LABEL).find(one => one.key === "theme");
 
         expect(theme?.match).toBeUndefined();
         expect(theme?.note).toBe('Look · matches "dark"');
@@ -73,7 +68,7 @@ describe("the settings search", () => {
     it("keeps the menu's order of sections, and leaves out the sections the menu does not show", () => {
 
         const found = keys("add");
-        const sections = findSettings(settingRows(view, true), "add", ORDER, LABEL).map(one => one.section);
+        const sections = findSettings(settingRows(view), "add", ORDER, LABEL).map(one => one.section);
 
         expect(sections).toEqual([...sections].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b)));
         expect(found).toContain("runtime:add");
@@ -82,7 +77,7 @@ describe("the settings search", () => {
 
     it("names a runtime as the picker does, and says when it is the default", () => {
 
-        const claude = findSettings(settingRows(view, true), runtimeName("claude"), ORDER, LABEL).find(one => one.key === "runtime:claude");
+        const claude = findSettings(settingRows(view), runtimeName("claude"), ORDER, LABEL).find(one => one.key === "runtime:claude");
 
         expect(claude?.note).toBe("Default runtime");
     });

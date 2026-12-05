@@ -9,9 +9,7 @@ import type { SettingsSection } from "./pageRoute";
  *
  * Fixed settings (Theme, Port, Add a runtime…) are always listed. The rest
  * come from the settings the server sent: one per runtime, per denied
- * tools box, per environment variable, per machine and per hook. Hooks
- * and Machines are in it only with the phase2 flag on, like their menu
- * entries. Features is never in it: that section is hidden.
+ * tools box, per environment variable, per machine and per hook. Features is never in it: that section is hidden.
  */
 
 /** One setting the search can find. */
@@ -77,7 +75,7 @@ const HOOK_WORDS: Record<string, string> = {
 };
 
 /** Every setting the search can find now. No settings yet: the fixed ones only. */
-export function settingRows(view: SettingsView | undefined, phase2: boolean): SettingRow[] {
+export function settingRows(view: SettingsView | undefined): SettingRow[] {
 
     const rows: SettingRow[] = [...FIXED];
 
@@ -100,24 +98,21 @@ export function settingRows(view: SettingsView | undefined, phase2: boolean): Se
 
     rows.push(RUNTIME_ADD);
 
-    if (phase2) {
+    (view?.hooks ?? []).forEach((hook, index) => rows.push({
+        key: `hook:${index}`,
+        section: "hooks",
+        label: hook.run,
+        where: HOOK_WORDS[hook.on] ?? hook.on,
+        words: "hook command",
+        mono: true
+    }));
 
-        (view?.hooks ?? []).forEach((hook, index) => rows.push({
-            key: `hook:${index}`,
-            section: "hooks",
-            label: hook.run,
-            where: HOOK_WORDS[hook.on] ?? hook.on,
-            words: "hook command",
-            mono: true
-        }));
+    rows.push(HOOK_ADD);
 
-        rows.push(HOOK_ADD);
+    for (const machine of view?.machines ?? [])
+        rows.push({ key: `machine:${machine.name}`, section: "machines", label: machine.name, where: "Machine", words: `${machine.command} computer remote` });
 
-        for (const machine of view?.machines ?? [])
-            rows.push({ key: `machine:${machine.name}`, section: "machines", label: machine.name, where: "Machine", words: `${machine.command} computer remote` });
-
-        rows.push(MACHINE_ADD);
-    }
+    rows.push(MACHINE_ADD);
 
     for (const one of view?.env ?? [])
         rows.push({ key: `env:${one.name}`, section: "environment", label: one.name, where: one.allowed ? "Passed on" : "Kept back", words: "env environment variable", mono: true });
