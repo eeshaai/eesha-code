@@ -4,6 +4,7 @@ import * as os from "os";
 import * as path from "path";
 
 import type { TurnChanges } from "../core/models/run";
+import { SAFE_GIT, safeGitEnv } from "../core/process/safeGit";
 
 /*
  * What one chat turn did to the files.
@@ -26,20 +27,14 @@ import type { TurnChanges } from "../core/models/run";
 /** Big enough for any file a diff would show. */
 const MAX_BUFFER = 256 * 1024 * 1024;
 
-/**
- * Put in front of every git command Eesha Code runs by itself. A
- * repository's own `.git/config` can name a program as its
- * `core.fsmonitor`, and git runs it on every status. A repository copied
- * whole - a zip with its `.git` - would run that program the moment its
- * folder is opened, with no click. Turned off, git only reads the files.
- */
-export const SAFE_GIT = ["-c", "core.fsmonitor=false"] as const;
+/** Runs git with the repository's own fsmonitor and filter programs turned off (see core/process/safeGit.ts). */
+async function git(cwd: string, args: string[], env?: NodeJS.ProcessEnv): Promise<string> {
 
-function git(cwd: string, args: string[], env?: NodeJS.ProcessEnv): Promise<string> {
+    const safeEnv = await safeGitEnv(cwd, env ?? process.env);
 
     return new Promise((resolve, reject) => {
 
-        execFile("git", [...SAFE_GIT, ...args], { cwd, env: env ?? process.env, windowsHide: true, maxBuffer: MAX_BUFFER }, (error, stdout, stderr) => {
+        execFile("git", [...SAFE_GIT, ...args], { cwd, env: safeEnv, windowsHide: true, maxBuffer: MAX_BUFFER }, (error, stdout, stderr) => {
 
             if (error)
                 reject(new Error(`git ${args[0]} failed: ${String(stderr || error.message).trim()}`));
@@ -178,13 +173,16 @@ export async function changedBetween(root: string, before: string, after: string
  * endings and other filters applied, so putting it back gives the file
  * the person had. `undefined` when the file is not in that snapshot.
  */
-export function contentAt(root: string, tree: string, file: string): Promise<Buffer | undefined> {
+export async function contentAt(root: string, tree: string, file: string): Promise<Buffer | undefined> {
+
+    // Line endings still apply; a filter program the repository's own config names does not run.
+    const env = await safeGitEnv(root, process.env);
 
     return new Promise(resolve => {
 
         execFile(
             "git", [...SAFE_GIT, "cat-file", "--filters", `${tree}:${file}`],
-            { cwd: root, windowsHide: true, maxBuffer: MAX_BUFFER, encoding: "buffer" },
+            { cwd: root, env, windowsHide: true, maxBuffer: MAX_BUFFER, encoding: "buffer" },
             (error, stdout) => resolve(error ? undefined : stdout));
     });
 }

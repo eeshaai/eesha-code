@@ -12,6 +12,8 @@ import {
     git, runAction
 } from "../git";
 import { checkUrl } from "../git/checks";
+import { contentAt, snapshot } from "../../chat/turnSnapshot";
+import { repoFilterNames } from "../../core/process/safeGit";
 import type { GitAction, GitRepo } from "../protocol";
 import { parseConflicts } from "../../view/diff/conflicts";
 import { diffStamp } from "../../view/diff/partApply";
@@ -123,6 +125,62 @@ describe("checks on what the page sends", () => {
 
             fs.rmSync(folder, { recursive: true, force: true });
         }
+    });
+
+    it("runs no filter program a repository's own config names, on status, a turn's snapshot or Undo's read", async () => {
+
+        const folder = fs.mkdtempSync(path.join(os.tmpdir(), "eesha-filter-"));
+        const mark = path.join(folder, "..", `${path.basename(folder)}-ran.txt`).replace(/\\/g, "/");
+        const program = `node -e "require('fs').appendFileSync('${mark}', 'x'); process.stdin.pipe(process.stdout)"`;
+
+        try {
+
+            execFileSync("git", ["init", "-q"], { cwd: folder });
+            fs.writeFileSync(path.join(folder, ".gitattributes"), "*.txt filter=x\n");
+            fs.writeFileSync(path.join(folder, "a.txt"), "a\n");
+            execFileSync("git", ["config", "filter.x.clean", program], { cwd: folder });
+            execFileSync("git", ["config", "filter.x.smudge", program], { cwd: folder });
+            execFileSync("git", ["config", "filter.x.required", "true"], { cwd: folder });
+
+            // Plain git runs it - so the checks below mean something.
+            execFileSync("git", ["add", "-A"], { cwd: folder, stdio: "ignore" });
+            expect(fs.existsSync(mark)).toBe(true);
+
+            execFileSync("git", ["-c", "filter.x.clean=", "-c", "filter.x.required=false", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "one"], { cwd: folder });
+            fs.rmSync(mark);
+
+            fs.writeFileSync(path.join(folder, "a.txt"), "changed\n");
+
+            await git(folder, ["status", "--porcelain"], {});
+
+            const tree = await snapshot(folder);
+            const content = await contentAt(folder, tree, "a.txt");
+
+            expect(content?.toString()).toContain("changed");
+            expect(fs.existsSync(mark)).toBe(false);
+
+        } finally {
+
+            fs.rmSync(folder, { recursive: true, force: true });
+            fs.rmSync(mark, { force: true });
+        }
+    });
+
+    it("turns off only the repository's own filters, and keeps its own Git LFS lines", () => {
+
+        const entry = (scope: string, key: string, value: string): string => `${scope}\0${key}\n${value}\0`;
+
+        const output = [
+            entry("system", "filter.lfs.clean", "git-lfs clean -- %f"),
+            entry("global", "filter.mine.clean", "my-tool clean"),
+            entry("local", "filter.lfs.clean", "git-lfs clean -- %f"),
+            entry("local", "filter.lfs.process", "git-lfs filter-process"),
+            entry("local", "filter.evil.smudge", "sh -c 'run me'"),
+            entry("worktree", "filter.a.b.process", "other"),
+            entry("local", "filter.empty.clean", "")
+        ].join("");
+
+        expect(repoFilterNames(output).sort()).toEqual(["a.b", "evil"]);
     });
 
     it("knows the panel's actions and nothing else", () => {

@@ -1,6 +1,6 @@
 import { execFile } from "child_process";
 
-import { SAFE_GIT } from "../chat/turnSnapshot";
+import { SAFE_GIT, safeGitEnv } from "../core/process/safeGit";
 
 export { findRepos, repoRemoteUrls, repoOf } from "./git/repos";
 export { parseStatus, repoStatus, repoLists } from "./git/status";
@@ -41,13 +41,16 @@ export class GitError extends Error { }
  */
 export function git(cwd: string, args: string[], options: { timeout?: number; raw?: false; input?: string }): Promise<string>;
 export function git(cwd: string, args: string[], options: { timeout?: number; raw: true; input?: string }): Promise<Buffer>;
-export function git(cwd: string, args: string[], options: { timeout?: number; raw?: boolean; input?: string } = {}): Promise<string | Buffer> {
+export async function git(cwd: string, args: string[], options: { timeout?: number; raw?: boolean; input?: string } = {}): Promise<string | Buffer> {
+
+    // The repository's own fsmonitor and filter programs never run (see core/process/safeGit.ts).
+    const env = await safeGitEnv(cwd, { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_EDITOR: "true", GIT_SEQUENCE_EDITOR: "true", GIT_OPTIONAL_LOCKS: "0", GIT_PAGER: "cat" });
 
     return new Promise((resolve, reject) => {
 
         const child = execFile("git", [...SAFE_GIT, ...args], {
             cwd,
-            env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_EDITOR: "true", GIT_SEQUENCE_EDITOR: "true", GIT_OPTIONAL_LOCKS: "0", GIT_PAGER: "cat" },
+            env,
             windowsHide: true,
             maxBuffer: MAX_BUFFER,
             timeout: options.timeout ?? LOCAL_MS,

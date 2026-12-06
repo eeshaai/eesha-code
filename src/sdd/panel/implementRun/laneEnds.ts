@@ -2,6 +2,8 @@ import * as fs from "fs";
 import * as path from "path";
 import { execFile } from "child_process";
 import { markTaskDone } from "../../../core/agent/providers/planTools";
+import { EnvService } from "../../../core/env/envService";
+import { SAFE_GIT, safeGitEnv } from "../../../core/process/safeGit";
 import { namesOf } from "../../../shared/waveOrder";
 import type { DiscoveredSpec } from "../../discovery/discover";
 import { parsePlan, Plan } from "../../documents/parsePlan";
@@ -253,12 +255,16 @@ export function tickedIds(implementRun: ImplementRun, spec: DiscoveredSpec): Set
  * is reported as such. Skipped without a word when git is not
  * there or the workspace is not a repository.
  */
-export function reportWorkingTree(implementRun: ImplementRun, stageId: string): Promise<void> {
+export async function reportWorkingTree(implementRun: ImplementRun, stageId: string): Promise<void> {
+
+    const cwd = implementRun.owner.workspace;
+
+    // The repository's own fsmonitor and filter programs never run on this status (see core/process/safeGit.ts).
+    const env = await safeGitEnv(cwd, EnvService.machine());
 
     return new Promise(resolve => {
 
-        // fsmonitor off: a repository's own config cannot run a program on this status (SAFE_GIT in chat/turnSnapshot.ts).
-        execFile("git", ["-c", "core.fsmonitor=false", "status", "--short"], { cwd: implementRun.owner.workspace, windowsHide: true }, (error, stdout) => {
+        execFile("git", [...SAFE_GIT, "status", "--short"], { cwd, env, windowsHide: true }, (error, stdout) => {
 
             if (!error)
                 implementRun.owner.post({

@@ -2,7 +2,8 @@ import { execFile } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 
-import { repoRoot, SAFE_GIT, snapshot } from "../chat/turnSnapshot";
+import { repoRoot, snapshot } from "../chat/turnSnapshot";
+import { SAFE_GIT, safeGitEnv } from "../core/process/safeGit";
 import { eeshaPath, readJson, writeAtomic } from "./paths";
 import { EVAL_NAME, EVAL_TEXT_MAX, type EvalPick } from "./protocol";
 
@@ -269,11 +270,14 @@ const AUTHOR_ENV = {
     GIT_COMMITTER_EMAIL: "evaluator@eesha.invalid"
 };
 
-function git(cwd: string, args: string[], env: Record<string, string> = {}): Promise<string> {
+async function git(cwd: string, args: string[], env: Record<string, string> = {}): Promise<string> {
+
+    // The repository's own fsmonitor and filter programs never run (see core/process/safeGit.ts).
+    const safeEnv = await safeGitEnv(cwd, { ...process.env, ...GIT_ENV, ...env });
 
     return new Promise((resolve, reject) => {
 
-        execFile("git", [...SAFE_GIT, ...args], { cwd, env: { ...process.env, ...GIT_ENV, ...env }, windowsHide: true, maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
+        execFile("git", [...SAFE_GIT, ...args], { cwd, env: safeEnv, windowsHide: true, maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => {
 
             if (error)
                 reject(new Error(`git ${args[0]} failed: ${String(stderr || error.message).trim()}`));
