@@ -677,6 +677,8 @@ Everything is in `~/.eesha/`. Settings are read only from here, never from a fol
 
 It listens on 127.0.0.1 only. Every request needs the key (from the link, then a cookie), must name 127.0.0.1 or localhost as the host, and a request that changes something must come from the page itself.
 
+[SECURITY.md](SECURITY.md) has the full picture: what stops the usual attacks on a local web app, what limits the AI agents, the holes that are still open, and how to report a security problem.
+
 ## 6. Licence
 
 Eesha Code is under the Functional Source License, FSL-1.1-ALv2. You may use it, read it and change it for anything except a product that competes with it. Two years after each release, that release also becomes Apache 2.0. The full terms are in [LICENSE.md](LICENSE.md). The compiled UI library inside the npm package is private and is not covered by the FSL: see part 2 of the licence. Third-party material is listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
