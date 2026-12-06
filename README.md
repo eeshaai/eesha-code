@@ -7,6 +7,19 @@
 
 A session with AI coding agents in its own window, served by a small server on your own machine. Claude, Copilot, Kiro and other agents, one session page for all of them, with nothing else to install or keep open.
 
+## Quick start
+
+1. Have Node.js 22.13 or later, and at least one agent program from section 2 (Claude Code, the Copilot CLI, Kiro or another one), signed in as you normally do.
+2. Install: `npm install -g @eeshaai/code`
+3. Start: `eesha start`. The page opens in its own window.
+4. On the start page, **Add workspace** and pick your repository folder. Then, in the box at the top, pick that workspace and a runtime, type what you want, and press **Start session**.
+
+Every turn shows the files it changed, with **Undo** and **Keep**. Section 3 explains the rest of the page.
+
+![A finished Claude turn: what it did, and the two files it changed, each with Undo](docs/images/turn.png)
+
+![Claude asks before it runs a command, and you pick how far the answer goes](docs/images/permission.png)
+
 ## Why Eesha Code
 
 1. **You get locked in to one vendor.** AI coding tools all work much the same way. The trouble is that your setup lives inside one vendor's tool: your instructions for the agent, your permission rules, its links to your work tools, your past chats. Moving to another vendor means building all of that again, so you stay.
@@ -668,7 +681,7 @@ It listens on 127.0.0.1 only. Every request needs the key (from the link, then a
 
 Eesha Code is under the Functional Source License, FSL-1.1-ALv2. You may use it, read it and change it for anything except a product that competes with it. Two years after each release, that release also becomes Apache 2.0. The full terms are in [LICENSE.md](LICENSE.md). The compiled UI library inside the npm package is private and is not covered by the FSL: see part 2 of the licence. Third-party material is listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
-The source is here so you can read and check it. Install from npm.
+The source is here so you can read it. You cannot build it yourself, because it needs the private UI library (section 7). Install from npm.
 
 Pull requests are not accepted. Issues are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 

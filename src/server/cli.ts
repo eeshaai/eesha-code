@@ -11,6 +11,7 @@ import { checkThisMachine, doctorLine, doctorReport } from "./doctor";
 import { openAppWindow } from "../core/process/appWindow";
 import { openInBrowser } from "../core/process/openInBrowser";
 import { EXPLORER_PATH } from "../shared/explorerAddress";
+import { nodeTooOld } from "./nodeVersion";
 import { eeshaHome, eeshaPath } from "./paths";
 import { ensureKey, KEY_HEADER, resetKey } from "./security";
 import { readServerFile, removeServerFile } from "./serverFile";
@@ -582,6 +583,16 @@ async function connect(id: string | undefined): Promise<number> {
 async function main(): Promise<number> {
 
     const [command, ...rest] = process.argv.slice(2);
+
+    // The version and the help still print on an old Node; nothing else runs.
+    const tooOld = nodeTooOld(process.version);
+
+    if (tooOld && !["--version", "-v", "version", "help", "--help", "-h", undefined].includes(command)) {
+
+        console.error(tooOld);
+
+        return 1;
+    }
 
     switch (command) {
 
