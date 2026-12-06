@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "ui-lib-stories",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "SubModules/ui-lib", "run", "ladle"],
+      "port": 61000
+    }
+  ]
+}
