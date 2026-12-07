@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 
 import { API, ChatRow, KiroRow, type Workspace } from "../../server/protocol";
+import { dropStepsOfGoneChats } from "../../view/markdown/stepsSaved";
 import { bridge } from "../bridge";
 import { type Aliases, namesOf, NO_ALIASES } from "../chatGroups";
 import { setAddressBook } from "../pageRoute";
@@ -62,6 +63,9 @@ export function useChatLists(addToast: (text: string, chatId?: string) => void) 
                 workspaces: answer.workspaces ?? [],
                 kiro: answer.kiro ?? []
             };
+
+            // The steps cards' saved ticks of chats that were deleted.
+            dropStepsOfGoneChats(answer.chats.map(chat => chat.chatId));
 
             setChats(lastLists.chats);
             setAliases(lastLists.aliases);

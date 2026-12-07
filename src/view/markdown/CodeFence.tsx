@@ -3,6 +3,8 @@ import { CommandBlockContext, isShellFence } from "../commandBlock";
 import { saveTextFile } from "../text/download";
 import { CodeBlock, UiIcon } from "../ui";
 import { fenceFileName } from "./fenceFile";
+import { StepsCard } from "./StepsCard";
+import { STEPS_FENCE } from "./stepsFence";
 
 export { fenceMeta } from "./fenceFile";
 
@@ -41,6 +43,10 @@ export function CodeFence({ children, meta }: { children: React.ReactNode; meta?
 
     // A shell command, where the host can run one (see commandBlock.ts).
     const Command = useContext(CommandBlockContext);
+
+    // Things to do by hand, one at a time (see StepsCard.tsx).
+    if (language === STEPS_FENCE)
+        return <StepsCard text={text} meta={meta} />;
 
     if (Command && language && isShellFence(language))
         return <Command code={text} language={language} />;

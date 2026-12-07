@@ -320,6 +320,136 @@
         background: var(--color-bg-elevated);
         font-weight: 600;
     }
+
+    // A ````steps fence (see StepsCard.tsx): one step open, the rest
+    // folded to a line each.
+    & .steps-card {
+        margin: var(--spacing-sm) 0;
+        border: 1px solid var(--color-border);
+        border-radius: var(--radius-md);
+        background: var(--color-bg-elevated);
+        overflow: hidden;
+    }
+
+    & .steps-card__head {
+        display: flex;
+        align-items: center;
+        gap: var(--spacing-sm);
+        padding: var(--spacing-xs) var(--spacing-sm);
+    }
+
+    // The title gives way last: the jump list shrinks first.
+    & .steps-card__name {
+        flex: 1 1 auto;
+        min-width: 8rem;
+        font-weight: 600;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    & .steps-card__count {
+        color: var(--color-fg-muted);
+        font-size: var(--font-size-sm);
+        white-space: nowrap;
+    }
+
+    & .steps-card__jump {
+        flex: 0 1 14rem;
+        min-width: 7rem;
+    }
+
+    & .steps-card__intro {
+        padding: 0 var(--spacing-sm);
+        border-top: 1px solid var(--color-border);
+    }
+
+    // The list's own numbers are drawn in the round mark, so the
+    // document's list spacing and reading measure are taken off.
+    & .steps-card__list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+    }
+
+    & .steps-card__step {
+        margin: 0;
+        padding: 0;
+        border-top: 1px solid var(--color-border);
+    }
+
+    & .steps-card__row {
+        display: flex;
+        align-items: center;
+        gap: var(--spacing-sm);
+        padding: var(--spacing-xs) var(--spacing-sm);
+    }
+
+    & .steps-card__mark {
+        display: inline-flex;
+        flex: none;
+        align-items: center;
+        justify-content: center;
+        width: 1.5rem;
+        height: 1.5rem;
+        border: 1px solid var(--color-border-strong);
+        border-radius: 50%;
+        color: var(--color-fg-muted);
+        font-size: var(--font-size-xs);
+    }
+
+    & .steps-card__step--open .steps-card__mark {
+        border-color: var(--color-link);
+        color: var(--color-link);
+    }
+
+    & .steps-card__step--done .steps-card__mark {
+        border-color: var(--color-success);
+        color: var(--color-success);
+    }
+
+    & .steps-card__title {
+        flex: 1;
+        min-width: 0;
+    }
+
+    & .steps-card__step--open .steps-card__title {
+        font-weight: 600;
+    }
+
+    & .steps-card__step--done .steps-card__title {
+        color: var(--color-fg-muted);
+    }
+
+    // A folded step's title is the button that opens it.
+    & .steps-card__pick {
+        padding: 0;
+        border: 0;
+        background: none;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+    }
+
+    & .steps-card__pick:hover {
+        color: var(--color-link);
+    }
+
+    & .steps-card__fold {
+        color: var(--color-fg-muted);
+    }
+
+    // The open step's text sits under its title, past the round mark.
+    & .steps-card__body {
+        padding: 0 var(--spacing-sm) var(--spacing-sm) calc(1.5rem + 2 * var(--spacing-sm));
+    }
+
+    & .steps-card__acts {
+        display: flex;
+        gap: var(--spacing-xs);
+        margin-top: var(--spacing-sm);
+    }
 }
 
 .sdd-doc__dirty {

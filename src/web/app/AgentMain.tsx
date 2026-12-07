@@ -1,5 +1,6 @@
 import ChatPane from "../../view/chat/ChatPane";
 import { CommandBlockContext } from "../../view/commandBlock";
+import { StepsChatContext } from "../../view/markdown/StepsCard";
 import { Button, PopoverDefaults } from "../../view/ui";
 import { CommandBlock } from "../CommandBlock";
 import { StyleCheckCard } from "../StyleCheck";
@@ -38,7 +39,8 @@ export function AgentMain() {
             )
             : (
                 <PopoverDefaults compactBelow={false}>
-                    {/* Shell commands in the thread get Run. */}
+                    {/* Shell commands in the thread get Run. A steps card saves its ticks under this chat. */}
+                    <StepsChatContext.Provider value={chat?.chatId}>
                     <CommandBlockContext.Provider value={CommandBlock}>
                         <ChatPane
                             emptyText="What should the agent work on?"
@@ -92,6 +94,7 @@ export function AgentMain() {
                                 )
                                 : undefined} />
                     </CommandBlockContext.Provider>
+                    </StepsChatContext.Provider>
                 </PopoverDefaults>
             );
 }

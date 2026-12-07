@@ -36,7 +36,8 @@ export const KIRO_PLACE = "You are not running in the Kiro IDE, in VS Code or in
 /**
  * What every session is told about how Eesha Code's chat page shows a
  * reply. A shell block gets Run (see CommandBlock.tsx), which runs it
- * once with nobody to type into it; a mermaid block is drawn.
+ * once with nobody to type into it; a mermaid block is drawn; a
+ * ````steps block is a card of steps (see StepsCard.tsx).
  */
 export const APP_INSTRUCTIONS = [
     "Eesha Code shows your replies in its own chat page.",
@@ -44,7 +45,12 @@ export const APP_INSTRUCTIONS = [
         + "Run starts the command once, in one of this session's folders, and shows what it prints. Nobody can type into it. "
         + "So: one command per block, the right language tag, no \"$\" or other prompt sign, no output inside the block, "
         + "and no command that waits for typed input.",
-    "- A mermaid code block is drawn as a diagram. Use one when a flow or a structure is easier to see than to read."
+    "- A mermaid code block is drawn as a diagram. Use one when a flow or a structure is easier to see than to read.",
+    "- When the user must do 3 or more things by hand, one after the other, put them in a steps block. "
+        + "It is drawn as a card that shows one step at a time, with a Done button on each. "
+        + "Open it with four backticks and the word steps, then a short title on the same line: ````steps Set up the database. "
+        + "Start each step with a line \"## \" and a short title. Under it, write that step's text and commands as normal markdown. "
+        + "Close it with four backticks. Use it only for things the user does; never for your own plan or a summary."
 ].join("\n");
 
 /**
