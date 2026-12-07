@@ -118,12 +118,13 @@ The page shows one session at a time. Each area has one job: the left shows wher
       4. **The branch**, with the commits to pull and push. The popup shows what the branch tracks, buttons for Pull, Push (or Publish), Sync, Fetch, New branch, Stash and Copy name, the last 3 branches to switch to, and **All branches** and **Open Git**. The Git view runs each step, and a short notice says how it went.
    2. **Middle - what needs you.** The other sessions that wait or work, and the spec this session works on. A permission card of another session can be answered from its popup, without opening that session.
    3. **Right - health and cost.**
-      1. Background jobs and wakeups (3.12): opens the drawer's Jobs tab.
-      2. **Context** - how full the context window is, as the runtime reports it. Amber from 70%, red from 90%, and then the item itself offers Handover. The popup has **Compact** when the runtime can compact. Compact is off while a turn runs and until the context is over 50% full, because on a short conversation the summary can be bigger than the conversation. Compact uses a model call.
-      3. **Usage** - one row per turn and a Total row: model calls, tokens in, cached tokens, tokens out and the charge. Cached is the part of "in" read from the prompt cache, which is cheaper. A column no runtime gave a figure for is left out (Kiro gives no cached count, and its call count covers only the main chat's own calls, not its subagents' or its side calls). Money shows only with the `sessionCost` flag on; tokens always show. On the `claude` runtime the popup also shows the account: who is signed in, the plan, and how much of each plan limit is used and when it resets (the same as Claude Code's `/status` and `/usage`). Asking costs no tokens. The last answer is kept in `usage.json`, so a new session shows it at once with its date. The limit rows use an SDK call that Anthropic says may change; if it goes away, only the limit rows go. `claude-cli` cannot ask.
-      4. **MCP** - only when a server failed, with Sign in when it needs one.
-      5. **Logs** (Ctrl+Shift+U): opens the drawer's Logs tab.
-      6. **The version**: click it to update Eesha Code (3.9). The GitHub mark beside it opens Eesha Code's repository.
+      1. **Made in this session** (a link icon) - only once the session has made something new through a connector (3.6). The popup lists each item, newest first: its kind, its title as a link, and when it was made.
+      2. Background jobs and wakeups (3.12): opens the drawer's Jobs tab.
+      3. **Context** - how full the context window is, as the runtime reports it. Amber from 70%, red from 90%, and then the item itself offers Handover. The popup has **Compact** when the runtime can compact. Compact is off while a turn runs and until the context is over 50% full, because on a short conversation the summary can be bigger than the conversation. Compact uses a model call.
+      4. **Usage** - one row per turn and a Total row: model calls, tokens in, cached tokens, tokens out and the charge. Cached is the part of "in" read from the prompt cache, which is cheaper. A column no runtime gave a figure for is left out (Kiro gives no cached count, and its call count covers only the main chat's own calls, not its subagents' or its side calls). Money shows only with the `sessionCost` flag on; tokens always show. On the `claude` runtime the popup also shows the account: who is signed in, the plan, and how much of each plan limit is used and when it resets (the same as Claude Code's `/status` and `/usage`). Asking costs no tokens. The last answer is kept in `usage.json`, so a new session shows it at once with its date. The limit rows use an SDK call that Anthropic says may change; if it goes away, only the limit rows go. `claude-cli` cannot ask.
+      5. **MCP** - only when a server failed, with Sign in when it needs one.
+      6. **Logs** (Ctrl+Shift+U): opens the drawer's Logs tab.
+      7. **The version**: click it to update Eesha Code (3.9). The GitHub mark beside it opens Eesha Code's repository.
 7. **The drawer** opens under the editor, or under the agent pane when no editor shows. Ctrl+J opens or closes it. Drag its top edge to change its height. Its tabs:
    1. **Jobs** - the session's background jobs and wakeups (3.12).
    2. **Logs** - every line of the session, including notices and errors the chat leaves out, with its filters.
@@ -183,12 +184,17 @@ Drag the right edge of the panel to make it wider, up to 150 px more than it sta
 
 A **workspace** is a named list of folders kept by Eesha Code, in `state.json` - not a file on disk. **Add workspace** and **Edit workspace** open the same window:
 
-1. **Name** - the name the lists show. Empty means the main folder's name.
-2. **Folders** - the first folder you add is the main folder (tagged "main folder"), where a new session starts; every one after it is an extra folder the agent may use too. When editing, the main folder stays first. SDD lists the specs of every folder of the workspace; New spec makes one in the main folder.
-3. **Runtime** - "Server default" or one of the runtimes the picker offers.
-4. **Model** - picked from the runtime's model list, or typed when no list is known yet. Empty means the runtime's own default.
-5. **Worktree** - only when the workspace is made: **Own worktree** gives it its own folder and branch, so your clone is not touched (3.13). Under it, **Copy in** and **Then run** are the worktree's setup.
-6. **Machines** - the machines from Settings › Machines that this workspace's command blocks offer. Untick the ones it does not use (3.5).
+The fields are in the order you fill them in:
+
+1. **Main folder** - where a new session starts, and where SDD makes new specs. When editing, it cannot change.
+2. **Work item** - the ADO work item or GitHub issue the workspace is for. Its number and title fill an empty name.
+3. **Name** - the name the lists show. Empty means the main folder's name.
+4. **Worktree** - only when the workspace is made: **Own worktree** gives it its own folder and branch, so your clone is not touched (3.13). It is off until you tick it. Under it, **Branch**, **Copy in** and **Then run** are the worktree's setup.
+5. Under **New sessions in this workspace**:
+   1. **Extra folders** - folders the agent may use too. SDD lists the specs of every folder of the workspace.
+   2. **Start with** - runtime, model and effort on one row. "Server default" or one of the runtimes; a model from the runtime's list, or typed when no list is known yet.
+   3. **The AI may also use the system temp folder**.
+   4. **Machines** - the machines from Settings › Machines that this workspace's command blocks offer. Untick the ones it does not use (3.5).
 
 The permission level is not in the workspace: it is set per runtime, for every session, in the compose box. A session already in the workspace keeps what it has; the runtime and model only apply to new sessions. A session can still add one-off extra folders of its own, outside its workspace. If a folder of the workspace no longer exists, its New session icon says so and makes no session - fix it with Edit workspace.
 
@@ -311,7 +317,23 @@ When the agent makes a plan, it shows above the compose box: "Plan: 2 of 5 done"
 
 On Kiro v3, a message you send while the agent works joins the running turn. The thread says it is waiting, then that Kiro added it. A message with files or images attached goes as a second prompt instead, and waits for the turn to end.
 
-A file link in the thread opens the file as a tab, but only a file inside the session's folders or its scratch folder, up to 2 MB, and text only.
+**Links in a reply.**
+
+1. A web link opens in a new browser tab, never in place of Eesha Code.
+2. A file path can be clicked when it is in inline code (`src/app.ts`) or in a markdown link (`[app.ts](src/app.ts)`). A path in plain text or in a code block cannot. The AI is told to write paths in one of these two forms.
+3. A path counts when it has a folder and ends in a file extension or a known name (Dockerfile, LICENSE, .gitignore), or starts at a drive or the home folder. `v3.2`, `react-dom/client` and `/api/chats` do not count.
+4. A file inside the session's folders or its scratch folder opens as an editor tab, up to 2 MB, and text only. A file outside them opens in the system's own app for it. Programs and scripts (.exe, .bat, .ps1, .js and the like) are never opened from chat: a notice says so.
+5. A line number after a path (`app.ts:42`) is dropped for now: the file opens at the top.
+
+**Download on a code block.** Every code block in chat and on the spec page has a download icon next to Copy. Shell command blocks do not (they have Run, below). The file name is the one the AI writes after the language on the block's first line (`ts src/utils/slug.ts` or `ts title="slug.ts"`), without its folders. With no name, it is "snippet" plus the language's usual ending, or `snippet.txt`. Chrome and Edge open the Save-as window with the name filled in; closing it saves nothing. Other browsers save to the Downloads folder.
+
+**Steps as a card.** When the AI gives you things to do by hand, it is told to put them in a `steps` code block, with each `## ` line starting a step. The chat draws the block as a card:
+
+1. The open step shows in full. The done steps fold into one line above it, the steps after it into one line below it. A jump list and **Show all** open any step.
+2. **Done, next step** ticks the open step and opens the next one not done. **Skip** opens the next step. **Undo** clears a tick.
+3. Ticks are kept in this browser, per chat, and stay after a reload. They go when the chat is deleted.
+4. The spec page draws the same card. Its ticks are kept by the block's text.
+5. A block with no `## ` line shows as normal text.
 
 **Run on a command block.** When the agent writes a shell command in a code block (bash, sh, shell, zsh, fish, powershell, pwsh, ps1, ps, cmd, bat or batch), the block's header has a shell list and Run beside Copy:
 
@@ -336,6 +358,10 @@ Connectors let the agent read Azure DevOps and GitHub, and change them where you
 5. **Only sessions started after connecting** get the connector tools.
 6. **Kept lists.** Lists of projects, repos, pipelines and the like are kept for a while in `cache/connectors.json`, so the `>` menu fills at once. When a kept list was used, the last row says how old it is and fetches it again when picked. The kept lists for a connector go after any change it makes, after a sign-in, and on Disconnect.
 7. **Disconnect** forgets the choices. The `az` or `gh` program stays signed in.
+8. **What a session made.** Each session keeps a list of the new things its connector writes made: pull requests (GitHub and Azure DevOps), GitHub issues and releases, Azure DevOps work items, build runs and releases, and GitHub workflow runs. The footer's link icon shows the list (3.1).
+   1. Updating an issue or a work item this session made marks it changed. Comments, votes, approvals, cancels and re-runs add nothing. A write that fails, or that you say no to, adds nothing.
+   2. GitHub gives no id for a new workflow run, so its link is the workflow's page of runs. The AI gets this link too.
+   3. The list is saved per session and is deleted with the session.
 
 #### Memory
 
@@ -553,7 +579,7 @@ The agent can run a long command in the background and end its turn, and it can 
 A worktree is a second folder of the same git repository, on its own branch. Eesha Code makes and removes them for you, at two levels.
 
 1. **A worktree per workspace (the work item).**
-   1. In the Workspace window, turn on **Own worktree**. It is on by default when the workspace is linked to a work item. It is offered only when the workspace is made, and only for a folder in git with at least one commit; otherwise the window says why there is no worktree.
+   1. In the Workspace window, turn on **Own worktree**. It is off by default, also when the workspace is linked to a work item. It is offered only when the workspace is made, and only for a folder in git with at least one commit; otherwise the window says why there is no worktree.
    2. The branch: the work item's own branch when Azure DevOps or GitHub already has one (fetched first), else a new branch named like `12345-fix-login-token`, from the branch checked out in your clone. You can change the name. Your uncommitted changes stay in your clone.
    3. The folder is `~/.eesha/wt/<repo>-<4 letters>/<work item number>`, outside your repository, so your clone's `git status` stays clean.
    4. Every session and spec of the workspace works in that folder. Your clone is never touched. So two work items of one repository can go on at the same time.

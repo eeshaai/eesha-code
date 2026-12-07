@@ -10,17 +10,21 @@ import { FolderChoice, useRecentFolders } from "./WorkspaceFolders";
 
 /*
  * The window behind "Add workspace" (at the top of the AI panel's list)
- * and "Edit workspace" (on a workspace's menu). It sets:
+ * and "Edit workspace" (on a workspace's menu). It sets, in the order
+ * you fill them in:
  *
- *   - the name the lists show - empty: the main folder's name;
- *   - its folders - the main folder, where a new session starts and
- *     where SDD keeps the specs, then extra folders every new session
- *     may use. Each is picked from the folders used before, or with a
- *     small folder browser (WorkspaceFolders.tsx);
- *   - the runtime, model and effort every new session in it starts on;
- *   - whether a new session may also use the system temp folder;
+ *   - the main folder, where a new session starts and where SDD keeps
+ *     the specs;
  *   - the one ADO work item or GitHub issue it is for, picked through
- *     the connectors; its number and title fill an empty name.
+ *     the connectors; its number and title fill an empty name;
+ *   - the name the lists show - empty: the main folder's name;
+ *   - its own worktree (below);
+ *   - then, for new sessions: extra folders they may use, the runtime,
+ *     model and effort they start on (one row), whether they may use
+ *     the system temp folder, and the machines.
+ *
+ * Folders are picked from the folders used before, or with a small
+ * folder browser (WorkspaceFolders.tsx).
  *
  * A workspace this window adds - with Add workspace, Next work item, or
  * for a folder that was no workspace yet - opens on its own page once
@@ -35,8 +39,8 @@ import { FolderChoice, useRecentFolders } from "./WorkspaceFolders";
  *
  * A new workspace whose main folder is in git can have its own worktree
  * (server/worktrees.ts): its own folder and a new branch, where all its
- * sessions and specs work. The switch is on when a work item is picked,
- * until you change it. The branch is named from the work item, and can
+ * sessions and specs work. The switch is off until you turn it on, also
+ * when a work item is picked. The branch is named from the work item, and can
  * be changed before saving. A worktree is only made when the workspace
  * is added.
  */
@@ -187,9 +191,9 @@ export default function WorkspaceDialog({ editing, editKey, next, onClose, onAdd
     const adding = !(editing && editKey);
     const [offer, setOffer] = useState<WorktreeOffer | undefined>();
 
-    /** The switch as you set it. Unset: on when a work item is picked. */
-    const [worktreeSet, setWorktreeSet] = useState<boolean | undefined>();
-    const worktreeOn = offer !== undefined && !("none" in offer) && (worktreeSet ?? link !== undefined);
+    /** The switch. Off until you turn it on, also when a work item is picked. */
+    const [worktreeSet, setWorktreeSet] = useState(false);
+    const worktreeOn = offer !== undefined && !("none" in offer) && worktreeSet;
 
     /** The branch name as you typed it. Unset: named from the work item, else the name. */
     const [branchTyped, setBranchTyped] = useState<string | undefined>();
@@ -340,13 +344,7 @@ export default function WorkspaceDialog({ editing, editKey, next, onClose, onAdd
                             : "A group of folders in your session list. A new session in it starts with the choices below."}
                 </p>
 
-                <label className="eesha-workspace-field">
-                    <span>Name</span>
-                    <Input size="sm" aria-label="Name" placeholder="Empty: the main folder's name" value={name} onChange={event => { setName(event.target.value); setAutoName(false); }} />
-                </label>
-
-                <h3 className="eesha-ws-heading">Folders</h3>
-
+                {/* The order you fill it in: where, what for, its name, its worktree. Then what new sessions start with. */}
                 <div className="eesha-workspace-field eesha-workspace-field--top">
                     <span className="eesha-ws-label">Main folder</span>
                     {locked
@@ -364,6 +362,165 @@ export default function WorkspaceDialog({ editing, editKey, next, onClose, onAdd
                             </div>
                         )}
                 </div>
+
+                {/* Before Name: the item it is for fills an empty name. */}
+                <div className="eesha-workspace-field eesha-workspace-field--top">
+                    <span className="eesha-ws-label">Work item</span>
+                    {link
+                        ? (
+                            <div className="eesha-ws-folder eesha-ws-item">
+                                <span className="eesha-ws-tag">{link.kind === "workitem" ? `ADO ${link.id}` : link.id}</span>
+                                <span className="eesha-ws-item-title" title={link.title}>{link.title}</span>
+                                {pickFrom.length
+                                    ? <Button size="xs" fill="ghost" variant="secondary" aria-expanded={picking} onClick={() => setPicking(open => !open)}>{picking ? "Hide" : "Change"}</Button>
+                                    : null}
+                                <Button size="xs" fill="ghost" variant="secondary" aria-label="Remove the work item" onClick={() => { setLink(undefined); setPicking(false); }}>
+                                    <UiIcon name="close" />
+                                </Button>
+                            </div>
+                        )
+                        : !options
+                            ? <p className="eesha-workspace-quiet eesha-ws-label">Loading…</p>
+                            : !pickFrom.length
+                                ? <p className="eesha-workspace-quiet eesha-ws-label">Connect Azure DevOps or GitHub on the Connectors page to link a work item or an issue.</p>
+                                : picking
+                                    ? <span />
+                                    : (
+                                        <div>
+                                            <Button size="sm" variant="secondary" fill="outline" onClick={() => setPicking(true)}>Pick a work item or issue</Button>
+                                            <p className="eesha-ws-hint">Its number and title become the name when Name is empty.</p>
+                                        </div>
+                                    )}
+                </div>
+
+                {picking && fromRoot
+                    ? (
+                        <div className="eesha-ws-pick eesha-ws-below">
+                            <div className="eesha-ws-pick-from">
+                                <Select
+                                    aria-label="Pick from"
+                                    size="sm"
+                                    sort={false}
+                                    hideSearch
+                                    items={pickFrom}
+                                    labelKey="label"
+                                    valueKey="id"
+                                    value={fromRoot}
+                                    onChange={id => setFrom(String(id))} />
+                                <Button size="sm" variant="secondary" fill="outline" onClick={() => setPicking(false)}>Cancel</Button>
+                            </div>
+                            <ConnectorPick
+                                key={fromRoot}
+                                root={fromRoot.split(">")}
+                                emptyText="Nothing here."
+                                onPick={pickItem} />
+                        </div>
+                    )
+                    : null}
+
+                {link ? <p className="eesha-ws-hint eesha-ws-hint--field">Sessions here tell the AI about it, and the "&gt;" list offers it first.</p> : null}
+
+                <label className="eesha-workspace-field">
+                    <span>Name</span>
+                    <Input size="sm" aria-label="Name" placeholder="Empty: the main folder's name" value={name} onChange={event => { setName(event.target.value); setAutoName(false); }} />
+                </label>
+
+                {/* After the work item: its branch is named from it. */}
+                {adding && mainFolder
+                    ? (
+                        <>
+                            <div className="eesha-workspace-field eesha-workspace-field--top">
+                                <span className="eesha-ws-label">Worktree</span>
+                                {!offer
+                                    ? <p className="eesha-workspace-quiet eesha-ws-label">Loading…</p>
+                                    : "none" in offer
+                                        ? <p className="eesha-workspace-quiet eesha-ws-label">No worktree for this workspace: {offer.none}</p>
+                                        : (
+                                            <div className="eesha-ws-label">
+                                                <Checkbox
+                                                    size="sm"
+                                                    label="Own worktree: its own folder and branch, so your clone is not touched"
+                                                    checked={worktreeOn}
+                                                    onChange={event => setWorktreeSet(event.target.checked)} />
+                                            </div>
+                                        )}
+                            </div>
+
+                            {offer && !("none" in offer) && worktreeOn
+                                ? (
+                                    <div className="eesha-ws-worktree eesha-ws-below">
+                                        {linkedBranches?.branches.length
+                                            ? (
+                                                <label className="eesha-workspace-field">
+                                                    <span>Branch from</span>
+                                                    <Select
+                                                        aria-label="Branch from"
+                                                        size="sm"
+                                                        sort={false}
+                                                        hideSearch
+                                                        items={[
+                                                            ...linkedBranches.branches.map(one => ({ id: one, label: `The work item's branch ${one}` })),
+                                                            { id: "", label: "A new branch" }
+                                                        ]}
+                                                        labelKey="label"
+                                                        valueKey="id"
+                                                        value={linkedBranch}
+                                                        onChange={id => setLinkedPick(String(id))} />
+                                                </label>
+                                            )
+                                            : null}
+                                        {linkedBranch
+                                            ? (
+                                                <p className="eesha-ws-hint">
+                                                    The work item's own branch, fetched from the remote first, in its own folder under ~/.eesha/wt.
+                                                    {" "}Every session and spec of this workspace works there.
+                                                </p>
+                                            )
+                                            : (
+                                                <>
+                                                    <label className="eesha-workspace-field">
+                                                        <span>Branch</span>
+                                                        <Input size="sm" aria-label="Branch" placeholder="The new branch's name" value={newBranch} onChange={event => setBranchTyped(event.target.value)} />
+                                                    </label>
+                                                    <p className="eesha-ws-hint">
+                                                        A new branch from {offer.branch ? `${offer.branch} at ` : "commit "}{offer.commit.slice(0, 7)}, in its own folder under ~/.eesha/wt.
+                                                        {" "}Every session and spec of this workspace works there.
+                                                        {offer.uncommitted
+                                                            ? ` ${offer.uncommitted === 1 ? "1 file" : `${offer.uncommitted} files`} not committed in your clone stay there and are not in the worktree.`
+                                                            : ""}
+                                                    </p>
+                                                </>
+                                            )}
+                                        {linkedBranches?.problem
+                                            ? <p className="eesha-ws-hint">Could not read the work item's branches: {linkedBranches.problem}</p>
+                                            : null}
+                                        {setupFields}
+                                    </div>
+                                )
+                                : null}
+                        </>
+                    )
+                    : null}
+
+                {!adding && editing && worktreeOpen(editing.worktree)
+                    ? (
+                        <>
+                            <div className="eesha-workspace-field eesha-workspace-field--top">
+                                <span className="eesha-ws-label">Worktree</span>
+                                <div>
+                                    <div className="eesha-ws-folder" title={editing.worktree.path}>
+                                        <span className="eesha-ws-tag">{editing.worktree.branch}</span>
+                                        <span className="eesha-ws-path">{editing.worktree.path}</span>
+                                    </div>
+                                    <p className="eesha-ws-hint">Sessions and specs of this workspace work here. Finish work item on the workspace menu ends it.</p>
+                                </div>
+                            </div>
+                            <div className="eesha-ws-worktree eesha-ws-below">{setupFields}</div>
+                        </>
+                    )
+                    : null}
+
+                <h3 className="eesha-ws-heading">New sessions in this workspace</h3>
 
                 <div className="eesha-workspace-field eesha-workspace-field--top">
                     <span className="eesha-ws-label">Extra folders</span>
@@ -392,67 +549,61 @@ export default function WorkspaceDialog({ editing, editKey, next, onClose, onAdd
                     </div>
                 </div>
 
-                <h3 className="eesha-ws-heading">New sessions start with</h3>
+                {/* Runtime, model and effort on one row: each list says which it is by its own value. */}
+                <div className="eesha-workspace-field">
+                    <span>Start with</span>
+                    <div className="eesha-ws-start">
+                        <Select
+                            aria-label="Runtime"
+                            size="sm"
+                            sort={false}
+                            hideSearch
+                            disabled={!options}
+                            placeholder="Loading runtimes…"
+                            items={[{ id: NONE, label: `Server default (${defaultName})` }, ...runtimes]}
+                            labelKey="label"
+                            valueKey="id"
+                            value={options ? runtime : undefined}
+                            onChange={id => {
+                                setRuntime(String(id));
+                                setModel(NONE);
+                                setEffort(NONE);
+                            }} />
 
-                {/* One row each, the label on the left, like every other row in this window. */}
-                <label className="eesha-workspace-field">
-                    <span>Runtime</span>
-                    <Select
-                        aria-label="Runtime"
-                        size="sm"
-                        sort={false}
-                        hideSearch
-                        disabled={!options}
-                        placeholder="Loading runtimes…"
-                        items={[{ id: NONE, label: `Server default (${defaultName})` }, ...runtimes]}
-                        labelKey="label"
-                        valueKey="id"
-                        value={options ? runtime : undefined}
-                        onChange={id => {
-                            setRuntime(String(id));
-                            setModel(NONE);
-                            setEffort(NONE);
-                        }} />
-                </label>
+                        {listRuntime && !models
+                            // No list known for this runtime yet: the id is typed.
+                            ? <Input size="sm" aria-label="Model" placeholder="Runtime's default model" value={model} onChange={event => pickModel(event.target.value)} />
+                            : (
+                                <Select
+                                    aria-label="Model"
+                                    size="sm"
+                                    sort={false}
+                                    disabled={!listRuntime}
+                                    disabledKey="disabled"
+                                    items={[
+                                        { id: NONE, label: listRuntime ? "Runtime's default model" : "Pick a runtime first", disabled: false },
+                                        ...(models ?? [])
+                                    ]}
+                                    labelKey="label"
+                                    valueKey="id"
+                                    value={model}
+                                    onChange={id => pickModel(String(id))} />
+                            )}
 
-                <label className="eesha-workspace-field">
-                    <span>Model</span>
-                    {listRuntime && !models
-                        // No list known for this runtime yet: the id is typed.
-                        ? <Input size="sm" aria-label="Model" placeholder="Runtime's default" value={model} onChange={event => pickModel(event.target.value)} />
-                        : (
-                            <Select
-                                aria-label="Model"
-                                size="sm"
-                                sort={false}
-                                disabled={!listRuntime}
-                                disabledKey="disabled"
-                                items={[
-                                    { id: NONE, label: listRuntime ? "Runtime's default" : "Pick a runtime first", disabled: false },
-                                    ...(models ?? [])
-                                ]}
-                                labelKey="label"
-                                valueKey="id"
-                                value={model}
-                                onChange={id => pickModel(String(id))} />
-                        )}
-                </label>
-
-                <label className="eesha-workspace-field">
-                    <span>Effort</span>
-                    {/* Greyed out until the model picked lists effort levels. */}
-                    <Select
-                        aria-label="Effort"
-                        size="sm"
-                        sort={false}
-                        hideSearch
-                        disabled={!efforts?.length}
-                        items={[{ id: NONE, label: "Model's default" }, ...(efforts ?? []).map(level => ({ id: level, label: level }))]}
-                        labelKey="label"
-                        valueKey="id"
-                        value={efforts?.includes(effort) ? effort : NONE}
-                        onChange={id => setEffort(String(id))} />
-                </label>
+                        {/* Greyed out until the model picked lists effort levels. */}
+                        <Select
+                            aria-label="Effort"
+                            size="sm"
+                            sort={false}
+                            hideSearch
+                            disabled={!efforts?.length}
+                            items={[{ id: NONE, label: "Default effort" }, ...(efforts ?? []).map(level => ({ id: level, label: level }))]}
+                            labelKey="label"
+                            valueKey="id"
+                            value={efforts?.includes(effort) ? effort : NONE}
+                            onChange={id => setEffort(String(id))} />
+                    </div>
+                </div>
 
                 <div className="eesha-ws-temp">
                     <Checkbox
@@ -464,163 +615,20 @@ export default function WorkspaceDialog({ editing, editKey, next, onClose, onAdd
 
                 {machines.length
                     ? (
-                        <>
-                            <h3 className="eesha-ws-heading">Machines</h3>
-                            <p className="eesha-ws-hint">The machines from Settings &gt; Machines that a command block in this workspace can run on.</p>
-                            {machines.map(name => (
-                                <div key={name} className="eesha-ws-temp">
+                        <div className="eesha-workspace-field eesha-workspace-field--top eesha-ws-machines">
+                            <span className="eesha-ws-label">Machines</span>
+                            <div>
+                                {machines.map(name => (
                                     <Checkbox
+                                        key={name}
                                         size="sm"
                                         label={name}
                                         checked={!hiddenMachines.includes(name)}
                                         onChange={event => setHiddenMachines(current => event.target.checked ? current.filter(one => one !== name) : [...current, name])} />
-                                </div>
-                            ))}
-                        </>
-                    )
-                    : null}
-
-                <h3 className="eesha-ws-heading">Work item</h3>
-
-                {link
-                    ? (
-                        <div className="eesha-ws-folder eesha-ws-item">
-                            <span className="eesha-ws-tag">{link.kind === "workitem" ? `ADO ${link.id}` : link.id}</span>
-                            <span className="eesha-ws-item-title" title={link.title}>{link.title}</span>
-                            {pickFrom.length
-                                ? <Button size="xs" fill="ghost" variant="secondary" aria-expanded={picking} onClick={() => setPicking(open => !open)}>{picking ? "Hide" : "Change"}</Button>
-                                : null}
-                            <Button size="xs" fill="ghost" variant="secondary" aria-label="Remove the work item" onClick={() => { setLink(undefined); setPicking(false); }}>
-                                <UiIcon name="close" />
-                            </Button>
-                        </div>
-                    )
-                    : !options
-                        ? <p className="eesha-workspace-quiet">Loading…</p>
-                        : !pickFrom.length
-                            ? <p className="eesha-workspace-quiet">Connect Azure DevOps or GitHub on the Connectors page to link a work item or an issue.</p>
-                            : picking
-                                ? null
-                                : (
-                                    <div>
-                                        <Button size="sm" variant="secondary" fill="outline" onClick={() => setPicking(true)}>Pick a work item or issue</Button>
-                                        <p className="eesha-ws-hint">Its number and title become the name when Name is empty.</p>
-                                    </div>
-                                )}
-
-                {picking && fromRoot
-                    ? (
-                        <div className="eesha-ws-pick">
-                            <div className="eesha-ws-pick-from">
-                                <Select
-                                    aria-label="Pick from"
-                                    size="sm"
-                                    sort={false}
-                                    hideSearch
-                                    items={pickFrom}
-                                    labelKey="label"
-                                    valueKey="id"
-                                    value={fromRoot}
-                                    onChange={id => setFrom(String(id))} />
-                                <Button size="sm" variant="secondary" fill="outline" onClick={() => setPicking(false)}>Cancel</Button>
+                                ))}
+                                <p className="eesha-ws-hint">The machines from Settings &gt; Machines that a command block in this workspace can run on.</p>
                             </div>
-                            <ConnectorPick
-                                key={fromRoot}
-                                root={fromRoot.split(">")}
-                                emptyText="Nothing here."
-                                onPick={pickItem} />
                         </div>
-                    )
-                    : null}
-
-                {link ? <p className="eesha-ws-hint">Sessions here tell the AI about it, and the "&gt;" list offers it first.</p> : null}
-
-                {adding && mainFolder
-                    ? (
-                        <>
-                            <h3 className="eesha-ws-heading">Worktree</h3>
-
-                            {!offer
-                                ? <p className="eesha-workspace-quiet">Loading…</p>
-                                : "none" in offer
-                                    ? <p className="eesha-workspace-quiet">No worktree for this workspace: {offer.none}</p>
-                                    : (
-                                        <>
-                                            <Checkbox
-                                                size="sm"
-                                                label="Own worktree: its own folder and branch, so your clone is not touched"
-                                                checked={worktreeOn}
-                                                onChange={event => setWorktreeSet(event.target.checked)} />
-
-                                            {worktreeOn
-                                                ? (
-                                                    <div className="eesha-ws-worktree">
-                                                        {linkedBranches?.branches.length
-                                                            ? (
-                                                                <label className="eesha-workspace-field">
-                                                                    <span>Branch from</span>
-                                                                    <Select
-                                                                        aria-label="Branch from"
-                                                                        size="sm"
-                                                                        sort={false}
-                                                                        hideSearch
-                                                                        items={[
-                                                                            ...linkedBranches.branches.map(one => ({ id: one, label: `The work item's branch ${one}` })),
-                                                                            { id: "", label: "A new branch" }
-                                                                        ]}
-                                                                        labelKey="label"
-                                                                        valueKey="id"
-                                                                        value={linkedBranch}
-                                                                        onChange={id => setLinkedPick(String(id))} />
-                                                                </label>
-                                                            )
-                                                            : null}
-                                                        {linkedBranch
-                                                            ? (
-                                                                <p className="eesha-ws-hint">
-                                                                    The work item's own branch, fetched from the remote first, in its own folder under ~/.eesha/wt.
-                                                                    {" "}Every session and spec of this workspace works there.
-                                                                </p>
-                                                            )
-                                                            : (
-                                                                <>
-                                                                    <label className="eesha-workspace-field">
-                                                                        <span>Branch</span>
-                                                                        <Input size="sm" aria-label="Branch" placeholder="The new branch's name" value={newBranch} onChange={event => setBranchTyped(event.target.value)} />
-                                                                    </label>
-                                                                    <p className="eesha-ws-hint">
-                                                                        A new branch from {offer.branch ? `${offer.branch} at ` : "commit "}{offer.commit.slice(0, 7)}, in its own folder under ~/.eesha/wt.
-                                                                        {" "}Every session and spec of this workspace works there.
-                                                                        {offer.uncommitted
-                                                                            ? ` ${offer.uncommitted === 1 ? "1 file" : `${offer.uncommitted} files`} not committed in your clone stay there and are not in the worktree.`
-                                                                            : ""}
-                                                                    </p>
-                                                                </>
-                                                            )}
-                                                        {linkedBranches?.problem
-                                                            ? <p className="eesha-ws-hint">Could not read the work item's branches: {linkedBranches.problem}</p>
-                                                            : null}
-                                                        {setupFields}
-                                                    </div>
-                                                )
-                                                : null}
-                                        </>
-                                    )}
-                        </>
-                    )
-                    : null}
-
-                {!adding && editing && worktreeOpen(editing.worktree)
-                    ? (
-                        <>
-                            <h3 className="eesha-ws-heading">Worktree</h3>
-                            <div className="eesha-ws-folder" title={editing.worktree.path}>
-                                <span className="eesha-ws-tag">{editing.worktree.branch}</span>
-                                <span className="eesha-ws-path">{editing.worktree.path}</span>
-                            </div>
-                            <p className="eesha-ws-hint">Sessions and specs of this workspace work here. Finish work item on the workspace menu ends it.</p>
-                            <div className="eesha-ws-worktree">{setupFields}</div>
-                        </>
                     )
                     : null}
 

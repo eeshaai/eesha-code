@@ -892,6 +892,25 @@
     font-weight: 600;
 }
 
+// Runtime, model and effort on one row, after "Start with".
+.eesha-ws-start {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 130px;
+    gap: 8px;
+}
+
+// A block that opens under a row (the work item list, the worktree's
+// branch): lined up with the row's field, not its label.
+.eesha-ws-below {
+    margin: -4px 0 12px 118px;
+}
+
+// The machines, one under the other.
+.eesha-ws-machines > div {
+    display: grid;
+    gap: 6px;
+}
+
 // A label beside a field that may grow taller: lined up with the first box.
 .eesha-ws-label {
     padding-top: 6px;
@@ -1018,7 +1037,7 @@
 }
 
 .eesha-ws-temp {
-    margin-top: 14px;
+    margin: 14px 0 12px;
 }
 
 // The worktree's branch field, under its switch.
