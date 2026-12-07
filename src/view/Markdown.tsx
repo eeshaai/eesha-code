@@ -2,9 +2,9 @@ import React, { useMemo } from "react";
 import ReactMarkdown, { Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Mermaid, mermaidSource } from "./Mermaid";
-import { CodeFence } from "./markdown/CodeFence";
+import { CodeFence, fenceMeta } from "./markdown/CodeFence";
 
-export { CodeFence } from "./markdown/CodeFence";
+export { CodeFence, fenceMeta } from "./markdown/CodeFence";
 
 /**
  * The one markdown renderer every page surface uses, so a feature
@@ -54,12 +54,12 @@ export interface MarkdownProps {
 /** A ```mermaid fence is a diagram; any other fence is a code block. */
 function preRenderer(expandable: boolean): NonNullable<Components["pre"]> {
 
-    return ({ children }) => {
+    return ({ children, node }) => {
 
         const diagram = mermaidSource(children);
 
         return diagram === undefined
-            ? <CodeFence>{children}</CodeFence>
+            ? <CodeFence meta={fenceMeta(node)}>{children}</CodeFence>
             : <Mermaid code={diagram} expandable={expandable} />;
     };
 }

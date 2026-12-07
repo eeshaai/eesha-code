@@ -1,7 +1,7 @@
 import React, { useContext, useMemo, useRef } from "react";
 import { Components } from "react-markdown";
 import { Button, CommentBox } from "../../../view/ui";
-import { CodeFence } from "../../../view/Markdown";
+import { CodeFence, fenceMeta } from "../../../view/Markdown";
 import { Mermaid, mermaidSource } from "../../../view/Mermaid";
 import { PhaseItem, PhaseState } from "../../../view/PhaseSteps";
 import { anchorFor, reviseInstruction } from "../../../view/templates/reviewNotes";
@@ -182,7 +182,7 @@ export function useDocRenderers(p: { ctx: Parameters<typeof useDocParts>[0] }) {
             const diagram = mermaidSource(children);
 
             return diagram === undefined
-                ? <div {...renderers.current.blockProps(node)}><CodeFence>{children}</CodeFence></div>
+                ? <div {...renderers.current.blockProps(node)}><CodeFence meta={fenceMeta(node)}>{children}</CodeFence></div>
                 : <div {...renderers.current.blockProps(node)}><Mermaid code={diagram} /></div>;
         }
     }), []);

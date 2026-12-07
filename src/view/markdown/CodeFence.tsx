@@ -1,6 +1,10 @@
 import React, { useContext } from "react";
 import { CommandBlockContext, isShellFence } from "../commandBlock";
-import { CodeBlock } from "../ui";
+import { saveTextFile } from "../text/download";
+import { CodeBlock, UiIcon } from "../ui";
+import { fenceFileName } from "./fenceFile";
+
+export { fenceMeta } from "./fenceFile";
 
 /** Every piece of text under a node, in order - what a code fence holds. */
 export function textOf(node: React.ReactNode): string {
@@ -18,11 +22,13 @@ export function textOf(node: React.ReactNode): string {
 }
 
 /**
- * A fenced code block, as the UI library's CodeBlock: the language, a copy
- * button and line numbers. `children` is what react-markdown hands a
- * `pre` - a `code` element whose class names the language.
+ * A fenced code block, as the UI library's CodeBlock: the language, a
+ * Download button, a copy button and line numbers. `children` is what
+ * react-markdown hands a `pre` - a `code` element whose class names the
+ * language. `meta` is the text after the language on the fence line
+ * (see `fenceMeta`); a file name there is the name Download saves under.
  */
-export function CodeFence({ children }: { children: React.ReactNode }) {
+export function CodeFence({ children, meta }: { children: React.ReactNode; meta?: string }) {
 
     const code = React.Children.toArray(children)[0];
 
@@ -39,5 +45,19 @@ export function CodeFence({ children }: { children: React.ReactNode }) {
     if (Command && language && isShellFence(language))
         return <Command code={text} language={language} />;
 
-    return <CodeBlock code={text} language={language} />;
+    const filename = fenceFileName(language, meta);
+
+    const download = (
+        <button
+            type="button"
+            className="ee-code-block__copy"
+            onClick={() => void saveTextFile(filename, text).catch(() => undefined)}
+            aria-label={`Download ${filename}`}
+            title={`Download ${filename}`}
+        >
+            <UiIcon name="download" />
+        </button>
+    );
+
+    return <CodeBlock code={text} language={language} actions={download} />;
 }
