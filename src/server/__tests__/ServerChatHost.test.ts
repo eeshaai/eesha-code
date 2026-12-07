@@ -9,10 +9,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../chat/turnSnapshot", () => ({ contentAt: vi.fn() }));
 
+// Never start the system's real opener (Explorer, Finder) from a test.
+vi.mock("../../core/process/openWithSystem", async importActual => ({
+    ...await importActual<typeof import("../../core/process/openWithSystem")>(),
+    openWithSystem: vi.fn(() => true)
+}));
+
 import { AgentSessions } from "../../core/agent";
 import { AnswerBook } from "../../core/agent/permissions";
 import type { ChatController } from "../../chat/ChatController";
 import { contentAt } from "../../chat/turnSnapshot";
+import { openWithSystem } from "../../core/process/openWithSystem";
 import type { ConnectorsConfig } from "../connectors/config";
 import { Connectors } from "../connectors/Connectors";
 import type { Background } from "../background/Background";
@@ -256,21 +263,70 @@ describe("files", () => {
         expect(sent).toEqual([{ type: "eesha.file", path: path.join(work, "a.txt"), text: "hello" }]);
     });
 
-    it("refuses a file outside the chat's folders, and a file that is not text", () => {
+    it("refuses a file inside the chat's folders that is not text", () => {
 
-        const [work, elsewhere] = [temporaryFolder(), temporaryFolder()];
+        const work = temporaryFolder();
 
-        fs.writeFileSync(path.join(elsewhere, "secret.txt"), "no");
         fs.writeFileSync(path.join(work, "image.bin"), Buffer.from([1, 0, 2]));
 
         const { host, sent } = setUp([work]);
 
-        host.openFile(path.join(elsewhere, "secret.txt"));
         host.openFile("image.bin");
 
-        expect(sent[0]).toMatchObject({ type: "eesha.file", problem: "Only files inside this session's workspace open here." });
-        expect(sent[1]).toMatchObject({ type: "eesha.file" });
-        expect((sent[1] as { problem?: string }).problem).toContain("Not a text file");
+        expect(sent[0]).toMatchObject({ type: "eesha.file" });
+        expect((sent[0] as { problem?: string }).problem).toContain("Not a text file");
+    });
+
+    it("hands a file outside the chat's folders to the system, and shows nothing of it in the page", () => {
+
+        const [work, elsewhere] = [temporaryFolder(), temporaryFolder()];
+        const outside = path.join(elsewhere, "notes.txt");
+
+        fs.writeFileSync(outside, "not read");
+
+        const { host, sent } = setUp([work]);
+
+        vi.mocked(openWithSystem).mockClear();
+
+        host.openFile(outside);
+
+        expect(openWithSystem).toHaveBeenCalledWith(outside, expect.any(Function));
+        expect(sent).toEqual([]);
+    });
+
+    it("never hands a program or script outside the folders to the system, and says why", () => {
+
+        const [work, elsewhere] = [temporaryFolder(), temporaryFolder()];
+
+        for (const name of ["setup.exe", "run.ps1", "go.bat", "tool.js"])
+            fs.writeFileSync(path.join(elsewhere, name), "x");
+
+        const { host, sent } = setUp([work]);
+
+        vi.mocked(openWithSystem).mockClear();
+
+        for (const name of ["setup.exe", "run.ps1", "go.bat", "tool.js"])
+            host.openFile(path.join(elsewhere, name));
+
+        expect(openWithSystem).not.toHaveBeenCalled();
+        expect(sent).toHaveLength(4);
+        for (const message of sent)
+            expect((message as { problem?: string }).problem).toContain("is a program or script");
+    });
+
+    it("says when a file outside the folders is not there", () => {
+
+        const [work, elsewhere] = [temporaryFolder(), temporaryFolder()];
+        const missing = path.join(elsewhere, "gone.txt");
+
+        const { host, sent } = setUp([work]);
+
+        vi.mocked(openWithSystem).mockClear();
+
+        host.openFile(missing);
+
+        expect(openWithSystem).not.toHaveBeenCalled();
+        expect(sent).toEqual([{ type: "eesha.file", path: missing, problem: `Could not find ${missing}.` }]);
     });
 
     it("shows a file outside the chat's folders when the context window lists it, and lets the page read only that one again", () => {

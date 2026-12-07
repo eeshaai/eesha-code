@@ -321,6 +321,27 @@
         font-weight: 600;
     }
 
+    // A file named in a chat reply, as a button that opens it (see
+    // FileLinks.tsx). Drawn like a link; inline code inside keeps its look.
+    & .md-file-link {
+        display: inline;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: var(--color-link);
+        font: inherit;
+        text-align: inherit;
+        cursor: pointer;
+    }
+
+    & .md-file-link:hover {
+        text-decoration: underline;
+    }
+
+    & .md-file-link code {
+        color: inherit;
+    }
+
     // A ````steps fence (see StepsCard.tsx): one step open, the rest
     // folded to a line each.
     & .steps-card {

@@ -2,6 +2,7 @@ import { memo } from "react";
 import { Button, ChatAnswered, ChatHandoverLine, ChatProse, ChatRetry, ChatToolRun, ChatTurn, ChatTurnNote, ChatTurnText, ThinkingBlock } from "../../ui";
 import { type ToolTextAsk, failureLine, toolSummary } from "../../chat/toolKinds";
 import Markdown from "../../Markdown";
+import { OpenFileContext } from "../../markdown/FileLinks";
 import { pathLabel } from "../../text/changedFiles";
 import { thinkingSummary } from "../../text/plainLine";
 import { type Turn } from "../turns";
@@ -141,7 +142,12 @@ export const TurnRow = memo(function TurnRow({ turn, named, stamped, askLive, ca
                                     sentWith={turn.sentWith}
                                     usage={turn.usage}
                                     bodyClassName="md-body"
-                                    renderText={text => <Markdown expandableDiagrams={false}>{text}</Markdown>}
+                                    renderText={text => (
+                                        // Web links open in a new tab; file paths and file links open the file.
+                                        <OpenFileContext.Provider value={{ open: onOpenFile }}>
+                                            <Markdown expandableDiagrams={false}>{text}</Markdown>
+                                        </OpenFileContext.Provider>
+                                    )}
                                     onRerun={onRerun}
                                     onGoBack={onGoBack ? () => onGoBack(turn.id, turn.text) : undefined}
                                     onEditSend={onGoBack ? text => onGoBack(turn.id, turn.text, text) : undefined}

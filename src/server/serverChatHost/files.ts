@@ -1,7 +1,9 @@
 import * as fs from "fs";
+import * as os from "os";
 import * as path from "path";
 
 import { samePath } from "../../core/agent/permissions";
+import { openWithSystem, runsWhenOpened } from "../../core/process/openWithSystem";
 import type { TurnChanges } from "../../core/models/run";
 import { contentAt } from "../../chat/turnSnapshot";
 import { isInside } from "../folders";
@@ -16,7 +18,8 @@ import { MAX_SHOWN_BYTES, type ServerChatHost } from "../ServerChatHost";
 /**
  * Shows a file the thread links to, in the page. Only a file inside
  * the chat's folders or its scratch folder: the link is in text the
- * agent wrote, and could name any path.
+ * agent wrote, and could name any path. A file outside them is handed
+ * to the system to open in its own app (see `openOutside`).
  *
  * `listed`: a file the runtime's context window lists - see
  * `ChatHost.openFile`. Shown wherever it is, and remembered, so the
@@ -31,12 +34,14 @@ export function openFile(chatHost: ServerChatHost, file: string, listed = false)
 
     const root = chatHost.inScratch() ? chatHost.scratchFolder() : chatHost.folderList[0];
 
-    const absolute = path.resolve(root, file);
+    // `~/` is the home folder, as the AI writes it.
+    const absolute = path.resolve(root, /^~[\\/]/.test(file) ? path.join(os.homedir(), file.slice(2)) : file);
 
     const allowed = listed || [...chatHost.folderList, chatHost.scratchFolder()].some(folder => isInside(folder, absolute));
 
+    // Outside the chat's folders: the system opens it in its own app.
     if (!allowed)
-        return chatHost.server.toPage(chat, { type: "eesha.file", path: file, problem: "Only files inside this session's workspace open here." });
+        return openOutside(chatHost, file, absolute);
 
     if (listed) {
 
@@ -55,6 +60,27 @@ export function openFile(chatHost: ServerChatHost, file: string, listed = false)
     chatHost.server.toPage(chat, "text" in read
         ? { type: "eesha.file", path: absolute, text: read.text }
         : { type: "eesha.file", path: file, problem: read.problem });
+}
+
+/**
+ * A file a reply names, outside the chat's folders, after the person
+ * clicked it: handed to the system to open in its own app. A program or
+ * script is not - the system would run it (see openWithSystem.ts) - and
+ * a path that is not there says so. Nothing is read here.
+ */
+function openOutside(chatHost: ServerChatHost, file: string, absolute: string): void {
+
+    const chat = chatHost.chat!;
+    const say = (problem: string) => chatHost.server.toPage(chat, { type: "eesha.file", path: file, problem });
+
+    if (!fs.existsSync(absolute))
+        return say(`Could not find ${absolute}.`);
+
+    if (runsWhenOpened(absolute))
+        return say(`${absolute} is a program or script, so it is not opened from chat. Open it yourself if you trust it.`);
+
+    if (!openWithSystem(absolute, error => say(`Could not open ${absolute}: ${error.message}`)))
+        say(`Could not open ${absolute}.`);
 }
 
 /**
