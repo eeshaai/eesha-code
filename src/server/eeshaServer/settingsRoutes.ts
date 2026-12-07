@@ -8,6 +8,7 @@ import { MEMORY_TOOL_PREFIX, type SessionPlace } from "../memory/Memory";
 import { SKILL_TOOL_NAME } from "../skills/Skills";
 import { eeshaPath, readJson } from "../paths";
 import { API, SettingsChange, type UpgradedView } from "../protocol";
+import { recordMade } from "../sessionMade";
 import { recentFolders } from "../sessions";
 import { readWorkspaces, renameHiddenMachine } from "../workspaces";
 import { serverSettingsFrom } from "../settings";
@@ -139,7 +140,13 @@ export async function connectorControl(server: EeshaServer, request: http.Incomi
         }));
     }
 
-    sendJson(response, 200, await server.connectors.call(body.name, body.arguments, ask));
+    const { made, ...answer } = await server.connectors.call(body.name, body.arguments, ask);
+
+    // A new pull request, issue, build run...: into the session's list, and the footer is drawn again.
+    if (made && chatId && recordMade(chatId, made))
+        entry?.controller.postMade();
+
+    sendJson(response, 200, answer);
 }
 
 /** The Memory section of Settings, and the memory row of its Connectors section. */

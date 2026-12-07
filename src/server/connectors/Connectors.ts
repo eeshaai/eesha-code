@@ -9,6 +9,7 @@ import { graphql, singleRepo } from "./githubBase";
 import { apiFor, ApiError, type Api, type TokenSource } from "./http";
 import { eeshaPath } from "../paths";
 import { githubLevels, githubReference, githubToolsFor, type GithubContext } from "./github";
+import { madeBy, type MadeOutcome } from "./made";
 import { parseRemote, remotesOf } from "./remotes";
 import { ToolError, type ToolDef, type ItemReference } from "./tools";
 
@@ -606,7 +607,7 @@ export class Connectors {
      * even when a runtime calls it. A write asks the
      * person first, every time; no answer is a no.
      */
-    async call(name: string, args: unknown, ask: (question: WriteQuestion) => Promise<boolean>): Promise<{ text: string; isError?: boolean }> {
+    async call(name: string, args: unknown, ask: (question: WriteQuestion) => Promise<boolean>): Promise<{ text: string; isError?: boolean; made?: MadeOutcome }> {
 
         const config = this.config();
         const found = this.allowed(config).find(one => one.name === name);
@@ -632,7 +633,10 @@ export class Connectors {
 
                 const result = await found.run(input, context!);
 
-                return { text: JSON.stringify(result, undefined, 1) };
+                // A write that went through: what it made or changed, for the session's list.
+                const made = found.write ? madeBy(found.name, input, result) : undefined;
+
+                return { text: JSON.stringify(result, undefined, 1), ...(made ? { made } : {}) };
 
             } finally {
 

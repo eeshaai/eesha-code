@@ -17,7 +17,7 @@ import { respond } from "./chatController/answers";
 import { runOwned } from "./chatController/sending";
 import { pickOf, postAiChoice, sideJobAi } from "./chatController/aiPick";
 import { deleteChats, switchTo } from "./chatController/chatSwitching";
-import { backgroundLine, postBackground, postResume, wake } from "./chatController/background";
+import { backgroundLine, postBackground, postMade, postResume, wake } from "./chatController/background";
 import { onMessage } from "./chatController/messages";
 
 /**
@@ -340,6 +340,8 @@ export class ChatController {
 
         postBackground(this);
 
+        postMade(this);
+
         await this.postFeatures();
 
         await postAiChoice(this);
@@ -348,6 +350,11 @@ export class ChatController {
     /** See postBackground in chatController/background.ts. */
     postBackground(): void {
         return postBackground(this);
+    }
+
+    /** See postMade in chatController/background.ts. */
+    postMade(): void {
+        return postMade(this);
     }
 
     /** See wake in chatController/background.ts. */

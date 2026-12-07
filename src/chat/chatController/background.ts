@@ -17,6 +17,16 @@ export function postBackground(controller: ChatController): void {
 }
 
 /**
+ * The footer's list of what this chat's connector writes made. Public:
+ * the server calls it when a write adds to it.
+ */
+export function postMade(controller: ChatController): void {
+
+    if (controller.host.madeItems)
+        controller.post({ type: "made", items: controller.host.madeItems() });
+}
+
+/**
  * A message nobody typed just then, sent as a new turn - see
  * `server/background`. `from`:
  * - "schedule": the person's own words, written in a schedule. Sent as

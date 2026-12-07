@@ -17,6 +17,7 @@ import { rowAsk } from "../chatRowAsk";
 import { chatEventsPath } from "../../core/events/eventFile";
 import { levelsOf } from "../../chat/permissionLevels";
 import { AiOptions, ALIAS_LIMIT, API, ChatMark, ChatRow, folderKey, isChatMark, type KiroRow, SessionInfo, type WorkspaceWorktree, workspaceKey } from "../protocol";
+import { removeMade } from "../sessionMade";
 import { isChatId, readSession, removeSession, sessionIds, writeSession } from "../sessions";
 import { defaultWorkspaceName, newWorkspaceId, readWorkspaces, saveWorkspace, workspaceAt, workspaceByKey } from "../workspaces";
 import { finishWorktree } from "../worktrees";
@@ -613,6 +614,7 @@ export function emptiedFolder(all: readonly ChatRow[], deleting: readonly ChatRo
 export function dropSaved(chatId: string): void {
 
     removeSession(chatId);
+    removeMade(chatId);
 
     try {
 

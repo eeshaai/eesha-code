@@ -204,6 +204,7 @@ describe("Connectors", () => {
             return false;
         });
 
+        // No `made` either: a refused write makes nothing.
         expect(no).toEqual({ text: "The person said no. Nothing was changed.", isError: true });
         expect(calls).toEqual([]);
 
@@ -211,6 +212,9 @@ describe("Connectors", () => {
 
         expect(yes.isError).toBeUndefined();
         expect(calls.at(-1)).toEqual(expect.objectContaining({ method: "POST", body: { text: "Fixed &lt;b&gt;it&lt;/b&gt;<br>in 1.2" } }));
+
+        // A comment makes nothing new for the session's list.
+        expect(yes.made).toBeUndefined();
     });
 
     it("keeps GitHub searches to what is in reach", async () => {
@@ -493,6 +497,9 @@ describe("GitHub sources beyond pull requests and repos", () => {
         expect(result.isError).toBeUndefined();
         expect(calls.at(-1)).toEqual(expect.objectContaining({ method: "POST", body: { ref: "trunk", inputs: { env: "test" } } }));
         expect(calls.at(-1)!.url).toContain("/actions/workflows/6/dispatches");
+
+        // GitHub gives no run id: the session's list gets the workflow's page of runs.
+        expect(result.made).toEqual({ made: { kind: "workflowRun", title: "deploy.yml on trunk", link: "https://github.com/octocat/world/actions/workflows/deploy.yml" } });
     });
 
     it("will not read a pull request as an issue", async () => {
@@ -784,6 +791,7 @@ describe("ADO writes", () => {
         const result = await service.call("ado_update_work_item", { id: 12345, fields: { "System.State": "Resolved", "System.AssignedTo": "ana@contoso.com" } }, ask);
 
         expect(result.isError).toBeUndefined();
+        expect(result.made).toEqual({ changed: expect.stringContaining("12345") });
         expect(ask).toHaveBeenCalledWith(expect.objectContaining({
             text: "Change work item 12345 in contoso/Web App:\n\n{\n  \"System.State\": \"Resolved\",\n  \"System.AssignedTo\": \"ana@contoso.com\"\n}"
         }));

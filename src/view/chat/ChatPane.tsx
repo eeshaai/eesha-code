@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { LogLine, RuntimeCommand, TurnChanges } from "../../core/models/run";
-import type { BackgroundItem, PromptRef, SavedAnswerRow, SentToolSelection, ToChatHost, ToChatView, ToolsetChoice } from "../../shared/chatMessages";
+import type { BackgroundItem, MadeItem, PromptRef, SavedAnswerRow, SentToolSelection, ToChatHost, ToChatView, ToolsetChoice } from "../../shared/chatMessages";
 import type { SentFile } from "../../shared/composeFiles";
 import type { ComposeHandover, ComposeTools } from "../ChatView";
 import type { ToolTextAsk } from "./toolKinds";
@@ -184,6 +184,9 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
     /** This chat's wakeups waiting and jobs running - the drawer's Jobs tab, or a strip above the message box. */
     const [background, setBackground] = useState<BackgroundItem[]>([]);
 
+    /** What this chat's connector writes made - the footer's list. */
+    const [made, setMade] = useState<MadeItem[]>([]);
+
     /** The Handover window opened from the footer's context popup. */
     const [handoverOpen, setHandoverOpen] = useState(false);
 
@@ -277,6 +280,7 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
                 setAddedFiles(undefined);
                 setSaved(undefined);
                 setBackground([]);
+                setMade([]);
             }
 
             // The chat on screen: the page keeps its id in the address.
@@ -337,6 +341,9 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
 
             else if (message.type === "background")
                 setBackground(message.items);
+
+            else if (message.type === "made")
+                setMade(message.items);
 
             // Sent when the list is opened, and again after a removal.
             else if (message.type === "savedAnswers")
@@ -589,6 +596,7 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
                 <ChatFooter
                     entries={entries}
                     background={background}
+                    made={made}
                     context={sessionUsage.context}
                     session={sessionUsage.session}
                     sessionModels={sessionUsage.sessionModels}

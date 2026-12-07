@@ -13,6 +13,7 @@ import * as path from "path";
  *   state.json         saved picks, chat names, the Permissions level per runtime
  *   permissions.json   the answers saved from permission cards
  *   sessions/<id>.json the folders each chat works in
+ *   made/<id>.json     what each chat's connector writes made - see sessionMade.ts
  *   events/            the chats themselves (the engine's own layout)
  *   models/            the model lists the pickers show
  *   cache/connectors.json  the lists the connectors keep - see connectors/cache.ts

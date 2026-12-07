@@ -3,7 +3,7 @@ import type { SavedAnswer } from "../core/models/permissionCard";
 import type { AskPermission, TurnChanges } from "../core/models/run";
 import type { PluginHost } from "../core/plugins/PluginHost";
 import type { AiPick } from "../sdd/config/sddConfig";
-import type { BackgroundAction, BackgroundItem, ToChatView } from "../shared/chatMessages";
+import type { BackgroundAction, BackgroundItem, MadeItem, ToChatView } from "../shared/chatMessages";
 import type { FileMatch, PathMatch } from "../shared/composeFiles";
 import type { AiChoiceEnv } from "./aiChoice";
 import type { ChatController } from "./ChatController";
@@ -162,6 +162,9 @@ export interface ChatHost {
      * chat was sent. Nothing: none is.
      */
     backgroundItems?(): BackgroundItem[];
+
+    /** What this chat's connector writes made - the footer's list. Nothing: this host keeps none. */
+    madeItems?(): MadeItem[];
 
     backgroundAct?(action: BackgroundAction, id: string): void;
 

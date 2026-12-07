@@ -1,7 +1,8 @@
 import React from "react";
 
 import type { AccountUsage, ContextUsage, ModelSpend, Spend } from "../../core/models/run";
-import type { BackgroundItem } from "../../shared/chatMessages";
+import type { BackgroundItem, MadeItem, MadeKind } from "../../shared/chatMessages";
+import { startAgoText } from "../start/startText";
 import type { LogEntry } from "../templates/logEntry";
 import { contextPanel, type ContextCompact } from "../ChatView";
 import { dueText } from "./BackgroundStrip";
@@ -9,8 +10,9 @@ import { contextPercent, hasSpent, latestMcp, mcpWord, spentText, turnSpends, us
 import { Button, FooterItem, FooterMeter, FooterSep, UiIcon, UsageRow, UsageTable } from "../ui";
 
 /*
- * The chat's own items in the page's footer, on its right: what this
- * session is running in the background, how full its context is, what it
+ * The chat's own items in the page's footer, on its right: the new
+ * things this session's connector writes made (pull requests, issues,
+ * build runs...), what this session is running in the background, how full its context is, what it
  * has used, and its MCP servers when one of them failed. The page draws
  * them into the footer (see ChatPane's `side.footer`); the rest of the
  * footer is the page's.
@@ -42,9 +44,22 @@ export function wakeText(at: number, now: number): string {
     return dueText(at, now).replace(/^at /, "");
 }
 
+/** How the made list names each kind. */
+export const MADE_WORD: Record<MadeKind, string> = {
+    pull: "Pull request",
+    issue: "Issue",
+    release: "Release",
+    workItem: "Work item",
+    build: "Build",
+    workflowRun: "Workflow run"
+};
+
 export interface ChatFooterProps {
 
     entries: readonly LogEntry[];
+
+    /** What this session's connector writes made, oldest first. */
+    made?: readonly MadeItem[];
 
     /** This chat's wakeups waiting and jobs running. */
     background: readonly BackgroundItem[];
@@ -83,7 +98,7 @@ export interface ChatFooterProps {
 
 export default function ChatFooter(props: ChatFooterProps) {
 
-    const { entries, background, context, session, sessionModels, accounts, showCost, compact, onHandover, onOpenContextFile, onSignInMcp, open, onOpen, jobsShown, onJobs } = props;
+    const { entries, made = [], background, context, session, sessionModels, accounts, showCost, compact, onHandover, onOpenContextFile, onSignInMcp, open, onOpen, jobsShown, onJobs } = props;
 
     const now = Date.now();
     const jobs = background.filter(item => item.kind === "job");
@@ -109,8 +124,41 @@ export default function ChatFooter(props: ChatFooterProps) {
     const hasBackground = jobs.length > 0 || wakeups.length > 0;
     const health = percent !== undefined || (turns.length > 0 && spent) || failed;
 
+    // Newest first: the one just made is the one looked for.
+    const madeShown = [...made].reverse();
+
     return (
         <>
+            {made.length
+                ? (
+                    <FooterItem
+                        label={`${made.length} ${made.length === 1 ? "thing" : "things"} this session made`}
+                        title="Pull requests, issues, builds and more that this session made"
+                        {...popupOf("made")}
+                        popup={{
+                            title: "Made in this session",
+                            fact: String(made.length),
+                            body: (
+                                <ul className="eesha-foot-list">
+                                    {madeShown.map(item => (
+                                        <li key={item.link}>
+                                            <span className="eesha-foot-list__note">{MADE_WORD[item.kind]}</span>
+                                            <a className="eesha-foot-list__name" href={item.link} target="_blank" rel="noreferrer" title={item.link}>{item.title}</a>
+                                            <span className="eesha-foot-list__note">
+                                                {startAgoText(item.at, now)}{item.changed ? `, changed ${startAgoText(item.changed, now)}` : ""}
+                                            </span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )
+                        }}>
+                        <UiIcon name="link" size="sm" />
+                    </FooterItem>
+                )
+                : null}
+
+            {made.length && (jobs.length || wakeups.length || health) ? <FooterSep /> : null}
+
             {jobs.length
                 ? (
                     <FooterItem

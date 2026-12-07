@@ -251,6 +251,30 @@ export interface BackgroundItem {
 }
 
 /**
+ * Something new a connector write of this chat made outside Eesha Code:
+ * a pull request, an issue, a build run... The footer lists them, so
+ * they are quick to find again. See server/sessionMade.ts.
+ */
+export interface MadeItem {
+
+    kind: MadeKind;
+
+    /** The pull request's title, the build's pipeline and number... */
+    title: string;
+
+    /** Where it is on the web. Also what tells two items apart. */
+    link: string;
+
+    /** When it was made, epoch ms. */
+    at: number;
+
+    /** When the session last changed it, epoch ms. Absent: not changed since it was made. */
+    changed?: number;
+}
+
+export type MadeKind = "pull" | "issue" | "release" | "workItem" | "build" | "workflowRun";
+
+/**
  * The strip's buttons: a wakeup's Run now and Cancel, a job's Output
  * and Stop.
  */
@@ -347,4 +371,7 @@ export type ToChatView =
     | { type: "refill"; text: string; files: { path: string; name?: string }[] }
 
     /** This chat's wakeups waiting and jobs running - the strip above the message box. Empty: no strip. */
-    | { type: "background"; items: BackgroundItem[] };
+    | { type: "background"; items: BackgroundItem[] }
+
+    /** What this chat's connector writes made, oldest first - the footer's list. Empty: no footer item. */
+    | { type: "made"; items: MadeItem[] };

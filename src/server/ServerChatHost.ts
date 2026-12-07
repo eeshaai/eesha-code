@@ -13,7 +13,7 @@ import type { ChatHost, ChatNotice, ChatPermissions, PhaseOwner } from "../chat/
 import type { ChatStore } from "../chat/chatStore";
 import { levelGate } from "../chat/permissionLevels";
 import type { Background, CommandVerdict } from "./background/Background";
-import type { BackgroundAction, BackgroundItem, ChatSpecLink } from "../shared/chatMessages";
+import type { BackgroundAction, BackgroundItem, ChatSpecLink, MadeItem } from "../shared/chatMessages";
 import type { FileMatch, PathMatch } from "../shared/composeFiles";
 import { type Connectors } from "./connectors/Connectors";
 import { foundOnly } from "./doctor";
@@ -27,6 +27,7 @@ import { eeshaPath } from "./paths";
 import { KEEP_FOLDER, type PromptRequest, type ToPage, workspaceKey } from "./protocol";
 import { readSession, rememberFolders, SavedSession, sessionBranchOf, writeSession } from "./sessions";
 import { workspaceByKey } from "./workspaces";
+import { readMade } from "./sessionMade";
 import { closedText } from "./worktrees";
 import type { WorktreeSetups } from "./worktreeSetup";
 import { ownSkills, pathReferences, plugins, searchFiles, searchPaths, sessionToolHooks, sessions, workItemLink } from "./serverChatHost/sessionSetup";
@@ -414,6 +415,11 @@ export class ServerChatHost implements ChatHost {
     /** See backgroundItems in serverChatHost/chatBackground.ts. */
     backgroundItems(): BackgroundItem[] {
         return backgroundItems(this);
+    }
+
+    /** What this chat's connector writes made - see sessionMade.ts. */
+    madeItems(): MadeItem[] {
+        return this.chat ? readMade(this.chat.chatId) : [];
     }
 
     /** See backgroundAct in serverChatHost/chatBackground.ts. */

@@ -536,7 +536,14 @@ const GITHUB_ACTIONS: GithubSourceModule = {
                     body: { ref, ...(args.inputs ? { inputs: args.inputs } : {}) }
                 });
 
-                return { started: true, workflow: workflowFile(workflow), ref, note: "GitHub does not give the new run's id. List the newest runs with gh_list_workflow_runs to find it." };
+                // GitHub gives no id for the new run, so the link is the workflow's page of runs.
+                return {
+                    started: true,
+                    workflow: workflowFile(workflow),
+                    ref,
+                    link: `https://github.com/${repo}/actions/workflows/${enc(workflowFile(workflow))}`,
+                    note: "GitHub does not give the new run's id. List the newest runs with gh_list_workflow_runs to find it."
+                };
             }
         }),
 
