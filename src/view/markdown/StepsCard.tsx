@@ -46,7 +46,7 @@ export function StepsCard({ text, meta }: { text: string; meta?: string }) {
     // No step yet - the AI has only started writing - or none at all:
     // the text as it is.
     if (!count)
-        return <Markdown expandableDiagrams={false}>{text}</Markdown>;
+        return <Markdown>{text}</Markdown>;
 
     const done = new Set(state.done);
     const current = Math.min(state.current, count - 1);
@@ -105,7 +105,7 @@ export function StepsCard({ text, meta }: { text: string; meta?: string }) {
                 </div>
                 {isOpen && (
                     <div className="steps-card__body">
-                        {step.body && <Markdown expandableDiagrams={false}>{step.body}</Markdown>}
+                        {step.body && <Markdown>{step.body}</Markdown>}
                         <div className="steps-card__acts">
                             {!ticked && (
                                 <Button type="button" size="sm" variant="primary" onClick={() => next(true)}>
@@ -202,7 +202,7 @@ export function StepsCard({ text, meta }: { text: string; meta?: string }) {
             <Progress className="steps-card__bar" size="xs" value={done.size} max={count} />
             {list.intro && (
                 <div className="steps-card__intro">
-                    <Markdown expandableDiagrams={false}>{list.intro}</Markdown>
+                    <Markdown>{list.intro}</Markdown>
                 </div>
             )}
             <ol className="steps-card__list">{rows}</ol>

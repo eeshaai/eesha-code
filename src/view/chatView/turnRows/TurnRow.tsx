@@ -127,7 +127,7 @@ export const TurnRow = memo(function TurnRow({ turn, named, stamped, askLive, ca
                                 text={turn.text}
                                 summary={thinkingSummary(turn.text, turn.live === true)}
                                 live={turn.live}
-                                renderText={text => <div className="md-body"><Markdown expandableDiagrams={false}>{text}</Markdown></div>} />
+                                renderText={text => <div className="md-body"><Markdown>{text}</Markdown></div>} />
                         )
                         : turn.shape === "user" || turn.shape === "ai"
                             ? (
@@ -145,7 +145,7 @@ export const TurnRow = memo(function TurnRow({ turn, named, stamped, askLive, ca
                                     renderText={text => (
                                         // Web links open in a new tab; file paths and file links open the file.
                                         <OpenFileContext.Provider value={{ open: onOpenFile }}>
-                                            <Markdown expandableDiagrams={false}>{text}</Markdown>
+                                            <Markdown>{text}</Markdown>
                                         </OpenFileContext.Provider>
                                     )}
                                     onRerun={onRerun}
