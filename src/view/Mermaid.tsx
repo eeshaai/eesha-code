@@ -346,14 +346,26 @@ export function Mermaid({ code, expandable = true }: { code: string; expandable?
                     </div>
 
                     {/* A click on empty space closes - but not the end
-                        of a pan, and not a click on the diagram. */}
+                        of a pan, and not a click on the diagram.
+
+                        The element is looked up under the pointer, not
+                        taken from the event: the stage holds the pointer
+                        while it is pressed (for the drag), so the click
+                        is reported on the stage even over a shape.
+
+                        The SVG fills the whole stage, so a click on the
+                        SVG itself, not on a shape inside it, is empty
+                        space. */}
                     <div
                         className="mermaid-overlay__stage"
                         ref={stage}
                         {...pan}
                         onClick={event => {
 
-                            if (!dragged.current && (event.target as Element).closest("svg") === null)
+                            const target = document.elementFromPoint(event.clientX, event.clientY);
+                            const empty = target === null || target.closest("svg") === null || target.tagName.toLowerCase() === "svg";
+
+                            if (!dragged.current && empty)
                                 setExpanded(false);
                         }}>
 

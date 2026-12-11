@@ -206,15 +206,17 @@
         cursor: grabbing;
     }
 
-    // A definite width, not max-width: an <svg width="100%"> has no
-    // intrinsic width of its own, so a shrink-to-fit box would hand it the
-    // 300px default and the expanded copy would come out smaller than the
-    // inline one.
+    // The box fills the whole stage, width and height. The SVG inside
+    // fills the box and keeps its own shape, so a wide diagram fits the
+    // width and a tall one fits the height - either way all of it shows
+    // at 100%. Sizing by width alone made a tall diagram taller than the
+    // panel.
     //
     // The origin is the box's own corner - the zoom arithmetic is written
     // in those coordinates.
     & .mermaid-overlay__svg {
         width: 100%;
+        height: 100%;
         transform-origin: 0 0;
         cursor: default;
     }
@@ -231,10 +233,14 @@
     // Mermaid writes its natural width as an inline `max-width` on the SVG,
     // which is the one thing stopping it from using the room the overlay
     // just gave it. An inline style yields to nothing else.
+    //
+    // Mermaid sets a viewBox and no preserveAspectRatio, so the drawing
+    // scales to fit inside this box without stretching, centred.
     & .mermaid-overlay__svg svg {
+        display: block;
         max-width: none !important;
         width: 100%;
-        height: auto;
+        height: 100%;
     }
 
     // Set apart from the zoom controls it sits beside - it is the one
