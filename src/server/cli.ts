@@ -2,6 +2,7 @@ import { spawn, spawnSync } from "child_process";
 import * as fs from "fs";
 import * as http from "http";
 import * as path from "path";
+import * as readline from "readline";
 
 import { findCli, installHint, signedInAs, startSignIn } from "./connectors/cliAuth";
 import { ADO_SOURCES, CONNECTOR_IDS, GITHUB_SOURCES, readConnectors, saveConnector, type ConnectorId } from "./connectors/config";
@@ -22,8 +23,8 @@ import { packageVersion } from "./version";
  * The `eesha` command.
  *
  *   eesha start [--no-open]  starts the server in the background and opens the page in an app window
- *   eesha stop               stops it - every turn in flight is stopped too
- *   eesha restart [--open] [--force]  stops it and starts it again; refuses while a turn runs or a background job runs, unless --force
+ *   eesha stop [--force]     stops it; while a turn or a background job runs, asks first, unless --force
+ *   eesha restart [--open] [--force]  stops it and starts it again; while a turn or a background job runs, asks first, unless --force
  *   eesha status             says whether it runs, and prints the link again
  *   eesha open [folder]      opens the page in an app window; with a folder, File explorer opened down to it
  *   eesha run                runs the server in this terminal; Ctrl+C stops it
@@ -37,11 +38,12 @@ import { packageVersion } from "./version";
 const USAGE = `Eesha Code - a session with AI coding agents in its own window.
 
   eesha start [--no-open]  Start the server in the background and open the page.
-  eesha stop               Stop the server. A turn still running is stopped.
+  eesha stop [--force]     Stop the server. While a session works or a background
+                           job runs, asks first, unless --force.
   eesha restart [--open] [--force]
                            Stop the server and start it again. Open tabs reconnect.
-                           Refuses while a session works or a background job
-                           runs, unless --force.
+                           While a session works or a background job runs,
+                           asks first, unless --force.
   eesha status             Say whether the server runs, and print its link.
   eesha open [folder]      Open the page in its own window. With a folder: open
                            File explorer at that folder, to read its files
@@ -282,7 +284,72 @@ async function start(open: boolean): Promise<number> {
     return 1;
 }
 
-async function stop(): Promise<number> {
+/** A yes or no typed in this terminal. No when nobody can answer (not a terminal). */
+function askYes(question: string): Promise<boolean> {
+
+    if (!process.stdin.isTTY)
+        return Promise.resolve(false);
+
+    const lines = readline.createInterface({ input: process.stdin, output: process.stdout });
+
+    return new Promise(resolve => lines.question(`${question} [y/N] `, answer => {
+
+        lines.close();
+        resolve(/^y(es)?$/i.test(answer.trim()));
+    }));
+}
+
+/**
+ * Before `stop` or `restart`: when sessions work or background jobs run,
+ * says so and asks whether to go on. True to go on. `--force` goes on
+ * without asking. With no terminal to ask in, it does not go on.
+ */
+async function goOnWhileBusy(key: string, action: "stop" | "restart", force: boolean): Promise<boolean> {
+
+    const found = await running(key);
+
+    const working = found ? found.working + (found.specsWorking ?? 0) : 0;
+    const jobs = found?.jobs ?? 0;
+
+    if (!working && !jobs)
+        return true;
+
+    const parts = [
+        ...(working ? [`${working} session(s) are working`] : []),
+        ...(jobs ? [`${jobs} background job(s) are running`] : [])
+    ];
+
+    const busy = `${parts.join(" and ")}. ${action === "stop" ? "Stopping" : "Restarting"} ends them.`;
+
+    if (force) {
+
+        console.log(`--force: ${busy}`);
+
+        return true;
+    }
+
+    console.log(busy);
+
+    if (await askYes(`Do you still want to ${action}?`))
+        return true;
+
+    console.log(process.stdin.isTTY ? "Not done." : `Not done. To ${action} anyway: eesha ${action} --force`);
+
+    return false;
+}
+
+async function stop(force: boolean): Promise<number> {
+
+    const key = ensureKey();
+
+    if (!await goOnWhileBusy(key, "stop", force))
+        return 1;
+
+    return stopNow();
+}
+
+/** Stops the server with no question asked. */
+async function stopNow(): Promise<number> {
 
     const key = ensureKey();
 
@@ -333,7 +400,7 @@ async function stop(): Promise<number> {
 /**
  * Stops the server and starts it again - after a settings.json change, say.
  * Open tabs reconnect by themselves, so no new tab unless `open`. A turn in
- * flight or a background job running would be stopped, so it refuses then
+ * flight or a background job running would be stopped, so it asks first
  * unless `force`. A server that
  * does not answer is ended by `stop` the same way.
  */
@@ -341,43 +408,14 @@ async function restart(open: boolean, force: boolean): Promise<number> {
 
     const key = ensureKey();
 
-    const found = await running(key);
-
-    const working = found ? found.working + (found.specsWorking ?? 0) : 0;
-
-    if (working > 0) {
-
-        if (!force) {
-
-            console.error(`${working} session(s) are working. A restart stops their turns.`);
-            console.error("Wait for them to finish, or restart anyway with: eesha restart --force");
-
-            return 1;
-        }
-
-        console.log(`--force: stopping the turns of ${working} working session(s).`);
-    }
-
-    const jobs = found?.jobs ?? 0;
-
-    if (jobs > 0) {
-
-        if (!force) {
-
-            console.error(`${jobs} background job(s) are running. A restart stops them, and they do not finish.`);
-            console.error("Wait for them to end, or restart anyway with: eesha restart --force");
-
-            return 1;
-        }
-
-        console.log(`--force: stopping ${jobs} background job(s).`);
-    }
+    if (!await goOnWhileBusy(key, "restart", force))
+        return 1;
 
     if (!readServerFile())
         console.log("Not running - starting it.");
     else {
 
-        const stopped = await stop();
+        const stopped = await stopNow();
 
         if (stopped !== 0)
             return stopped;
@@ -600,7 +638,7 @@ async function main(): Promise<number> {
             return start(!rest.includes("--no-open"));
 
         case "stop":
-            return stop();
+            return stop(rest.includes("--force"));
 
         case "restart":
             return restart(rest.includes("--open"), rest.includes("--force"));

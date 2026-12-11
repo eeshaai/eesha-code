@@ -35,11 +35,22 @@ export function useUpdate(addToast: (text: string) => void) {
 
         setBuilding(true);
 
-        const answer = await bridge.request(API.updateStart, {}).catch((error: Error) => ({ problem: error.message }));
+        const ask = (force: boolean) => bridge.request<{ busy?: boolean }>(API.updateStart, force ? { force: true } : {})
+            .catch((error: Error) => ({ problem: error.message, busy: false }));
+
+        let answer = await ask(false);
+
+        // Sessions work or background jobs run: the restart would stop them, so ask first.
+        if (answer.busy && answer.problem && confirm(`${answer.problem}\n\nDo you still want to build and restart?`))
+            answer = await ask(true);
 
         if (answer.problem) {
 
             setBuilding(false);
+
+            // A no to the question above is not a problem to show.
+            if (answer.busy)
+                return;
 
             return addToast(answer.problem);
         }

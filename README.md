@@ -78,8 +78,8 @@ Run `eesha doctor` to see which of these programs are on your machine, and how t
 1. `eesha start` - starts the server in the background and opens the page in its own window: Chrome, or Edge when Chrome is not installed, with no address bar and no tabs. With neither, the page opens in the default browser. With Settings › General › Open pages in set to Browser tab, it opens in the default browser instead. `--no-open` only prints the link.
 2. `eesha status` - says whether it runs, and prints the link again.
 3. `eesha open` - opens the page, in its own window as `eesha start` does. `eesha open <folder>` opens File explorer at that folder instead, to read its files with no session; it starts the server first when it is not running. The open-folder icon in the footer, right after Recent, opens File explorer too, in a new app window, starting at the drives (3.14).
-4. `eesha stop` - stops it. A turn still running is stopped, and so is a background job (3.12).
-5. `eesha restart` - stops it and starts it again; open tabs reconnect. It refuses while a session works or a background job runs, unless you add `--force`. `--open` also opens the page.
+4. `eesha stop` - stops it. While a session works or a background job runs (3.12), it says so and asks whether to stop anyway; they end if you say yes. `--force` skips the question.
+5. `eesha restart` - stops it and starts it again; open tabs reconnect. While a session works or a background job runs, it asks first, the same as `eesha stop`. `--force` skips the question. `--open` also opens the page.
 6. `eesha run` - runs it in this terminal instead, logging there too. Ctrl+C stops it.
 7. `eesha doctor` - says which runtimes' programs are on this machine (see section 2), and whether `rg` is on PATH for the "@" file search.
 8. `eesha connect ado` or `eesha connect github` - connects a connector from the terminal (see 3.6). It signs you in through `az` or `gh` first if needed. If nothing is saved for that connector yet, it puts in reach what this folder's git remotes point to, with every source on Read.
@@ -434,7 +434,7 @@ Click the version in the footer. It does one of two things:
 1. **Installed from npm:** it asks npm for the newest version, using your own npm settings (so a work registry or proxy is used). If there is a newer one, the window shows **Upgrade to X**. On click the server stops, `npm install -g @eeshaai/code@X` runs, and Eesha Code starts again on the same port. If the install fails, the version npm left in place is started again and the page says so.
 2. **Built from source** (also a copy made with `npm link`): one click runs `npm run build` in the Eesha Code folder and restarts the server. No window, no question. If the build fails, the old server keeps running and a notice shows the end of the build output. There is no `git pull`: it builds what is on disk.
 
-Either way the update is refused while a session is working or a background job runs (3.12); stop it or let it finish first. The page reloads by itself when the server is back, and a notice says what happened. npm is only asked when you click; nothing is checked at startup.
+Either way, while a session is working or a background job runs (3.12), it says so and asks whether to go on. Say yes and those turns and jobs are stopped by the restart. The page reloads by itself when the server is back, and a notice says what happened. npm is only asked when you click; nothing is checked at startup.
 
 ### 3.10 Keyboard shortcuts
 
@@ -542,7 +542,7 @@ The agent can run a long command in the background and end its turn, and it can 
    4. What it prints goes to `~/.eesha/scratch/<session id>/jobs/<job id>.log`, up to 10 MB. The agent can read it while the job runs.
    5. When it ends, the chat is sent a message with the exit code and the last 40 lines, with colour codes taken out. The agent carries on from there in a new turn.
    6. You (Stop in the strip, below) or the agent can stop a job. A stopped job sends nothing.
-   7. **Jobs end when Eesha Code stops.** `eesha stop` stops them. `eesha restart` and an update (3.9) refuse while a job runs. The next start writes in each chat that its job did not finish, and does not wake the chat.
+   7. **Jobs end when Eesha Code stops.** `eesha stop`, `eesha restart` and an update (3.9) ask first while a job runs, and stop it if you say yes. The next start writes in each chat that its job did not finish, and does not wake the chat.
 3. **A wakeup** is a message the agent writes now, sent into its own chat later: "check the pull request's checks in 20 minutes", "try the deploy again at 14:30".
    1. From 1 minute to 7 days ahead, on this computer's clock. At most 5 wait in a session at once.
    2. Setting one asks you nothing. The chat shows a line, and the strip has Cancel. To be asked each time, put `"askBeforeWakeups": true` in Eesha Code's block of settings.json (section 4). Then, with no tab showing the session, a wakeup is refused.

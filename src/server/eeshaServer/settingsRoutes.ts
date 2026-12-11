@@ -280,7 +280,7 @@ export async function settingsRoutes(server: EeshaServer, response: http.ServerR
             return sendJson(response, 200, await checkForUpdate());
 
         case API.updateStart:
-            return upgrade(server, response, body.version);
+            return upgrade(server, response, body.version, body.force);
     }
 }
 
@@ -293,26 +293,28 @@ export function recentUpgrade(server: EeshaServer): UpgradedView | undefined {
 }
 
 /**
- * A click on the footer's version (see update.ts). Refused while a
- * session works - the restart would end its turn.
+ * A click on the footer's version (see update.ts). While a session
+ * works or a background job runs, it is not done: the answer has
+ * `busy` and says what runs, and the page asks the person. Sent again
+ * with `force`, it goes ahead - the restart ends those turns and jobs.
  *
  * From source: `npm run build` while this server still runs - a
  * failed build leaves it running - then it restarts itself.
  * From npm: a helper is started and this server stops; the helper
  * installs `version` and starts Eesha Code again.
  */
-export async function upgrade(server: EeshaServer, response: http.ServerResponse, version: unknown): Promise<void> {
+export async function upgrade(server: EeshaServer, response: http.ServerResponse, version: unknown, force: unknown): Promise<void> {
 
     const working = [...server.chats].filter(entry => entry.controller.working).length + server.sdd.working;
-
-    if (working)
-        return sendJson(response, 409, { problem: `${working === 1 ? "A session is" : `${working} sessions are`} working. Stop ${working === 1 ? "it" : "them"} or let ${working === 1 ? "it" : "them"} finish, then upgrade.` });
 
     // The restart stops every background job.
     const jobs = server.background.jobsRunning();
 
-    if (jobs)
-        return sendJson(response, 409, { problem: `${jobs === 1 ? "A background job is" : `${jobs} background jobs are`} running. Stop ${jobs === 1 ? "it" : "them"} or let ${jobs === 1 ? "it" : "them"} finish, then upgrade.` });
+    if ((working || jobs) && force !== true)
+        return sendJson(response, 409, { busy: true, problem: busyText(working, jobs) });
+
+    if (working || jobs)
+        logger.info(`Eesha Code: upgrading anyway - ${busyText(working, jobs)}`);
 
     if (server.upgrading)
         return sendJson(response, 409, { problem: "An upgrade already runs." });
@@ -364,6 +366,17 @@ export async function upgrade(server: EeshaServer, response: http.ServerResponse
     sendJson(response, 200, { ok: true });
 
     server.options.onStop();
+}
+
+/** What an upgrade would stop: "2 sessions are working and 1 background job is running. Upgrading stops them." */
+export function busyText(working: number, jobs: number): string {
+
+    const parts = [
+        ...(working ? [working === 1 ? "1 session is working" : `${working} sessions are working`] : []),
+        ...(jobs ? [jobs === 1 ? "1 background job is running" : `${jobs} background jobs are running`] : [])
+    ];
+
+    return `${parts.join(" and ")}. Upgrading stops ${working + jobs === 1 ? "it" : "them"}.`;
 }
 
 /** The chats this server holds, by id, and the scratch folders they use - never counted as left over. */

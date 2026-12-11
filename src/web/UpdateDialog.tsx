@@ -18,6 +18,8 @@ import { bridge } from "./bridge";
 type Step =
     | { at: "checking" }
     | { at: "checked"; view: UpdateCheckView; problem?: string }
+    /** Sessions work or background jobs run: the server said what, and the person decides. */
+    | { at: "busy"; view: UpdateCheckView; text: string }
     | { at: "working"; view: UpdateCheckView }
     | { at: "restarting"; view: UpdateCheckView };
 
@@ -42,12 +44,15 @@ export default function UpdateDialog({ onClose, onStarted }: {
         return () => { live = false; };
     }, []);
 
-    const start = async (view: UpdateCheckView) => {
+    const start = async (view: UpdateCheckView, force = false) => {
 
         setStep({ at: "working", view });
 
-        const answer = await bridge.request(API.updateStart, { version: view.latest })
-            .catch((error: Error) => ({ problem: error.message }));
+        const answer = await bridge.request<{ busy?: boolean }>(API.updateStart, { version: view.latest, ...(force ? { force: true } : {}) })
+            .catch((error: Error) => ({ problem: error.message, busy: false }));
+
+        if (answer.busy && answer.problem)
+            return setStep({ at: "busy", view, text: answer.problem });
 
         if (answer.problem)
             return setStep({ at: "checked", view, problem: answer.problem });
@@ -85,6 +90,8 @@ export default function UpdateDialog({ onClose, onStarted }: {
             lines.push(<p key="working">Stopping Eesha Code to install…</p>);
         else if (step.at === "restarting")
             lines.push(<p key="restarting">Eesha Code stopped and is installing {view.latest}, then it starts again - this page reloads by itself when it is back. If it does not come back, run <code>eesha status</code>.</p>);
+        else if (step.at === "busy")
+            lines.push(<p key="busy"><b>{step.text}</b> Do you still want to upgrade?</p>);
         else {
 
             if (step.problem)
@@ -98,6 +105,8 @@ export default function UpdateDialog({ onClose, onStarted }: {
 
         if (step.at === "checked" && hasNewer)
             action = <Button type="button" variant="primary" size="sm" onClick={() => void start(view)}>Upgrade to {view.latest}</Button>;
+        else if (step.at === "busy")
+            action = <Button type="button" variant="danger" size="sm" onClick={() => void start(view, true)}>Upgrade anyway</Button>;
     }
 
     return (
