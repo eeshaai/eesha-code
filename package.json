@@ -1,6 +1,6 @@
 {
   "name": "@eeshaai/code",
-  "version": "3.3.0",
+  "version": "3.4.0",
   "description": "A chat with AI coding agents in its own window, served by a small server on your own machine. Claude, Copilot, Kiro and more.",
   "license": "SEE LICENSE IN LICENSE.md",
   "author": "Santosh Jallapuram",
