@@ -9,6 +9,7 @@ import {
     AcpEventTranslator, AcpSessionUpdate, acpFailureReason
 } from "../AcpProvider";
 import { ACP_EXTENSIONS, AcpExtension, extensionsFor } from "../acpExtensions";
+import { describeCompaction } from "../acpProvider/eventTranslator";
 import { UNNAMED_SUBAGENT } from "../acpSubagents";
 import { claudeCliExtension } from "../claudeCliAcpExtension";
 import { kiroV3Extension, readKiroV3Info } from "../kiroV3AcpExtension";
@@ -924,6 +925,169 @@ describe("the end of an ACP turn", () => {
         expect(events).toEqual([
             expect.objectContaining({ kind: "error", message: "the agent went away" })
         ]);
+    });
+});
+
+describe("compaction and sign-in over ACP", () => {
+
+    /** A connection whose agent answers `auth/status` with `status`, counting each ask. */
+    function signInConnection(status: unknown): { connection: AcpConnection; asked: string[] } {
+
+        const asked: string[] = [];
+        const { connection } = fakeConnection();
+
+        const agent: AcpAgentContext = {
+            ...connection.agent,
+            request: (async (method: string) => {
+
+                asked.push(method);
+
+                if (method === "auth/status")
+                    return status;
+
+                throw new Error("not needed here");
+            }) as AcpAgentContext["request"]
+        };
+
+        return { connection: { ...connection, agent }, asked };
+    }
+
+    function sessionOn(active: AcpActiveSession, connection: AcpConnection): AcpAgentSession {
+
+        return new AcpAgentSession(fakeChild() as never, connection, connection.agent, active, undefined);
+    }
+
+    it("shows a compaction as the lines the other runtimes use, each status once, and no line for its summary", async () => {
+
+        const fake = fakeActiveSession();
+        const { connection } = fakeConnection();
+        const s = session(fake.session, connection);
+
+        const events: AgentEvent[] = [];
+        s.on(e => events.push(e));
+
+        const waiting = s.sendAndWait({ prompt: "go" });
+
+        fake.push({ kind: "session_update", update: { sessionUpdate: "compaction_update", compactionId: "c1", status: "in_progress" } as AcpSessionUpdate });
+        fake.push({ kind: "session_update", update: { sessionUpdate: "compaction_summary_chunk", compactionId: "c1", content: { type: "text", text: "We talked." } } as AcpSessionUpdate });
+        fake.push({ kind: "session_update", update: { sessionUpdate: "compaction_update", compactionId: "c1", status: "completed" } as AcpSessionUpdate });
+        fake.push({ kind: "session_update", update: { sessionUpdate: "compaction_update", compactionId: "c1", status: "completed" } as AcpSessionUpdate });
+
+        fake.resolvePrompt({ stopReason: "end_turn" });
+
+        await waiting;
+
+        expect(events.filter(e => e.name.startsWith("compaction")).map(e => [e.kind, (e as { text?: string }).text, (e as { progress?: boolean }).progress ?? false])).toEqual([
+            ["notice", "The agent is compacting the conversation.", true],
+            ["notice", "Conversation compacted.", false]
+        ]);
+    });
+
+    it("reports a failed compaction as an error that says why", () => {
+
+        expect(describeCompaction({ sessionUpdate: "compaction_update", status: "failed", error: "window too small" } as AcpSessionUpdate))
+            .toMatchObject({ kind: "error", message: "Compaction failed: window too small" });
+
+        expect(describeCompaction({ sessionUpdate: "compaction_update", status: "failed" } as AcpSessionUpdate))
+            .toMatchObject({ kind: "error", message: "Compaction failed: no reason given." });
+
+        expect(describeCompaction({ sessionUpdate: "compaction_update", status: "cancelled" } as AcpSessionUpdate))
+            .toMatchObject({ kind: "notice", text: "Compaction was cancelled." });
+
+        expect(describeCompaction({ sessionUpdate: "compaction_update", status: "paused" } as AcpSessionUpdate)).toBeUndefined();
+    });
+
+    it("asks an agent that has auth/status at the first message, and shows its account", async () => {
+
+        const fake = fakeActiveSession();
+        const { connection, asked } = signInConnection({ state: "authenticated", accounts: [{ label: "Claude Max", active: true }] });
+        const s = sessionOn(fake.session, connection);
+
+        s.authStatus = true;
+
+        const events: AgentEvent[] = [];
+        s.on(e => events.push(e));
+
+        expect(asked).toEqual([]);
+
+        const waiting = s.sendAndWait({ prompt: "go" });
+
+        fake.resolvePrompt({ stopReason: "end_turn" });
+
+        await waiting;
+
+        await vi.waitFor(() => expect(events.filter(e => "account" in e && e.account !== undefined)).toHaveLength(1));
+
+        expect(asked).toEqual(["auth/status"]);
+        expect(events.find(e => "account" in e && e.account !== undefined)).toMatchObject({
+            name: "auth/status",
+            kind: "notice",
+            progress: true,
+            text: "Account: Claude Max",
+            account: { rows: [{ key: "Account", value: "Claude Max" }] }
+        });
+    });
+
+    it("does not ask an agent that does not have auth/status", async () => {
+
+        const fake = fakeActiveSession();
+        const { connection, asked } = signInConnection({ state: "authenticated" });
+        const s = sessionOn(fake.session, connection);
+
+        const waiting = s.sendAndWait({ prompt: "go" });
+
+        fake.resolvePrompt({ stopReason: "end_turn" });
+
+        await waiting;
+
+        expect(asked).toEqual([]);
+    });
+
+    it("lets a failed ask pass without a line", async () => {
+
+        const fake = fakeActiveSession();
+        const { connection } = fakeConnection();
+        const s = sessionOn(fake.session, connection);
+
+        s.authStatus = true;
+
+        const events: AgentEvent[] = [];
+        s.on(e => events.push(e));
+
+        const waiting = s.sendAndWait({ prompt: "go" });
+
+        fake.resolvePrompt({ stopReason: "end_turn" });
+
+        await waiting;
+
+        expect(events.filter(e => ("account" in e && e.account !== undefined) || e.kind === "error")).toEqual([]);
+    });
+
+    it("shows a sign-in change once the first message went out, not before", async () => {
+
+        const fake = fakeActiveSession();
+        const { connection } = fakeConnection();
+        const s = sessionOn(fake.session, connection);
+
+        const events: AgentEvent[] = [];
+        s.on(e => events.push(e));
+
+        s.authStatusChanged({ state: "unauthenticated" });
+
+        expect(events).toEqual([]);
+
+        const waiting = s.sendAndWait({ prompt: "go" });
+
+        fake.resolvePrompt({ stopReason: "end_turn" });
+
+        await waiting;
+
+        s.authStatusChanged({ state: "unauthenticated" });
+
+        expect(events.filter(e => "account" in e && e.account !== undefined)).toEqual([expect.objectContaining({
+            name: "auth/status_update",
+            text: "Sign-in: Not signed in - sign in to the agent before you start"
+        })]);
     });
 });
 

@@ -429,6 +429,11 @@
           "description": "Offer a fake runtime that calls no model and costs nothing. It writes sample drafts, asks one question and ticks tasks. For testing only. On, \"fake\" is added to the runtimes the pickers offer. Default: false.",
           "default": false
         },
+        "acpV2": {
+          "type": "boolean",
+          "description": "Talk ACP v2 to ACP agents that speak it (claude-agent-acp does). v2 is a preview that the ACP SDK says can change in any release. Other agents, and reopened chats, stay on ACP v1. For testing only. Default: false.",
+          "default": false
+        },
         "phase2": {
           "type": "boolean",
           "deprecationMessage": "Retired: worktrees, hooks, skills and machines are always on now. Eesha Code reads this line as nothing - you can delete it."

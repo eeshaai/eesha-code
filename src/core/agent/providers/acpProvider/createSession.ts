@@ -22,6 +22,9 @@ import { forwardableMcpServers, localMcpServers, startMcpFile } from "./mcpServe
 import { AcpAgentSession, takesImages } from "./agentSession";
 import { applyPermissionOption, gatedAcpAnswer, refusedWrite, turnedOffTool } from "./permissions";
 import { TERMINAL_OUTPUT_DELTA } from "./toolUpdates";
+import { COMPACTION_CAPABILITIES } from "./eventTranslator";
+import { AUTH_STATUS_UPDATE, offersAuthStatus } from "../acpAuthStatus";
+import { ACP_V2, loadSdkV2 } from "./acpV2";
 import { describeAcpSession, extraFolders, loadSession, offersLoad, prefaceOf, seconds, sessionSetupRequest, startTimesLine } from "./sessionStart";
 import type { AcpProvider } from "../AcpProvider";
 
@@ -29,7 +32,16 @@ import type { AcpProvider } from "../AcpProvider";
  * Starting a session with an ACP agent: the process, the connection, and everything the session does while it runs.
  */
 
-export async function createSession(provider: AcpProvider, config: AgentSessionConfig): Promise<AgentSession> {
+/**
+ * The ACP agents that answered a v2 `initialize` with v1, by id - asked
+ * for v1 straight away until Eesha Code restarts. See `acpV2.ts`.
+ */
+const SPEAKS_V1_ONLY = new Set<string>();
+
+/** A v2 start that the agent answered with another version. */
+class NotV2 extends Error {}
+
+export async function createSession(provider: AcpProvider, config: AgentSessionConfig, v1Only = false): Promise<AgentSession> {
 
     // When each start step ended - see `startTimesLine`.
     const startedAt = Date.now();
@@ -87,7 +99,11 @@ export async function createSession(provider: AcpProvider, config: AgentSessionC
     for (const value of mcpSecretValues(mcp))
         registerRawSecret(rawMasker, value);
 
-    const acp = await loadSdk();
+    // ACP v2 behind its flag, for a new chat only: v2 reopens a chat
+    // with `session/resume`, which `acpV2.ts` does not speak yet.
+    const v2 = settings.features?.acpV2 === true && !v1Only && !config.resume && !SPEAKS_V1_ONLY.has(provider.agentId);
+
+    const acp = v2 ? await loadSdkV2(appName()) : await loadSdk();
 
     const cwd = config.workingDirectory;
 
@@ -402,6 +418,9 @@ export async function createSession(provider: AcpProvider, config: AgentSessionC
                     return session.answerRequest(answer, params);
                 });
 
+        // The agent's sign-in changing - see `acpAuthStatus.ts`.
+        clientApp.onNotification(AUTH_STATUS_UPDATE, raw => raw, ({ params }) => session?.authStatusChanged(params));
+
         const connection = clientApp.connect(stream);
 
         child.once("exit", (code, signal) => connection.close(
@@ -425,7 +444,10 @@ export async function createSession(provider: AcpProvider, config: AgentSessionC
             { [TERMINAL_OUTPUT_DELTA]: true },
             ...extensions.map(extension => extension.clientMeta ?? {})) as Record<string, unknown>;
 
+        // Compaction as its own update, for every agent - see
+        // `describeCompaction`.
         const clientCapabilities = {
+            session: COMPACTION_CAPABILITIES,
             ...(ask ? { elicitation: ELICITATION_CAPABILITIES } : {}),
             ...(Object.keys(clientMeta).length ? { _meta: clientMeta } : {})
         };
@@ -436,6 +458,14 @@ export async function createSession(provider: AcpProvider, config: AgentSessionC
         });
 
         const answeredAt = Date.now();
+
+        if (v2) {
+
+            if (init.protocolVersion !== ACP_V2)
+                throw new NotV2(`it answered with ACP version ${String(init.protocolVersion)}`);
+
+            config.log?.(`Talking ACP v2 with '${provider.agentId}' - the acpV2 feature flag is on.`, "system");
+        }
 
         step = "session open";
 
@@ -590,6 +620,7 @@ export async function createSession(provider: AcpProvider, config: AgentSessionC
         if (instructionsGo === "preface" && !loaded)
             session.preface = prefaceOf(setup.instructions);
         session.takesImages = takesImages(init.agentCapabilities);
+        session.authStatus = offersAuthStatus(init.agentCapabilities);
         session.runsOn(model);
         session.noteForExtensions(ENGINE_FEATURES, settings.features);
         session.noteForExtensions(AGENT_CAPABILITIES, init.agentCapabilities);
@@ -607,6 +638,23 @@ export async function createSession(provider: AcpProvider, config: AgentSessionC
         // A session that never came into being has nobody to stop
         // the child process later.
         child.kill();
+
+        // A v2 start that failed before the agent answered `initialize`
+        // with v2: started again on v1, which is where every agent but
+        // claude-agent-acp is. A later failure is a real one.
+        if (v2 && (error instanceof NotV2 || step === `${provider.agentId} start`)) {
+
+            SPEAKS_V1_ONLY.add(provider.agentId);
+
+            // One line: the SDK's answer to a v1 `initialize` is a long
+            // list of what did not match.
+            config.log?.(
+                `'${provider.agentId}' did not start on ACP v2 (${clip(error instanceof Error ? error.message : String(error), VALUE_LIMIT)}). `
+                + "Starting it again on ACP v1.",
+                "system");
+
+            return createSession(provider, config, true);
+        }
 
         throw error;
     }

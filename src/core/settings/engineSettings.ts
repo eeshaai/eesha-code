@@ -253,7 +253,19 @@ export const FEATURE_FLAGS = {
      * or schedule fires, and the workspace page shows no Schedules card.
      * What is saved stays in ~/.eesha/background.json.
      */
-    backgroundTasks: "Let the AI wake its chat later or when a background command ends, and let a workspace run a message on a schedule."
+    backgroundTasks: "Let the AI wake its chat later or when a background command ends, and let a workspace run a message on a schedule.",
+
+    /**
+     * ACP v2 with an ACP agent that speaks it - see
+     * `acpProvider/acpV2.ts`. The ACP SDK calls v2 a preview that can
+     * change in any release, and the first version here covers a chat's
+     * turns only.
+     *
+     * Off by default. On, a new ACP session asks the agent for v2. An
+     * agent that answers with v1 is started again on v1, and Eesha Code
+     * remembers that until it restarts. A reopened chat always uses v1.
+     */
+    acpV2: "Talk ACP v2 to ACP agents that speak it (claude-agent-acp does). v2 is a preview that the ACP SDK says can change in any release. Other agents, and reopened chats, stay on ACP v1. For testing only."
 } as const;
 
 /** The `features:` section - every known flag, on or off. @see FEATURE_FLAGS */

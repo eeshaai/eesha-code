@@ -8,6 +8,7 @@ import { PROMPT, type AcpSessionMessage, type AcpSessionUpdate } from "./acpSdk"
 import { withLiveOutput, withToolName } from "./toolUpdates";
 import { AFTER_TURN_TIMEOUT_MS, CALL_INPUT_WAIT_MS, STOP_READ_WAIT_MS, withTimeout, type AcpAgentSession } from "./agentSession";
 import { guard } from "./sessionGuard";
+import { AUTH_STATUS, AUTH_STATUS_TIMEOUT_MS, authStatusAccount, authStatusNotice } from "../acpAuthStatus";
 
 /*
  * Reading what the agent sends during a session, and passing it on as events.
@@ -303,7 +304,8 @@ export function publish(session: AcpAgentSession, event: AgentEvent): void {
  *      one - shown at once, dated, so the card is not empty until the
  *      runtime answers.
  *   2. Each extension's `atStart` - a fresh account fetch, for Kiro -
- *      published when it lands, capped like `afterTurn`.
+ *      published when it lands, capped like `afterTurn`. And, for an
+ *      agent that has it, `auth/status`.
  */
 /**
  * Settles once the pump has read the next `stop` - see `onStop`.
@@ -356,6 +358,18 @@ export function start(session: AcpAgentSession): void {
                     account: kept
                 });
         });
+
+    // Who is signed in, for an agent that can say - see `acpAuthStatus.ts`.
+    if (session.authStatus)
+        void withTimeout(session.ctx.request(AUTH_STATUS, {}) as Promise<unknown>, AUTH_STATUS_TIMEOUT_MS).then(
+            status => {
+
+                const found = authStatusAccount(status, Date.now());
+
+                if (found && !session.disposed)
+                    publish(session, authStatusNotice(found));
+            },
+            () => undefined);
 
     for (const extension of session.extensions)
         if (extension.atStart)

@@ -18,10 +18,10 @@ import type { AgentEvent } from "../AgentSession";
  *     account rows still show.
  *
  * Only the `claude` runtime asks: it holds its own session. The
- * `claude-cli` runtime runs through claude-agent-acp, which has no ACP
- * request for any of this (0.73.0), so its Account section stays empty.
- * A side Claude session could ask, but that is a second CLI process
- * kept running - so it is not done.
+ * `claude-cli` runtime runs through claude-agent-acp, which since
+ * 0.109.0 answers ACP's `auth/status` - who is signed in, on which plan
+ * - see `acpAuthStatus.ts`. It does not answer ACP's quota request, so
+ * the plan-limit rows stay empty there.
  */
 
 /** What a Claude query can be asked here - the real `Query`, or a stand-in in tests. */

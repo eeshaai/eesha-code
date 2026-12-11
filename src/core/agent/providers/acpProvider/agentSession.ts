@@ -9,6 +9,7 @@ import { AcpPermissionToolCall } from "../acpApproval";
 import type { PermissionGate } from "../../permissions";
 import { AgentEvent, AgentMessage, AgentSession, AgentSessionStatus, AskDesk, allowedNotice, AskRequest, PendingAsk, stoppedCommandText } from "../../AgentSession";
 import { AcpSubagents } from "../acpSubagents";
+import { AUTH_STATUS_UPDATE, authStatusAccount, authStatusNotice } from "../acpAuthStatus";
 import { AcpEventTranslator } from "./eventTranslator";
 import { ELICITATION_CREATE, PROMPT, REQUEST_PERMISSION, SESSION_CANCEL, SET_CONFIG_OPTION, STEER, type AcpActiveSession, type AcpAgentContext, type AcpConnection, type AcpPromptResponse, type AcpRequestOptions } from "./acpSdk";
 import { EFFORT_DEFAULT, applyAgentMode, applyEffort, modeGuardOf } from "./aiSettings";
@@ -707,6 +708,24 @@ ${message.prompt}` };
 
         if (event)
             publish(this, event);
+    }
+
+    /** The agent has `auth/status`: asked at the first message, and its changes shown - see `acpAuthStatus.ts`. */
+    public authStatus = false;
+
+    /**
+     * The agent saying its sign-in changed. Before the first message
+     * nobody is listening yet, and the first message asks afresh.
+     */
+    public authStatusChanged(params: unknown): void {
+
+        if (this.disposed || !this.started)
+            return;
+
+        const found = authStatusAccount(params, Date.now());
+
+        if (found)
+            publish(this, authStatusNotice(found, AUTH_STATUS_UPDATE));
     }
 
     /** An account notice has gone out this session - a kept copy arriving later is older, and not shown. */

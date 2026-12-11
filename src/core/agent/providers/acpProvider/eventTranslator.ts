@@ -51,6 +51,9 @@ export class AcpEventTranslator {
      */
     private readonly writing = new Map<string, AcpWriting>();
 
+    /** The last status shown for each compaction id - see the `compaction_update` case. */
+    private readonly compactions = new Map<string, string>();
+
     /**
      * What vendor messages charged this turn, and their note - see
      * {@link charge}. Spent and cleared by {@link flush}, not by
@@ -511,6 +514,30 @@ export class AcpEventTranslator {
                     : undefined;
             }
 
+            // The agent shortening the conversation to fit its window -
+            // sent only because we said we take it (see
+            // `COMPACTION_CAPABILITIES`). The same lines the other
+            // runtimes' compaction becomes. Each later update with the
+            // same id carries the new status, so a repeat costs nothing.
+            case "compaction_update": {
+
+                // claude-agent-acp sends `completed` twice for one
+                // compaction: one line per status.
+                const id = asText((update as { compactionId?: unknown }).compactionId);
+                const status = asText(update.status);
+
+                if (id && this.compactions.get(id) === status)
+                    return undefined;
+
+                if (id)
+                    this.compactions.set(id, status);
+
+                return describeCompaction(update);
+            }
+
+            // The summary the agent wrote of what it dropped - text
+            // for the model, not a line for the chat.
+            case "compaction_summary_chunk":
             case "available_commands_update":
             case "user_message_chunk":
 
@@ -678,5 +705,50 @@ export function describeStopReason(stopReason: string | undefined, raw?: unknown
         default:
 
             return { name: PROMPT, raw, kind: "error", message: `The turn ended: ${stopReason}` };
+    }
+}
+
+/**
+ * The client capability that asks an agent to report compaction as
+ * `compaction_update`. Without it claude-agent-acp reports a compaction
+ * as a tool call instead.
+ */
+export const COMPACTION_CAPABILITIES = { compaction: {} };
+
+/**
+ * One `compaction_update` as a line, in the same words the Copilot CLI
+ * extension uses for its own compaction. A status this build does not
+ * know gives nothing.
+ *
+ * Exported for tests.
+ */
+export function describeCompaction(update: AcpSessionUpdate): AgentEvent | undefined {
+
+    const name = "compaction_update";
+
+    switch (asText(update.status)) {
+
+        case "in_progress":
+
+            return { name, raw: update, kind: "notice", progress: true, text: "The agent is compacting the conversation." };
+
+        case "completed":
+
+            return { name, raw: update, kind: "notice", text: "Conversation compacted." };
+
+        case "cancelled":
+
+            return { name, raw: update, kind: "notice", text: "Compaction was cancelled." };
+
+        case "failed": {
+
+            const reason = asText((update as { error?: unknown }).error);
+
+            return { name, raw: update, kind: "error", message: `Compaction failed: ${reason || "no reason given."}` };
+        }
+
+        default:
+
+            return undefined;
     }
 }
