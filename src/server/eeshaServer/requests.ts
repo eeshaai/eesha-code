@@ -9,7 +9,7 @@ import { scheduleRoutes } from "./scheduleRoutes";
 import { readJsonBody, sendJson, sendRedirect, sendText } from "./replies";
 import { SOCKET_PATH, events } from "./socket";
 import { asset, missingRoute, newAddressOf, page, sameAddress } from "./pages";
-import { chatListRoutes, chatRows } from "./chatList";
+import { addressedChats, chatListRoutes } from "./chatList";
 import { connectorApi, connectorControl, memoryApi, settingsRoutes } from "./settingsRoutes";
 import { tabRoutes } from "./tabRoutes";
 import { workspaceRoutes } from "./workspaceRoutes";
@@ -101,12 +101,18 @@ export async function handle(server: EeshaServer, request: http.IncomingMessage,
         // which says so.
         if (!url.pathname.includes(".") && !isOwnPart(url.pathname.split("/")[1] ?? "")) {
 
-            const found = resolveAddress(url.pathname, url.search, chatRows(server), readWorkspaces(server.store));
+            const chats = addressedChats(server);
+            const found = resolveAddress(url.pathname, url.search, chats, readWorkspaces(server.store));
 
             if (found && !sameAddress(url, found.address))
                 return sendRedirect(response, found.address);
 
-            return page(server, response, found?.route ?? missingRoute(url.pathname));
+            // A session: its workspace too, so the page shows it before the session's details come.
+            const route = found && "chat" in found.route
+                ? { ...found.route, place: chats.find(one => one.chatId === (found.route as { chat: string }).chat)?.workspace ?? "" }
+                : found?.route;
+
+            return page(server, response, route ?? missingRoute(url.pathname));
         }
 
         return sendText(response, 404, "Not found.");

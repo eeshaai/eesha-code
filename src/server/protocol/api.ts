@@ -36,7 +36,8 @@ export const API = {
     folders: "/api/folders",
 
     /**
-     * `{ folders }` → `{ chatId }` or `{ problem }`. A new session in these
+     * `{ folders }` → `{ chatId, workspace? }` or `{ problem }` - `workspace`:
+     * the key of the workspace the session is in. A new session in these
      * folders - none: it works in its scratch folder. `{ folder }` instead:
      * a new session in that folder - in its workspace's folders, on its
      * runtime and model, when it is a workspace's main folder (see

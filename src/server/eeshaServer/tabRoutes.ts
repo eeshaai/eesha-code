@@ -208,7 +208,7 @@ export async function tabRoutes(server: EeshaServer, response: http.ServerRespon
 
             sweepEmpty(server, chatId);
 
-            return sendJson(response, 200, { chatId });
+            return sendJson(response, 200, { chatId, ...(saved ? { workspace: workspaceKey(saved) } : {}) });
         }
 
         case API.setWorkspace: {

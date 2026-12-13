@@ -3,7 +3,7 @@ import { useCallback } from "react";
 import { API, ChatMark, KiroRow, PromptRequest, SearchHit, type StyleChat } from "../../server/protocol";
 import { bridge } from "../bridge";
 import { FIRST_TEXT_KEY, firstTextValue } from "../firstText";
-import { chatAddress, goTo } from "../pageRoute";
+import { chatAddress, goTo, rememberMadeChat } from "../pageRoute";
 import type { StartPickBody } from "../StartPage";
 import { writeStyleChat } from "../widgets/styleChat";
 import { exportName } from "../exportName";
@@ -38,11 +38,11 @@ export function useActions(
      */
     const newChat = useCallback(async (folder?: string, text = "", pick?: StartPickBody, workspace?: string, send = false, style?: { files: readonly string[]; style: StyleChat }) => {
 
-        let answer: { chatId?: string; problem?: string };
+        let answer: { chatId?: string; workspace?: string; problem?: string };
 
         try {
 
-            answer = await bridge.request<{ chatId?: string }>(API.newSession, { ...(folder ? { folder, ...(workspace ? { workspace } : {}) } : { folders: [] }), ...pick });
+            answer = await bridge.request<{ chatId?: string; workspace?: string }>(API.newSession, { ...(folder ? { folder, ...(workspace ? { workspace } : {}) } : { folders: [] }), ...pick });
 
         } catch (error) {
 
@@ -68,6 +68,9 @@ export function useActions(
 
         if (style)
             writeStyleChat(answer.chatId, style.style);
+
+        // Its address names its workspace at once, and the new page shows that workspace, not the place picked last.
+        rememberMadeChat(answer.chatId, answer.workspace);
 
         goTo(chatAddress(answer.chatId));
 

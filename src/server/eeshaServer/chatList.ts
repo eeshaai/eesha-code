@@ -301,6 +301,33 @@ export function chatRows(server: EeshaServer): ChatRow[] {
 }
 
 /**
+ * Every session an address can name: the listed ones, and the new ones
+ * nobody wrote in yet. A new one is not listed, but it has its address
+ * from the start - `/<workspace>/<id part>` with no name, as the page
+ * writes it - so a reload of that address finds it.
+ */
+export function addressedChats(server: EeshaServer): Pick<ChatRow, "chatId" | "title" | "workspace" | "spec">[] {
+
+    const rows = chatRows(server);
+    const listed = new Set(rows.map(row => row.chatId));
+    const keys = new Set(readWorkspaces(server.store).map(workspaceKey));
+
+    const empty = sessionIds().filter(chatId => !listed.has(chatId)).flatMap(chatId => {
+
+        const saved = readSession(chatId);
+
+        return saved ? [{
+            chatId,
+            title: "",
+            ...(saved.workspace && keys.has(saved.workspace) ? { workspace: saved.workspace } : {}),
+            ...(saved.spec ? { spec: saved.spec } : {})
+        }] : [];
+    });
+
+    return [...rows, ...empty];
+}
+
+/**
  * The runtimes on offer and each one's models, for the folder defaults
  * window - the same lists the compose box's pickers show.
  */

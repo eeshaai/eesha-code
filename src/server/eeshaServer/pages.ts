@@ -5,7 +5,7 @@ import * as path from "path";
 import { chatPath, type PageRoute, workspaceParts, workspacePath } from "../../shared/pageAddress";
 import { readWorkspaces } from "../workspaces";
 import type { EeshaServer } from "../EeshaServer";
-import { chatRows } from "./chatList";
+import { addressedChats } from "./chatList";
 import { sendText } from "./replies";
 
 /*
@@ -59,7 +59,7 @@ export function newAddressOf(server: EeshaServer, url: URL): string | undefined 
 
     if (url.pathname === "/" && query.get("chat") && query.get("column") !== "1") {
 
-        const chat = chatRows(server).find(one => one.chatId === query.get("chat"));
+        const chat = addressedChats(server).find(one => one.chatId === query.get("chat"));
 
         return chat ? chatPath(chat, workspaceParts(readWorkspaces(server.store)), spec) : undefined;
     }

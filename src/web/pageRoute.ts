@@ -35,8 +35,10 @@
  * or session to its new name. `/sdd?workspace=<key>&spec=<name>` goes on
  * to the spec's newest phase chat, or its workspace page with none yet.
  *
- * A session or workspace the page has not heard of yet (one just made)
- * gets its older address, which the server moves on.
+ * A session this tab just made has its address at once, with no name
+ * yet: `/<workspace>/<id part>`. Once its first message names it, the
+ * address gets the name. A session or workspace the page has not heard
+ * of in any other way gets its older address, which the server moves on.
  *
  * Nothing else is in the address: opening the session
  * list, a panel section, an editor tab, a menu or a dialog leaves it as it
@@ -72,6 +74,40 @@ let book: { chats: ReadonlyMap<string, ChatRow>; workspaces: readonly Workspace[
 export function setAddressBook(chats: readonly ChatRow[], workspaces: readonly Workspace[]): void {
 
     book = { chats: new Map(chats.map(chat => [chat.chatId, chat])), workspaces, parts: workspaceParts(workspaces) };
+}
+
+/**
+ * The sessions this tab just made, by id: the workspace each is in ("" for
+ * No workspace). A new session is not in the chat list until a message is
+ * sent, so this is how its address (`/<workspace>/<id part>`, with no
+ * name yet) is written and read, and how the page knows its workspace
+ * before the server says it. Kept outside the page: the move to the new
+ * session draws the page afresh.
+ */
+const madeChats = new Map<string, string>();
+
+/** A session this tab just made is in `workspace` (none: No workspace). */
+export function rememberMadeChat(chatId: string, workspace: string | undefined): void {
+
+    madeChats.set(chatId, workspace ?? "");
+}
+
+/**
+ * A session's workspace ("" for No workspace) as this page knows it
+ * before the session's details come: one this tab made, or the one the
+ * server named with the page (after a reload). Nothing: neither.
+ */
+export function earlyChatPlace(chatId: string): string | undefined {
+
+    const route = pageRoute();
+
+    return madeChats.get(chatId) ?? (route && "chat" in route && route.chat === chatId ? route.place : undefined);
+}
+
+/** The sessions this tab made that the chat list does not have yet, as addresses need them. */
+function madeRows(): Pick<ChatRow, "chatId" | "title" | "workspace">[] {
+
+    return [...madeChats].filter(([chatId]) => !book.chats.has(chatId)).map(([chatId, workspace]) => ({ chatId, title: "", ...(workspace ? { workspace } : {}) }));
 }
 
 /**
@@ -152,10 +188,17 @@ export function chatAddress(chatId: string | undefined, spec?: SpecInAddress): s
     if (!chatId)
         return "/";
 
-    const known = book.chats.get(chatId);
+    const known = book.chats.get(chatId) ?? madeRows().find(one => one.chatId === chatId);
 
     if (known)
         return chatPath(known, book.parts, spec);
+
+    // The address on screen already names it (a reload of a new session's
+    // address, which the server found): it stays.
+    const route = pageRoute();
+
+    if (!spec && route && "chat" in route && route.chat === chatId && !route.spec)
+        return `${location.pathname}${location.search}`;
 
     const query = new URLSearchParams({ chat: chatId });
 
@@ -469,7 +512,7 @@ export function routeOf(address: string, base: string = location.href): { route?
     if (url.pathname === "/" || url.pathname.replace(/\/+$/, "") === WORKSPACE_PATH || pageOfPath(url.pathname) !== undefined)
         return { address: written };
 
-    const found = resolveAddress(url.pathname, url.search, [...book.chats.values()], book.workspaces);
+    const found = resolveAddress(url.pathname, url.search, [...book.chats.values(), ...madeRows()], book.workspaces);
 
     return found ? { route: found.route, address: found.address } : undefined;
 }

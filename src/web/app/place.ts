@@ -2,6 +2,7 @@ import { useEffect } from "react";
 
 import { ChatInfo, ChatRow, mainFolderOf, type Workspace, workspaceKey, worktreeOpen } from "../../server/protocol";
 import { bridge } from "../bridge";
+import { earlyChatPlace } from "../pageRoute";
 import { type Aliases, folderName } from "../chatGroups";
 import type { TabsState } from "../editorTabs";
 import type { PanelState, View, Widths } from "../sideState";
@@ -81,8 +82,18 @@ export function usePlace(p: {
     /** The session has a folder: AI changes needs one. */
     const hasFolder = (chat?.folders.length ?? 0) > 0;
 
+    /**
+     * The session's workspace before the server says it (right after a
+     * move to it, or a reload): from its row in the chat list, else from
+     * when this tab made it, else from what the server named with the
+     * page. Without this the header and the Sessions section showed
+     * the place picked last - often "No workspace" - for a moment.
+     */
+    const row = !chat && chatId ? chats.find(one => one.chatId === chatId) : undefined;
+    const earlyPlace = row ? row.workspace ?? "" : chatId ? earlyChatPlace(chatId) : undefined;
+
     /** The page's workspace, for the header and the Sessions section: the session's workspace, else "" for No workspace - whatever its folders - else a workspace page's. */
-    const herePlace = chat ? chatPlace ?? "" : workspacePage ? workspaceAt : undefined;
+    const herePlace = chat ? chatPlace ?? "" : earlyPlace ?? (workspacePage ? workspaceAt : undefined);
 
     /** The workspace the header shows: the start page's box starts a session there. */
     const headerPlace = useShownPlace(chats, workspaces, herePlace);

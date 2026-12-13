@@ -15,14 +15,16 @@ import { useApp } from "./context";
 export function PageHeader() {
 
     const {
-        settings, chats, aliases, workspaces, herePlace, chat, branch, setFolderWindow, removeFolder, setFinishingSession, setFinishing,
+        settings, chats, chatsLoaded, aliases, workspaces, herePlace, chat, branch, setFolderWindow, removeFolder, setFinishingSession, setFinishing,
         archiveWorkspace, setAliasFor, deleteMany, setSearching, evalsOn, setShortcuts
     } = useApp();
     const mod = modName(isMac());
 
+    // The workspace only once the workspace list came: before, it can't be
+    // found by its key, and "No workspace" would show for a moment.
     return (
         <AppHeader
-            start={!settings
+            start={!settings && chatsLoaded
                 ? (
                     // After the name, by its style (frame.scss): the header's order is the name, then the workspace.
                     <WorkspacePicker

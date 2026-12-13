@@ -46,9 +46,14 @@ export interface SpecBeside {
     folder?: string;
 }
 
-/** What an address shows: a session, or a workspace's page - with a spec beside it or not. */
+/**
+ * What an address shows: a session, or a workspace's page - with a spec
+ * beside it or not. `place`: only in what the server tells a page it
+ * sends - the session's workspace key, "" for No workspace. The page
+ * shows that workspace before the session's details come.
+ */
 export type PageRoute =
-    | { chat: string; spec?: SpecBeside }
+    | { chat: string; spec?: SpecBeside; place?: string }
     | { workspace: string; spec?: SpecBeside };
 
 /** A name as an address writes it: `12 Login page!` is `12-login-page`. Empty when nothing of it is a letter or digit. */

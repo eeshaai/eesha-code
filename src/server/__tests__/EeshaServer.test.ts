@@ -495,16 +495,29 @@ describe("the page", () => {
             expect(routeOf(answer.text)).toEqual({ workspace: key, spec: { spec: "login" } });
         });
 
-        it("serves a session by its name, with a spec beside it, and one in no workspace", async () => {
+        it("serves a session by its name, with a spec beside it, and one in no workspace - and tells the page its workspace", async () => {
 
-            await made();
+            const { key } = await made();
 
             const chat = await call("GET", "/login-bug/fix-the-login-k3x9q2", signedIn);
 
             expect(chat.status).toBe(200);
-            expect(routeOf(chat.text)).toEqual({ chat: "2026-11-26T10-00-00-k3x9q2" });
-            expect(routeOf((await call("GET", "/login-bug/login/fix-the-login-k3x9q2", signedIn)).text)).toEqual({ chat: "2026-11-26T10-00-00-k3x9q2", spec: { spec: "login" } });
-            expect(routeOf((await call("GET", "/no-workspace/loose-one-zz99yy", signedIn)).text)).toEqual({ chat: "2026-11-26T11-00-00-zz99yy" });
+            expect(routeOf(chat.text)).toEqual({ chat: "2026-11-26T10-00-00-k3x9q2", place: key });
+            expect(routeOf((await call("GET", "/login-bug/login/fix-the-login-k3x9q2", signedIn)).text)).toEqual({ chat: "2026-11-26T10-00-00-k3x9q2", spec: { spec: "login" }, place: key });
+            expect(routeOf((await call("GET", "/no-workspace/loose-one-zz99yy", signedIn)).text)).toEqual({ chat: "2026-11-26T11-00-00-zz99yy", place: "" });
+        });
+
+        it("serves a new session with no message yet at its address with no name, and tells the page its workspace", async () => {
+
+            const { key } = await made();
+
+            saveChat("2026-11-26T12-00-00-nw11aa", [temporaryFolder()], false, key);
+
+            const fresh = await call("GET", "/login-bug/nw11aa", signedIn);
+
+            expect(fresh.status).toBe(200);
+            expect(routeOf(fresh.text)).toEqual({ chat: "2026-11-26T12-00-00-nw11aa", place: key });
+            expect((await call("GET", "/?chat=2026-11-26T12-00-00-nw11aa", signedIn)).headers.location).toBe("/login-bug/nw11aa");
         });
 
         it("moves an older address and a renamed one to the address it has now", async () => {
