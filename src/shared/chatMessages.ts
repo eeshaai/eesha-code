@@ -301,6 +301,9 @@ export type ToChatView =
 
     | { type: "busy"; running: boolean }
 
+    /** The Compact button's work started (`on`) or ended - see `COMPACTED_KIND`. The page shows it on the button, the footer and the send box. */
+    | { type: "compacting"; on: boolean }
+
     /** A stopped plan waits on this phase chat: the thread offers Resume, which sends "continue". */
     | { type: "resumable"; on: boolean }
 
@@ -375,3 +378,10 @@ export type ToChatView =
 
     /** What this chat's connector writes made, oldest first - the footer's list. Empty: no footer item. */
     | { type: "made"; items: MadeItem[] };
+
+/**
+ * The log kind of the line the Compact button leaves in the thread: the
+ * runtime's own words when it sent some, and `ok` false when it did not
+ * compact. `detail`: the summary's file, when the runtime sent one.
+ */
+export const COMPACTED_KIND = "compacted";

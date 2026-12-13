@@ -5,7 +5,7 @@ import type { BackgroundItem, MadeItem, PromptRef, SavedAnswerRow, SentToolSelec
 import type { SentFile } from "../../shared/composeFiles";
 import type { ComposeHandover, ComposeTools } from "../ChatView";
 import type { ToolTextAsk } from "./toolKinds";
-import { HandoverModal, runtimeLabel, turnStatus, usageFrom } from "../ChatView";
+import { HandoverModal, contextStale, runtimeLabel, turnStatus, usageFrom } from "../ChatView";
 import SessionPanel, { type SessionExtras } from "./SessionPanel";
 import BackgroundStrip from "./BackgroundStrip";
 import ChatFooter from "./ChatFooter";
@@ -150,6 +150,9 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
 
     const [lines, setLines] = useState<LogLine[]>([]);
     const [running, setRunning] = useState(false);
+
+    // The Compact button's work is running - see the `compacting` message.
+    const [compacting, setCompacting] = useState(false);
 
     // A stopped plan waits on this phase chat: the thread offers Resume.
     const [resumable, setResumable] = useState(false);
@@ -319,6 +322,9 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
 
             else if (message.type === "busy")
                 setRunning(message.running);
+
+            else if (message.type === "compacting")
+                setCompacting(message.on);
 
             else if (message.type === "resumable")
                 setResumable(message.on);
@@ -492,6 +498,7 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
                 }}
                 onStop={() => post({ type: "cancel" })}
                 onCompact={variant ? undefined : () => post({ type: "compact" })}
+                compacting={compacting}
                 onStopCommand={(callId, reason) => post({ type: "stopCommand", callId, ...(reason ? { reason } : {}) })}
                 onOpenToolText={onOpenToolText}
                 runHost={side.run}
@@ -602,7 +609,7 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
                     sessionModels={sessionUsage.sessionModels}
                     accounts={sessionUsage.accounts}
                     showCost={sessionCost}
-                    {...(!variant ? { compact: { onCompact: () => post({ type: "compact" }), busy: running } } : {})}
+                    {...(!variant ? { compact: { onCompact: () => post({ type: "compact" }), busy: running, compacting, stale: contextStale(entries) } } : {})}
                     {...(ai && handover ? { onHandover: () => setHandoverOpen(true) } : {})}
                     onOpenContextFile={path => post({ type: "openContextFile", path })}
                     onSignInMcp={server => post({ type: "signInMcp", server })}

@@ -53,11 +53,12 @@ export function sameTurn(a: Turn, b: Turn): boolean {
             && JSON.stringify(a.options) === JSON.stringify(b.options)
             && JSON.stringify(a.permission) === JSON.stringify(b.permission);
 
-    if ((a.shape === "handover" && b.shape === "handover") || (a.shape === "background" && b.shape === "background"))
+    if ((a.shape === "handover" && b.shape === "handover") || (a.shape === "background" && b.shape === "background")
+        || (a.shape === "compacted" && b.shape === "compacted"))
         return a.text === b.text && a.file === b.file;
 
-    if (a.shape !== "tools" && a.shape !== "ask" && a.shape !== "handover" && a.shape !== "background"
-        && b.shape !== "tools" && b.shape !== "ask" && b.shape !== "handover" && b.shape !== "background")
+    if (a.shape !== "tools" && a.shape !== "ask" && a.shape !== "handover" && a.shape !== "background" && a.shape !== "compacted"
+        && b.shape !== "tools" && b.shape !== "ask" && b.shape !== "handover" && b.shape !== "background" && b.shape !== "compacted")
         return a.text === b.text && a.at === b.at && a.prompt === b.prompt && a.live === b.live
             && a.pending === b.pending
             && JSON.stringify(a.attachments) === JSON.stringify(b.attachments)

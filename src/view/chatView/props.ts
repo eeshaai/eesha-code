@@ -226,6 +226,12 @@ export interface ChatViewProps {
     onCompact?(): void;
 
     /**
+     * The Compact button's work is running: the button says
+     * "Compacting..." and the message box is off until it ends.
+     */
+    compacting?: boolean;
+
+    /**
      * Asks the host to stop one running call, by its id, with the reason
      * the person typed (if any) - the Stop button on a running call's row,
      * then the "Stop this command?" dialog. Only that call stops; the turn

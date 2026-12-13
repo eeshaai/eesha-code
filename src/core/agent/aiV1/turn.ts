@@ -1,6 +1,7 @@
 import { PluginContext } from "../../plugins/Plugin";
 import { AgentProviders } from "../AgentProvider";
-import { AgentEvent, AgentMessage, AgentSession, describeEvent, isMutatingTool } from "../AgentSession";
+import { AgentEvent, AgentMessage, AgentSession, describeEvent, isMutatingTool, type AgentEventLine } from "../AgentSession";
+import type { LogMeta } from "../../models/run";
 import type { AgentInputs, AgentPluginDeps } from "./index";
 
 /*
@@ -101,53 +102,62 @@ export function collect(
         if (line)
             // Passed as parts with a kind, so a surface can draw prose,
             // thinking and tool calls differently without parsing text.
-            ctx.log(line.text, line.stream, {
-                kind: line.kind,
-                agent: line.agent,
-                tool: line.tool,
-                callId: line.callId,
-                detail: line.detail,
-                ok: line.ok,
-                ms: line.ms,
-                liveOutput: line.liveOutput,
-                linesCut: line.linesCut,
-                progress: line.progress,
-
-                // A tool call's whole input and output. Only when there
-                // is one: the page's writer keeps them short (see
-                // `keepToolTexts`), and looks for these two keys.
-                ...(line.wholeInput !== undefined ? { wholeInput: line.wholeInput } : {}),
-                ...(line.wholeOutput !== undefined ? { wholeOutput: line.wholeOutput } : {}),
-
-                // What the turn charged and how full the window is.
-                cost: line.cost,
-                models: line.models,
-                calls: line.calls,
-                context: line.context,
-                account: line.account,
-                mcp: line.mcp,
-                title: line.title,
-
-                // The agent's plan, for the chat's plan strip.
-                plan: line.plan,
-
-                // A question's parts, so a surface can draw it and reply.
-                askId: line.askId,
-                prompt: line.prompt,
-                options: line.options,
-                multi: line.multi,
-                permission: line.permission,
-
-                // A streaming delta's parts.
-                channel: line.channel,
-                ephemeral: line.ephemeral
-            });
+            ctx.log(line.text, line.stream, lineMeta(line));
     });
 
     return {
         get messages() { return messages; },
         get files() { return [...files]; },
         stop
+    };
+}
+
+/**
+ * A described event's parts, as the log meta every surface reads - the
+ * same for a turn and for work outside one, such as the Compact button.
+ */
+export function lineMeta(line: AgentEventLine): LogMeta {
+
+    return {
+        kind: line.kind,
+        agent: line.agent,
+        tool: line.tool,
+        callId: line.callId,
+        detail: line.detail,
+        ok: line.ok,
+        ms: line.ms,
+        liveOutput: line.liveOutput,
+        linesCut: line.linesCut,
+        progress: line.progress,
+    
+        // A tool call's whole input and output. Only when there
+        // is one: the page's writer keeps them short (see
+        // `keepToolTexts`), and looks for these two keys.
+        ...(line.wholeInput !== undefined ? { wholeInput: line.wholeInput } : {}),
+        ...(line.wholeOutput !== undefined ? { wholeOutput: line.wholeOutput } : {}),
+    
+        // What the turn charged and how full the window is.
+        cost: line.cost,
+        models: line.models,
+        calls: line.calls,
+        context: line.context,
+        account: line.account,
+        mcp: line.mcp,
+        title: line.title,
+    
+        // The agent's plan, for the chat's plan strip.
+        plan: line.plan,
+    
+        // A question's parts, so a surface can draw it and reply.
+        askId: line.askId,
+        prompt: line.prompt,
+        options: line.options,
+        multi: line.multi,
+        permission: line.permission,
+    
+        // A streaming delta's parts.
+        channel: line.channel,
+        ephemeral: line.ephemeral
     };
 }
 

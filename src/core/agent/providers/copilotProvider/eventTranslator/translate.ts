@@ -372,7 +372,8 @@ export function translate(translator: CopilotEventTranslator, event: SdkEvent): 
                 kind: "notice",
                 text: "Conversation compacted"
                     + (removed.length ? ` - ${removed.join(", ")} removed.` : ".")
-                    + grew
+                    + grew,
+                compaction: {}
             };
         }
 

@@ -734,7 +734,7 @@ export function describeCompaction(update: AcpSessionUpdate): AgentEvent | undef
 
         case "completed":
 
-            return { name, raw: update, kind: "notice", text: "Conversation compacted." };
+            return { name, raw: update, kind: "notice", text: "Conversation compacted.", compaction: {} };
 
         case "cancelled":
 

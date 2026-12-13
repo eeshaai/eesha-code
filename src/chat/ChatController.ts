@@ -95,6 +95,9 @@ export class ChatController {
     /** A turn is running. One at a time: a message sent meanwhile goes into it. */
     busy = false;
 
+    /** The Compact button's work is running - see `compact` in chatController/sessionCommands.ts. */
+    compacting = false;
+
     /** How many prompt lines this chat has posted - see `sendAndSettle`. */
     promptsPosted = 0;
 
@@ -335,6 +338,7 @@ export class ChatController {
         this.replay();
 
         this.post({ type: "busy", running: this.busy });
+        this.post({ type: "compacting", on: this.compacting });
 
         postResume(this);
 

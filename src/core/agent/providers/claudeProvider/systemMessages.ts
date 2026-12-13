@@ -65,9 +65,12 @@ export function system(translator: ClaudeEventTranslator, message: Sdk<"system">
                 typeof meta.post_tokens === "number" ? `${tokens(meta.post_tokens)} after` : ""
             ].filter(Boolean);
 
-            return [translator.notice(message,
-                `Conversation compacted (${asText(meta.trigger) || "auto"})`
-                + (sizes.length ? ` - ${sizes.join(", ")}.` : "."))];
+            return [{
+                ...translator.notice(message,
+                    `Conversation compacted (${asText(meta.trigger) || "auto"})`
+                    + (sizes.length ? ` - ${sizes.join(", ")}.` : ".")),
+                compaction: {}
+            } as AgentEvent];
         }
 
         /*

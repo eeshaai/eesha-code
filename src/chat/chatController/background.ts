@@ -45,7 +45,8 @@ export function postMade(controller: ChatController): void {
  */
 export function wake(controller: ChatController, line: string, text: string, from: "ai" | "job" | "schedule", file?: string): boolean {
 
-    if (controller.busy || controller.host.closed?.() || controller.host.owner?.()?.refuse())
+    // Compacting counts as busy: the wakeup is tried again on the next tick.
+    if (controller.busy || controller.compacting || controller.host.closed?.() || controller.host.owner?.()?.refuse())
         return false;
 
     // A schedule's message is the person's own words, written ahead:

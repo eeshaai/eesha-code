@@ -1,4 +1,12 @@
+import * as fs from "fs";
+import * as path from "path";
+
+import { describeEvent } from "../../core/agent/AgentSession";
+import { lineMeta } from "../../core/agent/aiV1/turn";
+import { stamp } from "../../core/events/eventFile";
 import { lastSession } from "../../core/events/runEvents";
+import { logger } from "../../core/logging/logger";
+import { COMPACTED_KIND } from "../../shared/chatMessages";
 import { OWNER, type ChatController } from "../ChatController";
 
 /*
@@ -26,18 +34,93 @@ export async function compact(controller: ChatController): Promise<void> {
     if (!session.compact)
         return controller.note("This runtime cannot compact a conversation.");
 
+    if (controller.compacting)
+        return controller.note("Already compacting this conversation.");
+
+    controller.compacting = true;
+    controller.post({ type: "compacting", on: true });
     controller.post({ type: "log", text: "Compacting the conversation...\n", stream: "system", meta: { kind: "notice" } });
 
-    const result = await session.compact();
+    // No turn is running, so nothing else hears the session now. What it
+    // says while it compacts goes into the chat the same way a turn's
+    // events do: its new context reading moves the meter, and its own
+    // "compacted" line is kept for the thread.
+    let said: { text: string; summary?: string } | undefined;
+    let reading = false;
 
+    const stop = session.on(event => {
+
+        if (event.kind === "notice" && event.compaction)
+            said = { text: event.text, ...(event.compaction.summary ? { summary: event.compaction.summary } : {}) };
+
+        if (event.kind === "notice" && event.context)
+            reading = true;
+
+        const line = describeEvent(event);
+
+        if (line)
+            controller.post({ type: "log", text: line.text.endsWith("\n") ? line.text : `${line.text}\n`, stream: line.stream, meta: lineMeta(line) });
+    });
+
+    let result: { ok: boolean; reason?: string };
+
+    try {
+
+        result = await session.compact();
+
+    } catch (error) {
+
+        result = { ok: false, reason: error instanceof Error ? error.message : String(error) };
+
+    } finally {
+
+        stop();
+        controller.compacting = false;
+        controller.post({ type: "compacting", on: false });
+    }
+
+    const file = result.ok && said?.summary ? saveSummary(controller, said.summary) : undefined;
+
+    // A line across the thread: the runtime's own words when it sent
+    // some, else ours. Said in the Logs tab too.
     controller.post({
         type: "log",
         text: result.ok
-            ? "Compacted - the conversation so far is now a summary. The context meter updates with your next message.\n"
-            : `Not compacted. ${result.reason ?? ""}\n`,
+            ? `${said?.text ?? "Conversation compacted - the conversation so far is now a summary."}${reading ? "" : " The context meter updates with your next message."}\n`
+            : `Not compacted. ${result.reason ?? ""}`.trim() + "\n",
         stream: "system",
-        meta: { kind: "notice" }
+        meta: { kind: COMPACTED_KIND, ok: result.ok, ...(file ? { detail: file } : {}) }
     });
+}
+
+/**
+ * The summary a runtime wrote when it compacted, saved next to the
+ * Handover transcripts so the thread's Summary button can open it.
+ * Nothing when there is no workspace or it cannot be written: the line
+ * still goes in, without the button.
+ */
+function saveSummary(controller: ChatController, summary: string): string | undefined {
+
+    const workspace = controller.workspace;
+
+    if (!workspace)
+        return undefined;
+
+    const file = path.join(controller.host.scratchFolder(workspace), "compactions", `${controller.chatId}-${stamp(Date.now())}.md`);
+
+    try {
+
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, summary, "utf8");
+
+        return file;
+
+    } catch (error) {
+
+        logger.warning(`Chat: could not save the compaction summary to ${file}. ${(error as Error).message}`);
+
+        return undefined;
+    }
 }
 
 /**

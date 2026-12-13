@@ -214,6 +214,15 @@ export type AgentEvent =
         progress?: boolean;
 
         /**
+         * Set on the runtime's own line saying a compaction finished
+         * ("Conversation compacted - 120k before, 8k after."). The
+         * Compact button shows that line in the thread instead of its
+         * own. `summary`: the summary the runtime wrote, when it sends
+         * it (Kiro v3 does).
+         */
+        compaction?: { summary?: string };
+
+        /**
          * What this turn or model call charged, as a difference from
          * the last one - see `LogMeta.cost`. Only on a notice that
          * reports a bill.

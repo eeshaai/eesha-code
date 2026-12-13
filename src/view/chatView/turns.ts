@@ -165,6 +165,13 @@ export type Turn =
     | { id: string; shape: "background"; agent?: string; text: string; file?: string; prompt?: boolean }
 
     /**
+     * A line across the thread where the Compact button compacted the
+     * conversation, or says why it did not. `file`: the summary the
+     * runtime wrote, opened by the Summary button under it.
+     */
+    | { id: string; shape: "compacted"; agent?: string; text: string; file?: string }
+
+    /**
      * The agent asking, and waiting. Open, it carries the answer box;
      * answered, it carries the answer. An `answer` line closes the
      * question it names and is drawn inside it, not as its own turn.

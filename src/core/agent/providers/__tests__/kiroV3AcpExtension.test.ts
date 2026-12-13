@@ -64,6 +64,42 @@ const CONTEXT_WITH_BREAKDOWN = info({
 
 describe("readKiroV3Info", () => {
 
+    /* As kiro-cli 3.10.2 sent it, live, just before `_kiro/session/compact` answered. */
+    it("gives Kiro's word that it compacted, with the summary it wrote", () => {
+
+        const event = readKiroV3Info(info({
+            summarization: { status: "success", summary: { conversationSummary: "## Overview\nTwo test prompts.", truncated: false } },
+            kind: "summarization_completed",
+            conversationSummary: "## Overview\nTwo test prompts.",
+            truncated: false
+        }), turn());
+
+        expect(event).toMatchObject({
+            kind: "notice",
+            text: "Kiro compacted the conversation into a summary.",
+            compaction: { summary: "## Overview\nTwo test prompts." }
+        });
+    });
+
+    it("says when Kiro cut the summary short", () => {
+
+        const event = readKiroV3Info(info({
+            summarization: { status: "success", summary: { conversationSummary: "Short.", truncated: true } },
+            kind: "summarization_completed"
+        }), turn());
+
+        expect(event).toMatchObject({ text: "Kiro compacted the conversation into a summary (Kiro cut the summary short)." });
+    });
+
+    it("gives no compaction mark for a status other than success", () => {
+
+        const event = readKiroV3Info(info({ summarization: { status: "failed" }, kind: "summarization_completed" }), turn());
+
+        expect(event).toMatchObject({ kind: "notice", text: 'Kiro\'s compaction ended with status "failed".' });
+        expect(event && "compaction" in event).toBe(false);
+    });
+
+
     it("gives Kiro's own share with the parts' tokens, and no window size", () => {
 
         expect(readKiroV3Info(CONTEXT_WITH_BREAKDOWN, turn())).toMatchObject({

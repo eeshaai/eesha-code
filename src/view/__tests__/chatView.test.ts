@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { LogLine, addModelSpend, addSpend, isQuota } from "../../core/models/run";
-import { TURN_STOPPED } from "../../shared/chatMessages";
-import { CUT_OFF, RETRY_MESSAGE, contextSegments, effortChoiceOf, hiddenInThread, isAccountUsage, threadRows, jumpTargets, listedModelOf, modeChoiceOf, modelOptionsOf, pickWith, retrySend, retryTurnId, shortPaths, showsResume, resolveAnswer, spendText, subagentSummary, threadBlocks, turnsFrom, turnStatus } from "../ChatView";
+import { COMPACTED_KIND, TURN_STOPPED } from "../../shared/chatMessages";
+import { CUT_OFF, RETRY_MESSAGE, contextSegments, contextStale, effortChoiceOf, hiddenInThread, isAccountUsage, threadRows, jumpTargets, listedModelOf, modeChoiceOf, modelOptionsOf, pickWith, retrySend, retryTurnId, shortPaths, showsResume, resolveAnswer, spendText, subagentSummary, threadBlocks, turnsFrom, turnStatus } from "../ChatView";
 import { LogEntry, withLine } from "../templates/logEntry";
 
 /**
@@ -86,6 +86,33 @@ describe("turnsFrom with requests allowed without asking", () => {
         ]);
 
         expect(turns[0]).toMatchObject({ calls: [{ name: "bash", outcome: { ok: true, ms: 5 } }, { allowed: true }] });
+    });
+});
+
+describe("the Compact button's line", () => {
+
+    it("is a line across the thread, with the summary's file", () => {
+
+        expect(turnsFrom([entry({ category: COMPACTED_KIND, message: "Kiro compacted the conversation into a summary.", detail: "/s/sum.md", ok: true }, 0)]))
+            .toEqual([{ id: "0", shape: "compacted", text: "Kiro compacted the conversation into a summary.", file: "/s/sum.md" }]);
+    });
+
+    it("marks the meter's reading as from before the compact until a new one comes", () => {
+
+        const reading = entry({ category: "notice", message: "Context 60% used", context: { used: 60, size: 100 } }, 0);
+        const compacted = entry({ category: COMPACTED_KIND, message: "Conversation compacted.", ok: true }, 1);
+        const fresh = entry({ category: "notice", message: "Context 5% used", context: { used: 5, size: 100 } }, 2);
+
+        expect(contextStale([reading, compacted])).toBe(true);
+        expect(contextStale([reading, compacted, fresh])).toBe(false);
+    });
+
+    it("leaves the reading as it is when the compact did not happen", () => {
+
+        const reading = entry({ category: "notice", message: "Context 60% used", context: { used: 60, size: 100 } }, 0);
+        const failed = entry({ category: COMPACTED_KIND, message: "Not compacted. Kiro is busy.", ok: false }, 1);
+
+        expect(contextStale([reading, failed])).toBe(false);
     });
 });
 

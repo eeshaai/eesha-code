@@ -8,7 +8,7 @@ import type { ToolSelection } from "./ui";
 import type { SentFile } from "../shared/composeFiles";
 import type { ChatViewProps } from "./chatView/props";
 import { UsageDialog, shownSpend, usageFrom } from "./chatView/usage";
-import { contextPanel, contextSegments, type ContextCompact } from "./chatView/contextUsage";
+import { contextPanel, contextSegments, contextStale, type ContextCompact } from "./chatView/contextUsage";
 import { TURN_STEP, askBatches, callById, callSubject, firstDrawn, newestWatchable, turnsFrom, type ProseTurn, type Turn } from "./chatView/turns";
 import { StatusMark, SubagentFold, TurnRow, reuseTurns } from "./chatView/turnRows";
 import { RESUME_MESSAGE, retrySend, retryTurnId, showsResume, turnStatus } from "./chatView/turnStatus";
@@ -27,7 +27,7 @@ export { runtimeLabel, runtimeOption, modelOptionsOf, listedModelOf, modeChoiceO
 export { StopCommandModal } from "./chatView/StopCommandModal";
 export { type SavedAnswersList } from "./chatView/levelPicker";
 export { isAccountUsage, spendsText, spendText, shownSpend, tokenText, modelFlow, usageFrom } from "./chatView/usage";
-export { contextPanel, COMPACT_FROM_PERCENT, compactReady, type ContextCompact, contextSegments, shortPaths } from "./chatView/contextUsage";
+export { contextPanel, COMPACT_FROM_PERCENT, compactReady, type ContextCompact, contextSegments, contextStale, shortPaths } from "./chatView/contextUsage";
 
 /**
  * How close to the bottom, in pixels, still counts as at the bottom -
@@ -39,7 +39,7 @@ const NEAR_BOTTOM = 40;
 export default function ChatView({
     entries, emptyText, onAnswer, onRerun, onGoBack, onSend, searchFiles, searchPaths, onStop, stopTitle, onOpenFile, onOpenContextFile, running, resumable, composeDraft, onComposeDraftChange, composePresets,
     composeAi, composeAiInToolbar, composeCapitalNames, showMeters = true, onRefreshModels, composeLevels, savedAnswers, composeTools, composeHeader, composeAddFiles, onComposeFilesAdded, composeCommands, composeSendOff, composePlaceholder,
-    spentBefore, modelsBefore, phaseUsage, showCost, onCompact, onStopCommand, onOpenToolText, runHost, onWatch, runShown
+    spentBefore, modelsBefore, phaseUsage, showCost, onCompact, compacting, onStopCommand, onOpenToolText, runHost, onWatch, runShown
 }: ChatViewProps) {
 
     // What the session has cost so far, what its last turn cost, which
@@ -54,7 +54,9 @@ export default function ChatView({
     const [usageOpen, setUsageOpen] = useState(false);
 
     // The Compact button in the meter's panel - see `onCompact`.
-    const compact: ContextCompact | undefined = onCompact ? { onCompact, busy: running === true } : undefined;
+    const compact: ContextCompact | undefined = onCompact
+        ? { onCompact, busy: running === true, compacting: compacting === true, stale: contextStale(entries) }
+        : undefined;
 
     // Built once per change to the log, and finished turns keep the
     // object they had last time - see `reuseTurns`. Without both, a
@@ -669,7 +671,7 @@ export default function ChatView({
                             : (onSend && !askLive && (
                                 <ComposeBox
                                     onSend={sendAndFollow}
-                                    sendOff={composeSendOff}
+                                    sendOff={compacting ? "Compacting the conversation - you can send once it is done." : composeSendOff}
                                     placeholder={composePlaceholder}
                                     searchFiles={searchFiles}
                                     searchPaths={searchPaths}

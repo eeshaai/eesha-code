@@ -6,13 +6,14 @@ import * as path from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AgentSessions, AskDesk, type AgentSession } from "../../core/agent";
+import type { AgentEvent } from "../../core/agent/AgentSession";
 import { keepCommandList } from "../../core/agent/commandListFile";
 import { AnswerBook, askCard, createPermissionGate, type GateCall } from "../../core/agent/permissions";
 import { createJail } from "../../core/agent/providers/pathJail";
 import { chatEventsPath } from "../../core/events/eventFile";
 import type { PluginHost } from "../../core/plugins/PluginHost";
 import type { SavedAnswer } from "../../core/models/permissionCard";
-import type { ToChatHost, ToChatView } from "../../shared/chatMessages";
+import { COMPACTED_KIND, type ToChatHost, type ToChatView } from "../../shared/chatMessages";
 import type { AiPick } from "../../sdd/config/sddConfig";
 import { type ChatHost, type ChatNotice, type PhaseOwner, TURN_FAILED, TURN_STOPPED } from "../chatHost";
 import { APPLIED_PREFIX, ChatController, PICK_PREFIX } from "../ChatController";
@@ -912,6 +913,135 @@ describe("the chat's send path", () => {
         turn.finish();
     });
 
+});
+
+describe("the Compact button", () => {
+
+    /**
+     * A held session whose compact says what the test gives it while it
+     * runs, then answers `result`. `gate`: compact waits for it, so a
+     * test can look while it runs.
+     */
+    function compactingSession(id: string, said: AgentEvent[], result: { ok: boolean; reason?: string }, gate?: Promise<void>) {
+
+        const handlers = new Set<(event: AgentEvent) => void>();
+
+        const session: AgentSession = {
+            ...liveSession(id).session,
+            on: handler => { handlers.add(handler); return () => { handlers.delete(handler); }; },
+            compact: async () => {
+
+                for (const event of said)
+                    for (const handler of [...handlers])
+                        handler(event);
+
+                await gate;
+
+                return result;
+            }
+        };
+
+        return { session, listening: () => handlers.size };
+    }
+
+    /** A chat whose first turn opened session `s1`, now held and idle. */
+    async function heldChat(session: AgentSession) {
+
+        const { host, sessions, notes } = fakeHost();
+        const on = chatOn(host);
+
+        const first = nextTurn("s1");
+
+        on.send("one");
+        await until(() => first.call() !== undefined);
+
+        sessions.hold("chat", session);
+        first.finish();
+        await until(() => on.posted.filter(one => one.type === "busy" && !one.running).length === 1);
+
+        return { ...on, notes };
+    }
+
+    const compactedLines = (posted: ToChatView[]) =>
+        posted.filter((one): one is Extract<ToChatView, { type: "log" }> => one.type === "log" && one.meta?.kind === COMPACTED_KIND);
+
+    it("puts the runtime's own line in the thread, its new reading in the log, and its summary in a file", async () => {
+
+        const held = compactingSession("s1", [
+            { name: "summary", raw: {}, kind: "notice", text: "Kiro compacted the conversation into a summary.", compaction: { summary: "## Overview\nShort." } },
+            { name: "context", raw: {}, kind: "notice", text: "Context 1% used", context: { used: 1, size: 100, percentOnly: true } }
+        ], { ok: true });
+
+        const { chat, posted } = await heldChat(held.session);
+
+        // The session registry's own listener.
+        const before = held.listening();
+
+        chat.receive({ type: "compact" });
+        await until(() => compactedLines(posted).length === 1);
+
+        const line = compactedLines(posted);
+
+        expect(line).toHaveLength(1);
+        expect(line[0].text).toBe("Kiro compacted the conversation into a summary.\n");
+        expect(line[0].meta?.ok).toBe(true);
+        expect(fs.readFileSync(line[0].meta!.detail!, "utf8")).toBe("## Overview\nShort.");
+
+        // The reading went out as a turn's would, so the meter moves.
+        expect(posted.some(one => one.type === "log" && one.meta?.context?.used === 1)).toBe(true);
+
+        // Stopped listening once it ended.
+        expect(held.listening()).toBe(before);
+    });
+
+    it("says the meter waits for the next message when the runtime sent no reading", async () => {
+
+        const held = compactingSession("s1", [], { ok: true });
+        const { chat, posted } = await heldChat(held.session);
+
+        chat.receive({ type: "compact" });
+        await until(() => compactedLines(posted).length === 1);
+
+        expect(compactedLines(posted)[0].text)
+            .toBe("Conversation compacted - the conversation so far is now a summary. The context meter updates with your next message.\n");
+    });
+
+    it("says why when it did not compact", async () => {
+
+        const held = compactingSession("s1", [], { ok: false, reason: "Kiro is busy." });
+        const { chat, posted } = await heldChat(held.session);
+
+        chat.receive({ type: "compact" });
+        await until(() => compactedLines(posted).length === 1);
+
+        const line = compactedLines(posted);
+
+        expect(line[0].text).toBe("Not compacted. Kiro is busy.\n");
+        expect(line[0].meta?.ok).toBe(false);
+    });
+
+    it("tells the page while it runs, and refuses a message meanwhile", async () => {
+
+        let open: () => void = () => undefined;
+        const gate = new Promise<void>(resolve => { open = resolve; });
+
+        const held = compactingSession("s1", [], { ok: true }, gate);
+        const { chat, posted, notes } = await heldChat(held.session);
+
+        chat.receive({ type: "compact" });
+
+        await until(() => posted.some(one => one.type === "compacting" && one.on));
+
+        chat.receive({ type: "send", text: "two" });
+
+        await until(() => posted.some(one => one.type === "unsent" && one.text === "two"));
+        expect(notes).toContain("Compacting the conversation - send your message once it is done.");
+
+        open();
+        await until(() => compactedLines(posted).length === 1);
+
+        expect(posted.filter(one => one.type === "compacting").map(one => (one as { on: boolean }).on)).toEqual([true, false]);
+    });
 });
 
 describe("a folder change", () => {

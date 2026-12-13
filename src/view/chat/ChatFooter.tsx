@@ -191,7 +191,11 @@ export default function ChatFooter(props: ChatFooterProps) {
                 ? (
                     <FooterItem
                         label="Context window"
-                        title={`The context window is ${percent}% full`}
+                        title={compact?.compacting
+                            ? "Compacting the conversation"
+                            : compact?.stale
+                                ? `The context window was ${percent}% full before the compact - a new reading comes with your next message`
+                                : `The context window is ${percent}% full`}
                         tone={tone}
                         {...popupOf("context")}
                         popup={{
@@ -221,8 +225,14 @@ export default function ChatFooter(props: ChatFooterProps) {
                                 : {})
                         }}>
                         <span>Context</span>
-                        <FooterMeter value={percent} tone={tone} />
-                        <span>{percent}%</span>
+                        {compact?.compacting
+                            ? <span>Compacting...</span>
+                            : (
+                                <>
+                                    <FooterMeter value={percent} tone={tone} />
+                                    <span>{percent}%{compact?.stale ? " (before compact)" : ""}</span>
+                                </>
+                            )}
                         {tone === "danger" && onHandover ? <span className="eesha-foot-chip">Hand over</span> : null}
                     </FooterItem>
                 )

@@ -1,4 +1,4 @@
-import { TURN_STOPPED } from "../../../shared/chatMessages";
+import { COMPACTED_KIND, TURN_STOPPED } from "../../../shared/chatMessages";
 import { cleanText, LogEntry } from "../../templates/logEntry";
 import { ALLOWED_PREFIX, CUT_OFF, SPOKEN, countTokens, outcomeOf, thinkingFirst, type ToolCall, type Turn } from "../turns";
 
@@ -196,6 +196,14 @@ export function turnsFrom(entries: readonly LogEntry[], running?: boolean): Turn
         if (entry.category === "handover") {
 
             turns.push({ id: entry.id, shape: "handover", text: cleanText(entry.message), ...(entry.detail ? { file: entry.detail } : {}) });
+
+            continue;
+        }
+
+        // The Compact button's outcome: a divider too.
+        if (entry.category === COMPACTED_KIND) {
+
+            turns.push({ id: entry.id, shape: "compacted", text: cleanText(entry.message), ...(entry.detail ? { file: entry.detail } : {}) });
 
             continue;
         }

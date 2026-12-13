@@ -58,6 +58,20 @@ export const TurnRow = memo(function TurnRow({ turn, named, stamped, askLive, ca
     if (turn.shape === "handover")
         return <ChatHandoverLine text={turn.text} file={turn.file} onOpenFile={onOpenFile} />;
 
+    // The Compact button's outcome: the same line across, and the
+    // runtime's summary behind Summary when it sent one.
+    if (turn.shape === "compacted")
+        return (
+            <>
+                <ChatHandoverLine text={turn.text} />
+                {turn.file && onOpenFile && (
+                    <div className="ee-chat-acts">
+                        <Button type="button" size="sm" variant="secondary" fill="outline" title={turn.file} onClick={() => onOpenFile(turn.file!)}>Summary</Button>
+                    </div>
+                )}
+            </>
+        );
+
     // Background work: the same line across, and a job's output behind
     // Output. The line's own link says "transcript", so it is not used.
     if (turn.shape === "background")

@@ -207,7 +207,8 @@ export function readCopilotEvent(params: unknown, turn: AcpExtensionTurn): Agent
                 name: COPILOT_SESSION_EVENT,
                 raw: params,
                 kind: "notice",
-                text: `Conversation compacted${removed.length ? ` - ${removed.join(", ")} removed.` : "."}${grew}`
+                text: `Conversation compacted${removed.length ? ` - ${removed.join(", ")} removed.` : "."}${grew}`,
+                compaction: {}
             };
         }
 

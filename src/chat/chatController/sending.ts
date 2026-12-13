@@ -104,6 +104,11 @@ export async function send(controller: ChatController,
     if (!workspace)
         return controller.note("Open a folder first - the session works in the workspace.");
 
+    // The runtime is busy writing its summary. The message goes back
+    // into the box (see `sendAndSettle`).
+    if (controller.compacting)
+        return controller.note("Compacting the conversation - send your message once it is done.");
+
     // Eesha Code's own message has no files, and nothing is waited
     // for before its turn starts: `wake` reads `busy` right after.
     const sent = automatic

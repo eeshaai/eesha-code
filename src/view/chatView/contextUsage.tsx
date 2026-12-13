@@ -3,6 +3,7 @@ import { ContextItem, ContextPart, ContextUsage } from "../../core/models/run";
 import { Button, UsageCard, UsageSection, ContextWindowMeter } from "../ui";
 import type { ContextWindowSegment } from "../ui";
 import { contextFile, isFullPath, plainPath } from "../../shared/contextFiles";
+import { COMPACTED_KIND } from "../../shared/chatMessages";
 
 /*
  * The context window meter and panel: what fills the context and when it can be compacted.
@@ -44,19 +45,25 @@ export function contextPanel(context: ContextUsage, compact?: ContextCompact, on
         <UsageCard className="chat-context-panel">
             <ContextSection context={context} onOpenFile={onOpenFile} />
 
+            {compact?.stale && !compact.compacting && (
+                <p className="eesha-foot-note">Compacted. This reading is from before the compact - the runtime sends a new one with your next message.</p>
+            )}
+
             {compact && context.compactable && (
                 <div className="chat-context-panel__compact">
                     <Button
                         type="button"
                         size="sm"
-                        disabled={compact.busy || !full}
-                        title={compact.busy
-                            ? "Wait for the turn to finish"
-                            : !full
-                                ? `Available once the context is over ${COMPACT_FROM_PERCENT}% full. On a short conversation the summary can be bigger than the conversation itself.`
-                                : "Summarise the conversation so far and carry on from the summary. Uses a model call, so it costs credits."}
+                        disabled={compact.busy || compact.compacting || !full}
+                        title={compact.compacting
+                            ? "The runtime is writing the summary"
+                            : compact.busy
+                                ? "Wait for the turn to finish"
+                                : !full
+                                    ? `Available once the context is over ${COMPACT_FROM_PERCENT}% full. On a short conversation the summary can be bigger than the conversation itself.`
+                                    : "Summarise the conversation so far and carry on from the summary. Uses a model call, so it costs credits."}
                         onClick={compact.onCompact}>
-                        Compact
+                        {compact.compacting ? "Compacting..." : "Compact"}
                     </Button>
                 </div>
             )}
@@ -84,6 +91,33 @@ export interface ContextCompact {
 
     /** A turn is running - the runtime would refuse. */
     busy: boolean;
+
+    /** The Compact button's own work is running. */
+    compacting?: boolean;
+
+    /** The reading is from before the last compact - see {@link contextStale}. */
+    stale?: boolean;
+}
+
+/**
+ * Whether the newest context reading is from before the last compact
+ * that worked: a runtime that sends no reading when it compacts leaves
+ * the old one, and it must not pass for the current one.
+ */
+export function contextStale(entries: readonly { category: string; ok?: boolean; context?: ContextUsage }[]): boolean {
+
+    for (let index = entries.length - 1; index >= 0; index--) {
+
+        const entry = entries[index];
+
+        if (entry.context)
+            return false;
+
+        if (entry.category === COMPACTED_KIND && entry.ok !== false)
+            return true;
+    }
+
+    return false;
 }
 
 /**
