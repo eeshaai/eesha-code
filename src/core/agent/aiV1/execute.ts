@@ -123,6 +123,9 @@ export function createExecute(deps: AgentPluginDeps) {
 
         try {
 
+            // How long the session took to be ready - see the line below.
+            const opening = Date.now();
+
             // A held session from an earlier `keep: true` run. Not found
             // is not an error - a new session starts below.
             const continuing = args.continueSession ? deps.sessions.get(args.continueSession) : undefined;
@@ -268,6 +271,10 @@ export function createExecute(deps: AgentPluginDeps) {
             }
 
             ctx.log(carriedOn ? `Continuing session: ${session.id}` : `Session: ${session.id}`, "system");
+
+            // Starting or reopening the runtime's session happens before
+            // the message's own line, so its time shows nowhere else.
+            ctx.log(`Session ready in ${((Date.now() - opening) / 1000).toFixed(1)}s.`, "system");
 
             ctx.reportSession(session.id);
 

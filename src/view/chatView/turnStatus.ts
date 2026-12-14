@@ -51,7 +51,22 @@ export const TURN_WORK = new Set(["prompt", "answer", "message", "delta", "reaso
  * tool call in it started and never ended - the server went away
  * without writing even the stop line.
  */
-export function turnStatus(entries: readonly LogEntry[], running: boolean | undefined): TurnStatus | undefined {
+export function turnStatus(entries: readonly LogEntry[], running: boolean | undefined, doing?: string): TurnStatus | undefined {
+
+    // Before the message is sent, the host says what the turn does -
+    // the snapshot, the session's start: those leave no line in the log.
+    // Counted from the message the view drew, which is the turn's start;
+    // the log's last prompt is the turn before.
+    if (running && doing) {
+
+        const sending = [...entries].reverse().find(entry => entry.category === "prompt" && entry.pending === "sending");
+        const read = turnStatus(entries, running);
+
+        const since = sending?.at ?? (read?.state === "working" ? read.since : undefined);
+
+        if (since !== undefined)
+            return { state: "working", since, doing };
+    }
 
     // A prompt the view drew itself has not started a turn yet, and it
     // is not where the last one ended either.

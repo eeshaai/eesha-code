@@ -175,6 +175,9 @@ export async function goBackCheck(controller: ChatController, ref: PromptRef, te
     if (controller.busy)
         return controller.note("Still working - stop the agent first, then go back.");
 
+    // The files the last turn changed are part of what going back puts back.
+    await controller.settled();
+
     const found = findPrompt(controller, ref);
 
     if (!found)
@@ -218,6 +221,13 @@ export async function goBack(controller: ChatController, ref: PromptRef, restore
 
     if (!workspace)
         return controller.note("Open a folder first - the session works in the workspace.");
+
+    if (controller.busy)
+        return controller.note("Still working - stop the agent first, then go back.");
+
+    // The files the last turn changed are part of what going back puts
+    // back, and the chat's file is rewritten below.
+    await controller.settled();
 
     if (controller.busy)
         return controller.note("Still working - stop the agent first, then go back.");

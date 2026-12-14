@@ -5,7 +5,7 @@ import * as path from "path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { changedBetween, contentAt, parseNameStatus, parseNumstat, repoRoot, snapshot, withLineCounts } from "../turnSnapshot";
+import { changedBetween, contentAt, parseNameStatus, parseNumstat, repoRoot, snapshot, SNAPSHOT_INDEX, withLineCounts } from "../turnSnapshot";
 
 describe("parseNameStatus", () => {
 
@@ -134,5 +134,37 @@ describe("snapshots of a real repository", () => {
 
         expect(after).toBe(before);
         expect(await changedBetween(root, before, after)).toEqual([]);
+    });
+
+    it("keeps its own file list in the git folder for the next snapshot, and still sees every change", async () => {
+
+        const realIndex = fs.readFileSync(path.join(root, ".git", "index"));
+
+        const first = await snapshot(root);
+
+        // Kept for next time, and no copy left beside it.
+        expect(fs.readdirSync(path.join(root, ".git")).filter(name => name.startsWith(SNAPSHOT_INDEX))).toEqual([SNAPSHOT_INDEX]);
+
+        // An untracked file the last snapshot saw, changed and then gone;
+        // a tracked one deleted; a new one.
+        fs.writeFileSync(path.join(root, "scratch.txt"), "untracked, changed\n");
+
+        const second = await snapshot(root);
+
+        fs.rmSync(path.join(root, "scratch.txt"));
+        fs.rmSync(path.join(root, "kept.txt"));
+        fs.writeFileSync(path.join(root, "new.txt"), "new\n");
+
+        const third = await snapshot(root);
+
+        expect(await changedBetween(root, first, second)).toEqual([{ path: "scratch.txt", status: "modified" }]);
+        expect(await changedBetween(root, second, third)).toEqual([
+            { path: "kept.txt", status: "deleted" },
+            { path: "new.txt", status: "added" },
+            { path: "scratch.txt", status: "deleted" }
+        ]);
+
+        // The real index is the same file it was.
+        expect(fs.readFileSync(path.join(root, ".git", "index")).equals(realIndex)).toBe(true);
     });
 });

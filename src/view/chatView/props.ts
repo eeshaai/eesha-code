@@ -359,6 +359,13 @@ export interface ChatViewProps {
     running?: boolean;
 
     /**
+     * What the turn is doing before the agent has the message - taking
+     * the snapshot, starting the session. The status line says it, and
+     * counts from your message. Absent: read off the log.
+     */
+    doing?: string;
+
+    /**
      * The agent was stopped with work left. Shows a Resume button at the
      * end of the thread that sends {@link RESUME_MESSAGE} through
      * `onSend`, the same as typing it. Not shown while running, or when

@@ -37,6 +37,12 @@ export async function handover(controller: ChatController, provider: string, mod
     if (controller.busy)
         return controller.note("Still working - stop the agent first, then hand over.");
 
+    // The transcript it writes ends with the last turn's changed files.
+    await controller.settled();
+
+    if (controller.busy)
+        return controller.note("Still working - stop the agent first, then hand over.");
+
     if (!(await providerIds(controller.host.ai)).includes(provider))
         return controller.note(`${provider} is not listed in ai.providers, so the session cannot move to it.`);
 

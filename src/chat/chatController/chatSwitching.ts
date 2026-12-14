@@ -63,6 +63,18 @@ export async function switchTo(controller: ChatController, chatId: string): Prom
         return false;
     }
 
+    // The last turn's changed files are still being listed into this
+    // chat's file - see `ChatController.settled`.
+    await controller.settled();
+
+    // A turn may have started meanwhile.
+    if (controller.busy) {
+
+        controller.note("Still working - stop the agent first, then switch sessions.");
+
+        return false;
+    }
+
     const last = lastSession(controller.events.read(), OWNER);
 
     if (last && controller.host.sessions().get(last.sessionId))
@@ -141,6 +153,11 @@ export async function deleteChat(controller: ChatController, chatId: string): Pr
 
     const onScreen = chatId === controller.chatId;
 
+    // The last turn's changed files are still being listed into the
+    // file about to go - see `ChatController.settled`.
+    if (onScreen)
+        await controller.settled();
+
     // Its runtime session ends while its file still says which one it is.
     if (onScreen)
         await controller.letGo();
@@ -204,6 +221,10 @@ export async function deleteChats(controller: ChatController, chatIds: readonly 
         return;
 
     const onScreen = wanted.includes(controller.chatId);
+
+    // As for one chat.
+    if (onScreen)
+        await controller.settled();
 
     // Its runtime session ends while its file still says which one it is.
     if (onScreen)

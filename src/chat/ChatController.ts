@@ -95,6 +95,27 @@ export class ChatController {
     /** A turn is running. One at a time: a message sent meanwhile goes into it. */
     busy = false;
 
+    /**
+     * The files the last turn changed are still being listed. The turn
+     * is over and `busy` is off, so the person can retry or send again
+     * at once; this only holds back what reads or writes the chat's
+     * file or its files on disk - see {@link settled}. On a large
+     * repository the listing can take minutes.
+     */
+    settling?: Promise<void>;
+
+    /**
+     * What the turn in flight is doing before the agent has the message,
+     * for the status line - see {@link setDoing}. Nothing once it is sent.
+     */
+    doing?: string;
+
+    /** A turn ran a tool - see `endTurn`, which lists changed files only then. */
+    toolsRan = false;
+
+    /** Messages waiting for the turn in flight to end - see {@link idle}. */
+    private readonly idleWaiters: (() => void)[] = [];
+
     /** The Compact button's work is running - see `compact` in chatController/sessionCommands.ts. */
     compacting = false;
 
@@ -152,6 +173,43 @@ export class ChatController {
     get working(): boolean {
 
         return this.busy;
+    }
+
+    /** Resolves once the last turn's changed files are listed. At once when they are. */
+    async settled(): Promise<void> {
+
+        // Again when a newer listing started meanwhile.
+        for (let current = this.settling; current; current = this.settling === current ? undefined : this.settling)
+            await current;
+    }
+
+    /** Resolves once no turn is running. At once when none is. */
+    idle(): Promise<void> {
+
+        return this.busy ? new Promise(resolve => { this.idleWaiters.push(resolve); }) : Promise.resolve();
+    }
+
+    /**
+     * Tells the status line what the turn is doing before the agent has
+     * the message: those steps leave no line in the log. Nothing clears
+     * it - the message's own line does that, see `sessionHost`.
+     */
+    setDoing(doing: string | undefined): void {
+
+        if (this.doing === doing)
+            return;
+
+        this.doing = doing;
+
+        if (this.busy)
+            this.post({ type: "busy", running: true, ...(doing ? { doing } : {}) });
+    }
+
+    /** The turn in flight ended: whatever waits in {@link idle} goes on. */
+    turnEnded(): void {
+
+        for (const resolve of this.idleWaiters.splice(0))
+            resolve();
     }
 
     /**
@@ -337,7 +395,7 @@ export class ChatController {
         this.post({ type: "chat", chatId: this.chatId });
         this.replay();
 
-        this.post({ type: "busy", running: this.busy });
+        this.post({ type: "busy", running: this.busy, ...(this.busy && this.doing ? { doing: this.doing } : {}) });
         this.post({ type: "compacting", on: this.compacting });
 
         postResume(this);
@@ -587,6 +645,9 @@ export class ChatController {
 
         if (message.type === "log" && message.meta?.kind === "prompt" && !this.replaying)
             this.promptsPosted++;
+
+        if (message.type === "log" && message.meta?.kind === "tool.start" && !this.replaying)
+            this.toolsRan = true;
 
         // The one place a line reaches the view is the one place it is
         // written down - whether or not the view is open right now. The

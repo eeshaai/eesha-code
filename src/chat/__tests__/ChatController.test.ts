@@ -1188,6 +1188,64 @@ describe("the changed-files bar across several repositories", () => {
         return root;
     }
 
+    it("says the turn is over before its changed files are listed", async () => {
+
+        const api = repoIn("api");
+
+        const { host } = fakeHost();
+
+        host.workspace = () => api;
+        host.changeFolders = () => [api];
+
+        const { send, posted } = chatOn(host);
+
+        const turn = nextTurn("s1");
+
+        send("change it");
+        await until(() => turn.call() !== undefined);
+
+        // Only a turn that ran a tool has its files listed.
+        turn.hooks()!.onOutput!("write a.ts\n", "stdout", { kind: "tool.start", tool: "write" });
+        fs.writeFileSync(path.join(api, "a.ts"), "a\n");
+
+        turn.finish(false);
+
+        const changedAt = () => posted.findIndex(one => one.type === "log" && one.meta?.kind === "files.changed");
+
+        await until(() => changedAt() >= 0);
+
+        // Listing the files can take minutes on a large repository: the
+        // chat must not say "Working" all that time.
+        expect(posted.findIndex(one => one.type === "busy" && !one.running)).toBeLessThan(changedAt());
+    });
+
+    it("lists no files for a turn that ran no tool", async () => {
+
+        const api = repoIn("api");
+
+        const { host } = fakeHost();
+
+        host.workspace = () => api;
+        host.changeFolders = () => [api];
+
+        const { chat, send, posted } = chatOn(host);
+
+        const turn = nextTurn("s1");
+
+        send("just answer");
+        await until(() => turn.call() !== undefined);
+
+        // Not the agent's - it only wrote an answer.
+        fs.writeFileSync(path.join(api, "mine.ts"), "mine\n");
+
+        turn.finish();
+
+        await until(() => posted.some(one => one.type === "busy" && !one.running));
+        await chat.settled();
+
+        expect(posted.some(one => one.type === "log" && one.meta?.kind === "files.changed")).toBe(false);
+    });
+
     it("lists one turn's files from every watched repository on one line, and undoes in the one named", async () => {
 
         const api = repoIn("api");
@@ -1209,7 +1267,8 @@ describe("the changed-files bar across several repositories", () => {
         send("change both");
         await until(() => turn.call() !== undefined);
 
-        // What the agent did in this turn.
+        // What the agent did in this turn - with a tool, as it always does.
+        turn.hooks()!.onOutput!("write\n", "stdout", { kind: "tool.start", tool: "write" });
         fs.writeFileSync(path.join(api, "a.ts"), "a\n");
         fs.writeFileSync(path.join(web, "w.ts"), "w\n");
 
@@ -1978,11 +2037,18 @@ describe("going back to an earlier message", () => {
         next.hooks()!.onOutput!(`${text}\n`, "stdout", { kind: "prompt", ...(options.attachments ? { attachments: options.attachments } : {}) });
         next.hooks()!.onOutput!(`About ${text}.\n`, "stdout", { kind: "message" });
 
+        // The agent changes files with a tool; only then are they listed.
+        if (options.during)
+            next.hooks()!.onOutput!("write\n", "stdout", { kind: "tool.start", tool: "write" });
+
         options.during?.();
 
         next.finish();
 
         await until(() => ended() === before + 1);
+
+        // "Working" goes off before the turn's files are listed.
+        await on.chat.settled();
 
         return next;
     }
@@ -2092,8 +2158,10 @@ describe("going back to an earlier message", () => {
 
         next.finish();
 
-        // Its git snapshot runs in the folder until then.
+        // Its git snapshot runs in the folder until then - after
+        // "Working" goes off.
         await until(() => on.posted.filter(one => one.type === "busy" && !one.running).length === ended + 1);
+        await on.chat.settled();
     });
 
     it("anywhere else: starts the next message fresh, with what was said before as a file", async () => {
@@ -2721,5 +2789,181 @@ describe("a turn the host holds back", () => {
         await until(() => turn.call() !== undefined);
 
         turn.finish(true);
+    });
+});
+
+/*
+ * A turn that failed - a network drop is the usual case: a message the
+ * agent did nothing with goes back into the box, the failure is said
+ * once, and a message sent meanwhile is not lost.
+ */
+describe("a turn that failed", () => {
+
+    const fileOf = (chatId: string) => parseEvents(fs.readFileSync(chatEventsPath(workspace, chatId), "utf8"));
+
+    const errorLines = (posted: ToChatView[]) => posted
+        .filter((one): one is Extract<ToChatView, { type: "log" }> => one.type === "log" && one.meta?.kind === "error")
+        .map(one => one.text);
+
+    /** A message whose turn the runtime ended with `error`, after `during`. */
+    async function failedTurn(on: ReturnType<typeof chatOn>, text: string, error: string, during?: (hooks: Hooks) => void, attachments?: { path: string; name?: string }[]) {
+
+        const ended = () => on.posted.filter(one => one.type === "busy" && !one.running).length;
+        const before = ended();
+
+        const next = nextTurn("s1");
+
+        on.send(text);
+        await until(() => next.call() !== undefined);
+
+        const hooks = next.hooks()!;
+
+        hooks.onOutput!(`${text}\n`, "stdout", { kind: "prompt", ...(attachments ? { attachments } : {}) });
+        during?.(hooks);
+        hooks.onOutput!(`${error}\n`, "stderr", { kind: "error" });
+        hooks.onOutput!(`The agent could not finish: ${error}\n`, "stderr", undefined);
+
+        next.finish(false);
+
+        await until(() => ended() === before + 1);
+
+        return next;
+    }
+
+    it("puts a message the agent did nothing with back into the box, out of the thread", async () => {
+
+        const { host, notes } = fakeHost();
+        const on = chatOn(host);
+        const image = path.join(workspace, "image.png");
+
+        await failedTurn(on, "one", "Your connection was interrupted.", undefined, [{ path: image, name: "image.png" }]);
+
+        expect(on.posted.find(one => one.type === "refill")).toEqual({ type: "refill", text: "one", files: [{ path: image, name: "image.png" }] });
+        expect(notes).toEqual(["The message did not go through. Your connection was interrupted. Your message is back in the box - send it again when ready."]);
+
+        // Drawn again without it.
+        const cleared = on.posted.map(one => one.type).lastIndexOf("clearLog");
+
+        expect(cleared).toBeGreaterThanOrEqual(0);
+        expect(errorLines(on.posted.slice(cleared))).toEqual([]);
+
+        const kept = fileOf("chat-1");
+
+        expect(kept.some(event => event.kind === "prompt")).toBe(false);
+        expect(kept.some(event => event.kind === "error")).toBe(false);
+
+        // The conversation is still the chat's, to carry on.
+        expect(lastSession(kept, "chat")?.sessionId).toBe("s1");
+    });
+
+    it("keeps a message the agent did something with, and says the failure once", async () => {
+
+        const { host, notes } = fakeHost();
+        const on = chatOn(host);
+
+        await failedTurn(on, "one", "Your connection was interrupted.", hooks =>
+            hooks.onOutput!("Looking at it.\n", "stdout", { kind: "message" }));
+
+        expect(on.posted.some(one => one.type === "refill")).toBe(false);
+        expect(notes).toEqual([]);
+        expect(errorLines(on.posted)).toEqual(["Your connection was interrupted.\n"]);
+        expect(fileOf("chat-1").some(event => event.kind === "prompt")).toBe(true);
+    });
+
+    it("tells the status line what it does before the message is sent, until the message's line", async () => {
+
+        const { host } = fakeHost();
+        const on = chatOn(host);
+
+        const next = nextTurn("s1");
+
+        on.send("one");
+        await until(() => next.call() !== undefined);
+
+        const doing = () => on.posted.flatMap(one => one.type === "busy" && one.running ? [one.doing ?? ""] : []);
+
+        expect(doing()).toEqual(["", "taking a snapshot of your files", "starting the session"]);
+
+        next.hooks()!.onOutput!("one\n", "stdout", { kind: "prompt" });
+
+        // Cleared: the log says the rest.
+        expect(doing()).toEqual(["", "taking a snapshot of your files", "starting the session", ""]);
+
+        next.finish();
+        await until(() => on.posted.some(one => one.type === "busy" && !one.running));
+    });
+
+    it("says it in its own words when the runtime drew no error line", async () => {
+
+        const { host } = fakeHost();
+        const on = chatOn(host);
+
+        const next = nextTurn("s1");
+
+        on.send("one");
+        await until(() => next.call() !== undefined);
+
+        next.hooks()!.onOutput!("The agent could not finish: quota used up\n", "stderr", undefined);
+        next.finish(false);
+
+        await until(() => on.posted.some(one => one.type === "busy" && !one.running));
+
+        expect(errorLines(on.posted)).toEqual(["The message did not go through. quota used up\n"]);
+    });
+
+    it("holds a message sent after the runtime's turn ended until the chat's turn ends, then starts a turn with it", async () => {
+
+        const { host, sessions } = fakeHost();
+        const on = chatOn(host);
+
+        const first = nextTurn("s1");
+
+        on.send("one");
+        await until(() => first.call() !== undefined);
+
+        // The runtime's turn is over - it failed - but the chat's is not yet.
+        const live = liveSession("s1");
+
+        sessions.hold("chat", { ...live.session, status: "idle" });
+
+        const second = nextTurn("s1");
+
+        on.send("two");
+        await settle();
+
+        // Not sent into the session, where nothing would show its answer.
+        expect(live.sent).toHaveLength(0);
+        expect(runSessionMock).toHaveBeenCalledTimes(1);
+
+        first.finish(false);
+
+        await until(() => second.call() !== undefined);
+
+        expect(second.call()!.prompt).toBe("two");
+        expect(second.call()!.continueSession).toBe("s1");
+
+        second.finish();
+    });
+
+    it("still sends a message into a turn the runtime is working on", async () => {
+
+        const { host, sessions } = fakeHost();
+        const on = chatOn(host);
+
+        const first = nextTurn("s1");
+
+        on.send("one");
+        await until(() => first.call() !== undefined);
+
+        const live = liveSession("s1");
+
+        sessions.hold("chat", live.session);
+
+        on.send("two");
+        await until(() => live.sent.length === 1);
+
+        expect(runSessionMock).toHaveBeenCalledTimes(1);
+
+        first.finish();
     });
 });

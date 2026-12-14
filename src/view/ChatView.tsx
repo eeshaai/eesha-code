@@ -37,7 +37,7 @@ export { contextPanel, COMPACT_FROM_PERCENT, compactReady, type ContextCompact, 
 const NEAR_BOTTOM = 40;
 
 export default function ChatView({
-    entries, emptyText, onAnswer, onRerun, onGoBack, onSend, searchFiles, searchPaths, onStop, stopTitle, onOpenFile, onOpenContextFile, running, resumable, composeDraft, onComposeDraftChange, composePresets,
+    entries, emptyText, onAnswer, onRerun, onGoBack, onSend, searchFiles, searchPaths, onStop, stopTitle, onOpenFile, onOpenContextFile, running, doing, resumable, composeDraft, onComposeDraftChange, composePresets,
     composeAi, composeAiInToolbar, composeCapitalNames, showMeters = true, onRefreshModels, composeLevels, savedAnswers, composeTools, composeHeader, composeAddFiles, onComposeFilesAdded, composeCommands, composeSendOff, composePlaceholder,
     spentBefore, modelsBefore, phaseUsage, showCost, onCompact, compacting, onStopCommand, onOpenToolText, runHost, onWatch, runShown
 }: ChatViewProps) {
@@ -242,7 +242,7 @@ export default function ChatView({
     // library's ElapsedTimer, counting from when the turn started (read
     // off the log, so a panel opened mid-turn shows the real time), and
     // ticking on its own - the thread above does not redraw each second.
-    const status = turnStatus(entries, running);
+    const status = turnStatus(entries, running, doing);
 
     // Working and for how long, waiting on you, or done. In the foot
     // rather than after the last turn, so the clock stays in view while

@@ -15,6 +15,7 @@ import { APPLIED_PREFIX, CARRY_PREFIX, OWNER, PICK_PREFIX, type ChatController }
 import { applyToolset, modelOf, pickOf, postAiChoice, postCommands, providerOf } from "./aiPick";
 import { carryOf } from "./handover";
 import { postChanges, snapshotsBefore } from "./fileChanges";
+import { takeBack } from "./takeBack";
 
 /*
  * Sending a message: running the turn, calling the agent, and ending the turn.
@@ -134,19 +135,41 @@ export async function send(controller: ChatController,
     if (sent.note)
         controller.post({ type: "log", text: `${sent.note}\n`, stream: "system" });
 
-    const last = lastSession(controller.events.read(), OWNER);
+    let last = lastSession(controller.events.read(), OWNER);
 
-    if (controller.busy) {
+    while (controller.busy) {
 
         // Eesha Code's own message waits for the turn to end - see `wake`.
         if (automatic)
             return;
+
+        // Read again each time: the turn may have opened a new one.
+        last = lastSession(controller.events.read(), OWNER);
 
         const session = last ? controller.host.sessions().get(last.sessionId) : undefined;
 
         // The first turn, before its conversation has an id.
         if (!session)
             return controller.note("Still starting - send it again in a moment.");
+
+        // The runtime is not working on a turn: the turn failed or
+        // ended, and only its end is left here. Sent into it, the
+        // message reached the runtime with nothing listening, and its
+        // answer was never shown. It waits for that end instead, then
+        // starts a turn of its own, with its files.
+        if (session.status !== "working") {
+
+            await controller.idle();
+
+            // Its tab was closed meanwhile: the chat is over.
+            if (controller.closed)
+                return;
+
+            // The conversation the turn that ended left, to carry on.
+            last = lastSession(controller.events.read(), OWNER);
+
+            continue;
+        }
 
         // `@name` pulls in a `manual` steering file for this message.
         const typed = withSentFiles(await typedMessageIn(text, controller.host.folders(), controller.settingsFolder, prompt), sent.attachments);
@@ -287,6 +310,9 @@ export async function send(controller: ChatController,
             // what was typed. See `goBack`.
             const carry = !fresh && !last ? carryOf(controller, controller.chatId) : undefined;
 
+            // So the message's own line can be told from earlier ones.
+            const promptsBefore = controller.promptsPosted;
+
             const called = await callAgent(controller,
                 {
                     session: OWNER,
@@ -326,8 +352,25 @@ export async function send(controller: ChatController,
             if (carry && called.opened)
                 await controller.host.store.update(CARRY_PREFIX + controller.chatId, undefined);
 
-            if (!called.result.success && !controller.cancelRequested)
-                controller.fail(failureText(controller, called.result, called.problem, "The message did not go through"));
+            if (!called.result.success && !controller.cancelRequested) {
+
+                // A typed message the agent did nothing with goes back
+                // into the box, out of the thread, with the reason in a
+                // notice. Not one nobody typed, or one with no box to
+                // go back to.
+                const said = failureText(controller, called.result, called.problem, "The message did not go through");
+
+                const back = !automatic
+                    && !called.result.timedOut
+                    && controller.host.unattended?.() !== true
+                    && controller.promptsPosted > promptsBefore
+                    && takeBack(controller, said);
+
+                if (back)
+                    logger.error(`Chat: ${said}`);
+                else
+                    sayFailure(controller, called, "The message did not go through");
+            }
 
             return called.result.success;
         },
@@ -383,8 +426,13 @@ export async function runOwned(controller: ChatController, call: SessionCall, ch
 
             const succeeded = result.success && !missing;
 
-            if (!succeeded && !controller.cancelRequested)
-                controller.fail(missing ?? failureText(controller, result, called.problem, "The phase did not complete"));
+            if (!succeeded && !controller.cancelRequested) {
+
+                if (missing)
+                    controller.fail(missing);
+                else
+                    sayFailure(controller, called, "The phase did not complete");
+            }
 
             return succeeded;
         }
@@ -417,6 +465,8 @@ export async function runTurn(controller: ChatController, steps: {
 
     controller.busy = true;
     controller.cancelRequested = false;
+    controller.toolsRan = false;
+    controller.doing = undefined;
     controller.post({ type: "busy", running: true });
 
     steps.begun?.();
@@ -428,7 +478,26 @@ export async function runTurn(controller: ChatController, steps: {
 
     try {
 
+        // The last turn's files are listed first: what this turn
+        // changes must not be counted as that turn's.
+        if (controller.settling)
+            controller.setDoing("listing the last turn's changed files");
+
+        await controller.settled();
+
+        controller.setDoing("taking a snapshot of your files");
+
+        const snapping = Date.now();
+
         before = await snapshotsBefore(controller);
+
+        // It runs before the message is sent, so its time shows nowhere
+        // else: on a large repository it is most of the wait.
+        if (before.length)
+            controller.post({ type: "log", stream: "system", text: `Snapshot before the turn took ${seconds(Date.now() - snapping)}.\n` });
+
+        // Until the message's own line - see `sessionHost`.
+        controller.setDoing("starting the session");
 
         succeeded = await steps.run(turn);
 
@@ -461,19 +530,21 @@ export async function callAgent(controller: ChatController,
         where: {
             workspace: string; provider: string; model: string | undefined; plugins: PluginHost;
             sentWith?: string[]; automatic?: { line: string; file?: string };
-        }): Promise<{ result: CallResult; opened: boolean; problem?: string }> {
+        }): Promise<{ result: CallResult; opened: boolean; problem?: string; said: string[] }> {
 
     const { workspace, provider, model } = where;
 
     // So the write below does not repeat what `onSession` did.
     let recorded: string | undefined;
     let problem: string | undefined;
+    const said: string[] = [];
 
     const result = await runCall(
         call,
         sessionHost(controller, workspace, provider, model, {
             recorded: id => { recorded = id; },
             problem: line => { problem = line; },
+            said: line => { said.push(line); },
             ...(where.sentWith ? { sentWith: where.sentWith } : {}),
             ...(where.automatic ? { automatic: where.automatic } : {})
         }),
@@ -482,7 +553,36 @@ export async function callAgent(controller: ChatController,
     if (result.sessionId && result.sessionId !== recorded)
         controller.events.session(OWNER, result.sessionId, provider, model);
 
-    return { result, opened: Boolean(result.sessionId || recorded), problem };
+    return { result, opened: Boolean(result.sessionId || recorded), problem, said };
+}
+
+/**
+ * Says in the thread that a turn did not go well - see
+ * {@link failureText}. Only in the log when the runtime's own error
+ * line in the thread already gives the same reason: two red lines
+ * saying the same thing read as two failures.
+ */
+export function sayFailure(controller: ChatController, called: { result: CallResult; problem?: string; said: readonly string[] }, what: string): void {
+
+    const text = failureText(controller, called.result, called.problem, what);
+    const reason = called.problem?.replace(/^The agent could not finish:\s*/, "").trim();
+
+    if (!called.result.timedOut && reason && called.said.some(line => sameReason(line, reason))) {
+
+        logger.error(`Chat: ${text}`);
+
+        return;
+    }
+
+    controller.fail(text);
+}
+
+/** Whether an error line and a turn's reason say the same thing - one may carry a little more around it. */
+function sameReason(line: string, reason: string): boolean {
+
+    const shown = line.trim();
+
+    return shown.length > 0 && (shown === reason || shown.includes(reason) || reason.includes(shown));
 }
 
 /**
@@ -512,7 +612,7 @@ export function sessionHost(controller: ChatController,
         workspace: string,
         provider: string,
         model: string | undefined,
-        hear: { recorded(id: string): void; problem(line: string): void; sentWith?: string[]; automatic?: { line: string; file?: string } }): SessionHost {
+        hear: { recorded(id: string): void; problem(line: string): void; said?(line: string): void; sentWith?: string[]; automatic?: { line: string; file?: string } }): SessionHost {
 
     return {
         specId: `chat:${controller.chatId}`,
@@ -526,6 +626,10 @@ export function sessionHost(controller: ChatController,
             if (stream === "stderr" && !meta?.kind && line.trim())
                 hear.problem(line.trim());
 
+            // An error the thread draws - see `sayFailure`.
+            if (meta?.kind === "error")
+                hear.said?.(line);
+
             controller.post({
                 type: "log", text: line, stream,
                 meta: meta?.kind === "prompt" && (hear.sentWith || hear.automatic)
@@ -536,6 +640,11 @@ export function sessionHost(controller: ChatController,
                     }
                     : meta
             });
+
+            // The message is on its way: the status line reads the log
+            // from here on.
+            if (meta?.kind === "prompt")
+                controller.setDoing(undefined);
         },
         onSession: id => {
 
@@ -567,15 +676,46 @@ export async function endTurn(controller: ChatController, before: readonly { roo
     if (controller.host.unattended?.() === true && !controller.cancelRequested && !succeeded)
         controller.post({ type: "log", stream: "system", text: "The turn failed.\n", meta: { kind: TURN_FAILED } });
 
-    // Whatever the turn's outcome: a turn stopped halfway can
-    // still have written half the files.
-    if (before.length)
-        await postChanges(controller, before);
+    // Read now: a message that waited for this turn's end starts the
+    // next turn below, and that one clears the flag.
+    const stopped = controller.cancelRequested;
 
+    // The turn is over: "Working" goes off now, so Retry shows and a
+    // new message starts a turn of its own. Not after the files are
+    // listed - on a large repository that takes minutes, and the chat
+    // said "Working" all that time after a turn that had failed.
     controller.busy = false;
+    controller.doing = undefined;
     controller.stops.clear();
     controller.asking.clear();
     controller.post({ type: "busy", running: false });
+    controller.turnEnded();
+
+    // Whatever the turn's outcome: a turn stopped halfway can
+    // still have written half the files. The next turn, and anything
+    // that reads or swaps the chat's file, waits for this - see
+    // `ChatController.settled`.
+    const listingFrom = Date.now();
+
+    // A turn that ran no tool changed no file: the agent only wrote.
+    // Listing would only read the whole repository again for nothing.
+    const listing = before.length && controller.toolsRan
+        ? postChanges(controller, before)
+            .then(() => controller.post({ type: "log", stream: "system", text: `Listing the files the turn changed took ${seconds(Date.now() - listingFrom)}.\n` }))
+            .catch(error =>
+                logger.warning(`Chat: could not list the files the turn changed. ${(error as Error).message}`))
+        : undefined;
+
+    if (listing) {
+
+        controller.settling = listing;
+
+        void listing.then(() => {
+
+            if (controller.settling === listing)
+                controller.settling = undefined;
+        });
+    }
 
     // A runtime's first session sends its command list: the box
     // has it from this turn on, not only from the next chat.
@@ -592,8 +732,16 @@ export async function endTurn(controller: ChatController, before: readonly { roo
     // After `changed`, so a name the runtime just gave the chat
     // is the one the notice shows. Not for a turn the person
     // stopped: they pressed Stop, and know.
-    if (!controller.cancelRequested)
+    if (!stopped)
         controller.host.notify(controller, { kind: "ended", outcome: succeeded ? "done" : "failed" });
+
+    await listing;
+}
+
+/** Milliseconds as seconds with one decimal: "12.3s". */
+function seconds(ms: number): string {
+
+    return `${(ms / 1000).toFixed(1)}s`;
 }
 
 /**

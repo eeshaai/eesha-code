@@ -299,7 +299,12 @@ export type ToChatView =
     /** The chat on screen - kept in the page's address, so a reload opens the same chat. */
     | { type: "chat"; chatId: string }
 
-    | { type: "busy"; running: boolean }
+    /**
+     * `doing`: what the turn is doing before the agent has the message -
+     * taking the snapshot, starting the session. Absent once the message
+     * is sent; the status line then reads it off the log.
+     */
+    | { type: "busy"; running: boolean; doing?: string }
 
     /** The Compact button's work started (`on`) or ended - see `COMPACTED_KIND`. The page shows it on the button, the footer and the send box. */
     | { type: "compacting"; on: boolean }

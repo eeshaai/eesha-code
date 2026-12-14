@@ -1182,6 +1182,40 @@ describe("where the conversation stands", () => {
  * The Retry button: on the error that ended the last turn, only once
  * nothing is running, and only where a message could be sent.
  */
+describe("turnStatus before the message is sent", () => {
+
+    const earlier = [
+        entry({ category: "prompt", message: "Earlier." }, 10),
+        entry({ category: "message", message: "Done." }, 20)
+    ];
+
+    it("says what the host does, counted from the message the view drew", () => {
+
+        const entries = [...earlier, entry({ category: "prompt", message: "Next.", pending: "sending" }, 50)];
+
+        expect(turnStatus(entries, true, "taking a snapshot of your files"))
+            .toEqual({ state: "working", since: 50, doing: "taking a snapshot of your files" });
+    });
+
+    it("works on a chat whose only line is the message being sent", () => {
+
+        expect(turnStatus([entry({ category: "prompt", message: "First.", pending: "sending" }, 5)], true, "starting the session"))
+            .toEqual({ state: "working", since: 5, doing: "starting the session" });
+    });
+
+    it("reads the log again once the host says nothing", () => {
+
+        const entries = [...earlier, entry({ category: "prompt", message: "Next." }, 50)];
+
+        expect(turnStatus(entries, true, undefined)).toEqual({ state: "working", since: 50, doing: "waiting for the model" });
+    });
+
+    it("is not working when nothing runs, whatever was said", () => {
+
+        expect(turnStatus(earlier, false, "starting the session")).toEqual({ state: "finished", since: 10, until: 20 });
+    });
+});
+
 describe("retryTurnId", () => {
 
     const failed = [

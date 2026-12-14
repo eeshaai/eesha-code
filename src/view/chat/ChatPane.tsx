@@ -151,6 +151,9 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
     const [lines, setLines] = useState<LogLine[]>([]);
     const [running, setRunning] = useState(false);
 
+    // What the host says the turn does before the message is sent - see `busy`.
+    const [doing, setDoing] = useState<string>();
+
     // The Compact button's work is running - see the `compacting` message.
     const [compacting, setCompacting] = useState(false);
 
@@ -320,8 +323,11 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
             else if (message.type === "unsent")
                 setLines(current => markUnsent(current, message.text));
 
-            else if (message.type === "busy")
+            else if (message.type === "busy") {
+
                 setRunning(message.running);
+                setDoing(message.running ? message.doing : undefined);
+            }
 
             else if (message.type === "compacting")
                 setCompacting(message.on);
@@ -456,7 +462,7 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
     tellProgress.current = onProgress;
 
     // When the running turn started - the same time the status line counts from.
-    const status = useMemo(() => turnStatus(entries, running), [entries, running]);
+    const status = useMemo(() => turnStatus(entries, running, doing), [entries, running, doing]);
 
     const progress = JSON.stringify({
         background: background.length,
@@ -484,6 +490,7 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
                 entries={entries}
                 emptyText={emptyText}
                 running={running}
+                doing={doing}
                 resumable={resumable}
                 showCost={sessionCost}
                 // A variant's column has no message box: nothing is sent from it.
