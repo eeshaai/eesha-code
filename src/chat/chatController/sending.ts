@@ -481,7 +481,8 @@ export async function runTurn(controller: ChatController, steps: {
     controller.cancelRequested = false;
     controller.toolsRan = false;
     controller.doing = undefined;
-    controller.post({ type: "busy", running: true });
+    controller.turnSince = Date.now();
+    controller.postBusy();
 
     steps.begun?.();
 
@@ -657,8 +658,11 @@ export function sessionHost(controller: ChatController,
 
             // The message is on its way: the status line reads the log
             // from here on.
-            if (meta?.kind === "prompt")
+            if (meta?.kind === "prompt") {
+
+                controller.turnSince = undefined;
                 controller.setDoing(undefined);
+            }
         },
         onSession: id => {
 
@@ -700,9 +704,10 @@ export async function endTurn(controller: ChatController, before: readonly { roo
     // said "Working" all that time after a turn that had failed.
     controller.busy = false;
     controller.doing = undefined;
+    controller.turnSince = undefined;
     controller.stops.clear();
     controller.asking.clear();
-    controller.post({ type: "busy", running: false });
+    controller.postBusy();
     controller.turnEnded();
 
     // Whatever the turn's outcome: a turn stopped halfway can

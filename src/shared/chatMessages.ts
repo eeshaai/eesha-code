@@ -303,8 +303,11 @@ export type ToChatView =
      * `doing`: what the turn is doing before the agent has the message -
      * taking the snapshot, starting the session. Absent once the message
      * is sent; the status line then reads it off the log.
+     *
+     * `since`: when the turn started. Absent once the message is in the
+     * log: the status line then counts from that line.
      */
-    | { type: "busy"; running: boolean; doing?: string }
+    | { type: "busy"; running: boolean; doing?: string; since?: number }
 
     /** The Compact button's work started (`on`) or ended - see `COMPACTED_KIND`. The page shows it on the button, the footer and the send box. */
     | { type: "compacting"; on: boolean }

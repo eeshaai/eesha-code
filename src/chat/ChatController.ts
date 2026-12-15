@@ -110,6 +110,12 @@ export class ChatController {
      */
     doing?: string;
 
+    /**
+     * When the turn in flight started, for the status line's clock.
+     * Nothing once its message is in the log: the clock counts from that.
+     */
+    turnSince?: number;
+
     /** A turn ran a tool - see `endTurn`, which lists changed files only then. */
     toolsRan = false;
 
@@ -202,7 +208,17 @@ export class ChatController {
         this.doing = doing;
 
         if (this.busy)
-            this.post({ type: "busy", running: true, ...(doing ? { doing } : {}) });
+            this.postBusy();
+    }
+
+    /** Tells the view whether a turn runs, what it does and since when - see the `busy` message. */
+    postBusy(): void {
+
+        this.post({
+            type: "busy", running: this.busy,
+            ...(this.busy && this.doing ? { doing: this.doing } : {}),
+            ...(this.busy && this.turnSince !== undefined ? { since: this.turnSince } : {})
+        });
     }
 
     /** The turn in flight ended: whatever waits in {@link idle} goes on. */
@@ -395,7 +411,7 @@ export class ChatController {
         this.post({ type: "chat", chatId: this.chatId });
         this.replay();
 
-        this.post({ type: "busy", running: this.busy, ...(this.busy && this.doing ? { doing: this.doing } : {}) });
+        this.postBusy();
         this.post({ type: "compacting", on: this.compacting });
 
         postResume(this);

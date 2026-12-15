@@ -1217,6 +1217,24 @@ describe("turnStatus before the message is sent", () => {
             .toEqual({ state: "working", since: 5, doing: "starting the session" });
     });
 
+    it("counts from when the host says the turn started, where the view drew no message", () => {
+
+        // After a reload, or in a second tab: the last prompt is an old turn's.
+        expect(turnStatus(earlier, true, "starting the session", 5000))
+            .toEqual({ state: "working", since: 5000, doing: "starting the session" });
+
+        // Before the host has said what it does.
+        expect(turnStatus(earlier, true, undefined, 5000))
+            .toEqual({ state: "working", since: 5000, doing: "starting" });
+    });
+
+    it("counts from the message the view drew when it has both", () => {
+
+        const entries = [...earlier, entry({ category: "prompt", message: "Next.", pending: "sending" }, 50)];
+
+        expect(turnStatus(entries, true, "starting the session", 60)).toMatchObject({ since: 50 });
+    });
+
     it("reads the log again once the host says nothing", () => {
 
         const entries = [...earlier, entry({ category: "prompt", message: "Next." }, 50)];

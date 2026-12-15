@@ -2967,6 +2967,35 @@ describe("a turn that failed", () => {
         await until(() => on.posted.some(one => one.type === "busy" && !one.running));
     });
 
+    it("tells a page opened before the message is sent when the turn started, and not after", async () => {
+
+        const { host } = fakeHost();
+        const on = chatOn(host);
+
+        const next = nextTurn("s1");
+        const from = Date.now();
+
+        on.send("one");
+        await until(() => next.call() !== undefined);
+
+        const lastBusy = () => on.posted.filter(one => one.type === "busy").at(-1) as { running: boolean; since?: number };
+
+        // The page is reloaded: it has not drawn the message.
+        await on.chat.ready();
+
+        expect(lastBusy().running).toBe(true);
+        expect(lastBusy().since).toBeGreaterThanOrEqual(from);
+
+        next.hooks()!.onOutput!("one\n", "stdout", { kind: "prompt" });
+        await on.chat.ready();
+
+        // The message is in the log: the clock counts from its line.
+        expect(lastBusy()).toEqual({ type: "busy", running: true });
+
+        next.finish();
+        await until(() => on.posted.some(one => one.type === "busy" && !one.running));
+    });
+
     it("says it in its own words when the runtime drew no error line", async () => {
 
         const { host } = fakeHost();

@@ -366,6 +366,13 @@ export interface ChatViewProps {
     doing?: string;
 
     /**
+     * When the running turn started, until its message is in the log.
+     * The status line counts from it where the view did not draw the
+     * message itself: after a reload, or in a second tab.
+     */
+    turnSince?: number;
+
+    /**
      * The agent was stopped with work left. Shows a Resume button at the
      * end of the thread that sends {@link RESUME_MESSAGE} through
      * `onSend`, the same as typing it. Not shown while running, or when

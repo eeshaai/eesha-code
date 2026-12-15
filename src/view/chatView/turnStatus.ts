@@ -51,21 +51,24 @@ export const TURN_WORK = new Set(["prompt", "answer", "message", "delta", "reaso
  * tool call in it started and never ended - the server went away
  * without writing even the stop line.
  */
-export function turnStatus(entries: readonly LogEntry[], running: boolean | undefined, doing?: string): TurnStatus | undefined {
+export function turnStatus(entries: readonly LogEntry[], running: boolean | undefined, doing?: string, turnSince?: number): TurnStatus | undefined {
 
     // Before the message is sent, the host says what the turn does -
     // the snapshot, the session's start: those leave no line in the log.
-    // Counted from the message the view drew, which is the turn's start;
-    // the log's last prompt is the turn before.
-    if (running && doing) {
+    // Counted from the message the view drew, or from when the host says
+    // the turn started where the view drew none: after a reload, in a
+    // second tab, or for a message Eesha Code sent itself. Never from the
+    // log's last prompt while either is known: that is the turn before,
+    // and in an old chat the clock showed days.
+    if (running && (doing || turnSince !== undefined)) {
 
         const sending = [...entries].reverse().find(entry => entry.category === "prompt" && entry.pending === "sending");
         const read = turnStatus(entries, running);
 
-        const since = sending?.at ?? (read?.state === "working" ? read.since : undefined);
+        const since = sending?.at ?? turnSince ?? (read?.state === "working" ? read.since : undefined);
 
         if (since !== undefined)
-            return { state: "working", since, doing };
+            return { state: "working", since, doing: doing ?? "starting" };
     }
 
     // A prompt the view drew itself has not started a turn yet, and it
