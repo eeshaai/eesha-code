@@ -385,7 +385,12 @@ export function turnsFrom(entries: readonly LogEntry[], running?: boolean): Turn
 
         const text = cleanText(entry.message);
 
-        if (!text)
+        // A message can be only files: it is drawn with no text. One
+        // still being sent has no files on its line yet.
+        const filesOnly = entry.category === "prompt"
+            && Boolean(entry.attachments?.length || entry.sentWith?.length || entry.pending);
+
+        if (!text && !filesOnly)
             continue;
 
         /*

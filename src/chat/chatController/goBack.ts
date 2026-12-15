@@ -94,7 +94,7 @@ export async function cutPlan(controller: ChatController, events: readonly RunEv
 
     const prompts = events.slice(position)
         .filter(event => event.kind === "prompt" && event.ownerId === OWNER)
-        .map(event => event.text ?? "");
+        .map(sentText);
 
     // Kiro's conversation is read and cut in one go, by `goBack`: it
     // takes starting Kiro, which the dialog should not wait for.
@@ -439,6 +439,18 @@ export async function putBack(controller: ChatController, changes: readonly Turn
         done.length ? `Put back ${done.length === 1 ? "1 file" : `${done.length} files`}: ${done.join(", ")}.` : "",
         failed.length ? `Could not put back: ${failed.join(", ")}.` : ""
     ].filter(Boolean).join(" ");
+}
+
+/**
+ * What the runtime's conversation holds for a message: its text, or for
+ * one that was only files, the lines Eesha Code sent with it. Blank text
+ * would match any message there, and the cut would be in the wrong place.
+ */
+function sentText(event: RunEvent): string {
+
+    const text = event.text ?? "";
+
+    return text.trim() ? text : event.sentWith?.join("\n") ?? text;
 }
 
 /** Spaces and line breaks folded to one space - the view's copy of a message and the file's may differ in those. */

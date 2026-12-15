@@ -93,6 +93,13 @@ export async function sendAndSettle(controller: ChatController, text: string, fi
     }
 }
 
+/**
+ * Goes to the agent with a message that is only files. Without it the
+ * agent got the files and no words from the person, and Kiro answered
+ * that no image had come.
+ */
+export const FILES_ONLY_LINE = "The user sent the attached files with no text. Look at them.";
+
 export async function send(controller: ChatController, 
         text: string,
         files: SentFile[] | undefined,
@@ -128,8 +135,15 @@ export async function send(controller: ChatController,
     // after its conversation was compacted, and can stop what the
     // message makes useless.
     const out = automatic ? undefined : controller.host.backgroundOut?.();
-    const under = [...sent.folders.map(folder => `Folder in context: ${folder}`), ...(out ? [out] : [])];
-    const prompt = under.length ? `${withPaths.prompt}\n\n${under.join("\n")}` : withPaths.prompt;
+    // A message that is only files gets a line saying so.
+    const under = [
+        ...(!text.trim() && sent.attachments.length ? [FILES_ONLY_LINE] : []),
+        ...sent.folders.map(folder => `Folder in context: ${folder}`),
+        ...(out ? [out] : [])
+    ];
+    const prompt = under.length
+        ? [withPaths.prompt, under.join("\n")].filter(part => part.trim()).join("\n\n")
+        : withPaths.prompt;
     const sentWith = under.length ? [...(withPaths.sentWith ?? []), ...under] : withPaths.sentWith;
 
     if (sent.note)

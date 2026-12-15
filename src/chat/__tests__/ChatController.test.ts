@@ -70,6 +70,8 @@ import { cutKiroConversation, isKiroV3 } from "../../core/agent/providers/kiroSe
 import { lastSession, parseEvents } from "../../core/events/runEvents";
 import { listChats } from "../chatHistory";
 import { CARRY_PREFIX, TITLES_KEY } from "../ChatController";
+import { FILES_ONLY_LINE } from "../chatController/sending";
+import type { SentFile } from "../../shared/composeFiles";
 import { snapshot } from "../turnSnapshot";
 import { diffStamp } from "../../view/diff/partApply";
 
@@ -909,6 +911,29 @@ describe("the chat's send path", () => {
 
         expect(sent).toHaveLength(1);
         expect(sent[0].path.startsWith(path.join(workspace, ".scratch", "attachments"))).toBe(true);
+
+        turn.finish();
+    });
+
+    it("tells the agent to look at the files when a message is only files, and shows the message as typed", async () => {
+
+        const { host } = fakeHost();
+        const { send, posted } = chatOn(host);
+
+        const turn = nextTurn("s1");
+
+        send("", { files: [{ kind: "upload", name: "shot.png", contentBase64: Buffer.from("hi").toString("base64") }] });
+
+        await until(() => turn.call() !== undefined);
+
+        expect(turn.call()!.prompt).toBe(FILES_ONLY_LINE);
+        expect(turn.call()!.shown).toBe("");
+        expect(turn.call()!.sentFiles).toHaveLength(1);
+
+        turn.hooks()!.onOutput!("\n", "stdout", { kind: "prompt" });
+
+        expect(posted.find((one): one is Extract<ToChatView, { type: "log" }> => one.type === "log" && one.meta?.kind === "prompt")?.meta?.sentWith)
+            .toEqual([FILES_ONLY_LINE]);
 
         turn.finish();
     });
@@ -2023,7 +2048,7 @@ describe("going back to an earlier message", () => {
         on: ReturnType<typeof chatOn>,
         sessionId: string,
         text: string,
-        options: { attachments?: { path: string; name?: string }[]; during?: () => void } = {}
+        options: { files?: SentFile[]; attachments?: { path: string; name?: string }[]; during?: () => void } = {}
     ) {
 
         const ended = () => on.posted.filter(one => one.type === "busy" && !one.running).length;
@@ -2031,7 +2056,7 @@ describe("going back to an earlier message", () => {
 
         const next = nextTurn(sessionId);
 
-        on.send(text);
+        on.send(text, options.files ? { files: options.files } : {});
         await until(() => next.call() !== undefined);
 
         next.hooks()!.onOutput!(`${text}\n`, "stdout", { kind: "prompt", ...(options.attachments ? { attachments: options.attachments } : {}) });
@@ -2241,6 +2266,55 @@ describe("going back to an earlier message", () => {
 
             vi.mocked(isKiroV3).mockImplementation(() => false);
         }
+    });
+
+    it("on Kiro v3, over a message that was only files: looks for the line sent with it, not for blank text", async () => {
+
+        const { host, values } = fakeHost();
+
+        values.set(PICK_PREFIX + "chat-1", { provider: "ghcp" });
+
+        vi.mocked(isKiroV3).mockImplementation((_settings, runtime) => runtime === "ghcp");
+        vi.mocked(cutKiroConversation).mockResolvedValue({ kind: "forked", sessionId: "k1-cut" });
+
+        try {
+
+            const on = chatOn(host);
+
+            await turn(on, "k1", "one");
+            await turn(on, "k1", "two");
+            await turn(on, "k1", "", { files: [{ kind: "upload", name: "shot.png", contentBase64: "aGk=" }] });
+
+            on.chat.receive({ type: "goBack", prompt: { index: 1, text: "two" }, restoreFiles: false });
+
+            await until(() => on.posted.some(one => one.type === "refill"));
+
+            expect(vi.mocked(cutKiroConversation)).toHaveBeenLastCalledWith("ghcp", "k1", workspace, ["two\n", FILES_ONLY_LINE], undefined);
+
+        } finally {
+
+            vi.mocked(isKiroV3).mockImplementation(() => false);
+        }
+    });
+
+    it("goes back to a message that was only files, and puts its files back in the box", async () => {
+
+        const { host } = fakeHost();
+        const on = chatOn(host);
+        const shot = path.join(workspace, "shot.png");
+
+        fs.writeFileSync(shot, "hi");
+
+        await turn(on, "s1", "one");
+        await turn(on, "s1", "", { files: [{ kind: "path", path: "shot.png" }], attachments: [{ path: shot, name: "shot.png" }] });
+
+        // The view sends the text it shows, which is empty.
+        on.chat.receive({ type: "goBack", prompt: { index: 1, text: "" }, restoreFiles: false });
+
+        await until(() => on.posted.some(one => one.type === "refill"));
+
+        expect(on.posted.find(one => one.type === "refill")).toEqual({ type: "refill", text: "", files: [{ path: shot, name: "shot.png" }] });
+        expect(promptsIn("chat-1")).toEqual(["one\n"]);
     });
 
     it("on Kiro v3, going back to the first message: starts fresh, with nothing to carry", async () => {

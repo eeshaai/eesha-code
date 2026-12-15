@@ -627,6 +627,20 @@ describe("turnsFrom and the prompt", () => {
             ]);
     });
 
+    it("keeps a message that is only files, sent or still being sent", () => {
+
+        const turns = turnsFrom([
+            entry({ category: "prompt", message: "\n", attachments: [{ path: "C:/repo/shot.png" }] }, 0),
+            entry({ category: "prompt", message: "\n", pending: "sending" }, 1),
+            entry({ category: "prompt", message: "\n" }, 2)
+        ]);
+
+        // The last one has nothing to show, so it is left out.
+        expect(turns).toHaveLength(2);
+        expect(turns[0]).toMatchObject({ shape: "user", text: "", attachments: [{ path: "C:/repo/shot.png" }] });
+        expect(turns[1]).toMatchObject({ shape: "user", text: "", pending: "sending" });
+    });
+
     /** Nothing attached leaves the field off, so no empty row is drawn. */
     it("leaves the field off a message that carried no files", () => {
 

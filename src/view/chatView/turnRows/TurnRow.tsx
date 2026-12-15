@@ -147,7 +147,9 @@ export const TurnRow = memo(function TurnRow({ turn, named, stamped, askLive, ca
                             ? (
                                 <ChatProse
                                     role={turn.shape}
-                                    text={turn.text}
+                                    // Its files show once the host has logged it. Until then
+                                    // a message with no text needs something to show.
+                                    text={turn.text || (turn.pending ? "Files only" : "")}
                                     live={turn.live}
                                     at={turn.at}
                                     stamped={stamped}
