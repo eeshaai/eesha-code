@@ -196,7 +196,9 @@ export async function goBackCheck(controller: ChatController, ref: PromptRef, te
             : `The next message starts a new conversation${earlier ? ", and what was said before that message goes with it as a file" : ""}.`
             + (plan.reason ? ` ${plan.reason}` : "");
 
-    controller.post({ type: "goBackInfo", prompt: ref, ...(text !== undefined ? { text } : {}), files, about });
+    const also = controller.host.goBackNote?.(ref.index);
+
+    controller.post({ type: "goBackInfo", prompt: ref, ...(text !== undefined ? { text } : {}), files, about: also ? `${about} ${also}` : about });
 }
 
 /**
@@ -446,7 +448,7 @@ export async function putBack(controller: ChatController, changes: readonly Turn
  * one that was only files, the lines Eesha Code sent with it. Blank text
  * would match any message there, and the cut would be in the wrong place.
  */
-function sentText(event: RunEvent): string {
+export function sentText(event: RunEvent): string {
 
     const text = event.text ?? "";
 

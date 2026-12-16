@@ -265,6 +265,78 @@
     height: 100%;
 }
 
+// The Side chat tab: exactly the drawer's height. The line on top stays,
+// and the chat in the frame scrolls on its own.
+.eesha-drawer__side {
+    height: 100%;
+}
+
+.eesha-side {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.eesha-side__head {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px;
+    border-bottom: 1px solid var(--color-border);
+    font-size: var(--font-size-sm);
+}
+
+.eesha-side__from {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    max-width: 100%;
+    padding: 2px 6px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--color-fg);
+    font: inherit;
+    cursor: pointer;
+
+    &:hover {
+        background: var(--color-bg-hover);
+    }
+}
+
+.eesha-side__text {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.eesha-side__list {
+    max-width: 560px;
+}
+
+.eesha-side__reads {
+    flex: 0 0 auto;
+    margin-left: auto;
+    color: var(--color-fg-muted);
+}
+
+.eesha-side__note {
+    margin: 16px;
+    color: var(--color-fg-muted);
+    font-size: var(--font-size-sm);
+}
+
+.eesha-side__frame {
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    border: 0;
+}
+
 // ---------- the footer (PageFooter.tsx, ChatFooter.tsx) ----------
 
 // A footer item's text: cut short with "…" when long.

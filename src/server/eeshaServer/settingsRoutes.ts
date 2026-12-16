@@ -67,7 +67,19 @@ export async function connectorControl(server: EeshaServer, request: http.Incomi
     // A variant of an evaluation: nobody is asked, so every change is refused.
     const unattended = entry?.host.unattended() === true;
 
+    // A side chat: it only reads, so a change is refused with no card.
+    const readOnly = entry?.host.readOnly() === true;
+
+    let refused = false;
+
     const ask = async (question: { connector: string; tool: string; text: string }): Promise<boolean> => {
+
+        if (readOnly) {
+
+            refused = true;
+
+            return false;
+        }
 
         if (unattended)
             return false;
@@ -86,6 +98,9 @@ export async function connectorControl(server: EeshaServer, request: http.Incomi
 
         if (!entry || !chatId)
             return sendJson(response, 200, { text: "This session is not open in Eesha Code any more, so it cannot set wakeups or start jobs.", isError: true });
+
+        if (readOnly)
+            return sendJson(response, 200, { text: "Refused: a side chat cannot set wakeups or start jobs.", isError: true });
 
         const provider = entry.controller.held()?.provider;
 
@@ -124,6 +139,9 @@ export async function connectorControl(server: EeshaServer, request: http.Incomi
         if (unattended && entry && !entry.host.ownMemory())
             return sendJson(response, 200, { text: "Refused: Eesha Code's memory is off for this variant. It runs with Claude's own memory.", isError: true });
 
+        if (readOnly && server.memory.writes(body.name))
+            return sendJson(response, 200, { text: "Refused: a side chat can read the memory but not change it.", isError: true });
+
         // Without this a save would go through when the person chose not to be asked.
         if (unattended && server.memory.writes(body.name))
             return sendJson(response, 200, { text: "Refused: this session is a variant of an evaluation. It can read the memory but not change it.", isError: true });
@@ -141,6 +159,9 @@ export async function connectorControl(server: EeshaServer, request: http.Incomi
     }
 
     const { made, ...answer } = await server.connectors.call(body.name, body.arguments, ask);
+
+    if (refused)
+        return sendJson(response, 200, { text: "Refused: a side chat only reads. It cannot change anything through a connector.", isError: true });
 
     // A new pull request, issue, build run...: into the session's list, and the footer is drawn again.
     if (made && chatId && recordMade(chatId, made))

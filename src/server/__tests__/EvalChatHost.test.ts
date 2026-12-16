@@ -61,7 +61,10 @@ function setUp(memoryChoices: MemoryChoices = MEMORY_OFF) {
         keepFolder: async () => undefined,
         notify: (_chat, notice) => { notified.push(notice); },
         phaseOwner: () => undefined,
-        evalChanged: name => { evalsChanged.push(name); }
+        evalChanged: name => { evalsChanged.push(name); },
+        sideChanged: () => undefined,
+        sideWentBack: () => undefined,
+        sideGoBackNote: () => undefined
     };
 
     const source = temporaryFolder();

@@ -109,7 +109,7 @@ export async function postAiChoice(controller: ChatController): Promise<void> {
             choice.pick = resolved.own;
 
         // The permission check: a level per runtime.
-        if (!unattended)
+        if (!unattended && controller.host.readOnly?.() !== true)
             choice.levels = levelsOf(controller.host.store, choice.providers);
 
         choice.savedAnswers = savedAnswers(controller).length;

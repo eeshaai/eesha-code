@@ -30,10 +30,10 @@ export function usePageMessages(
     addToast: (text: string, chatId?: string) => void,
     loadChats: () => Promise<void>) {
 
-    const { chatId, setChatId, setChat, setUnknown, setMoved, setRunning, setPrompts, setShown, setMark } = session;
+    const { chatId, setChatId, setChat, setUnknown, setMoved, setRunning, setPrompts, setShown, setMark, setSides } = session;
     const { reloadOnHello, setEvalsOn, setVersion, setInstall } = update;
     const { tabs, setTabs, open, askedAgentDiffs, replaceTurnTab, setAgentDiffs } = editor;
-    const { listOpen, panelState } = panels;
+    const { listOpen, panelState, setPanelState } = panels;
 
     /**
      * The workspaces whose specs this tab shows: those of its spec tabs,
@@ -82,6 +82,9 @@ export function usePageMessages(
 
                 case "eesha.chat":
                     return setChat(message.chat);
+
+                case "eesha.sideChats":
+                    return message.sides.chatId === bridge.chatId ? setSides(message.sides) : undefined;
 
                 case "eesha.unknownChat":
                     return setUnknown(true);
@@ -169,6 +172,10 @@ export function usePageMessages(
 
             setChatId(next);
             void loadChats();
+
+            // The side chats went with the old one.
+            setSides(now => now?.chatId === next ? now : undefined);
+            setPanelState(now => now.drawer === "side" ? (({ drawer: _closed, side: _gone, ...rest }) => rest)(now) : now);
         });
 
         // "busy": a turn is running, so the folders cannot change until it

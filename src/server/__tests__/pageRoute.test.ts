@@ -4,7 +4,7 @@ import "./homeGuard";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { folderKey } from "../protocol";
-import { chatAddress, columnAddress, columnOfAddress, EVAL_PATH, evalAddress, evalOfAddress, evalShownOfAddress, goTo, onPageMove, onSettingsMove, PAGE_PATHS, pageOfPath, routeOf, SDD_PATH, sddAddress, sddOfAddress, setAddressBook, SETTINGS_PATHS, SETTINGS_SECTIONS, settingsAddress, showsFeatures, WORKSPACE_PATH, workspaceAddress, workspaceOfAddress } from "../../web/pageRoute";
+import { chatAddress, columnAddress, columnOfAddress, EVAL_PATH, evalAddress, evalOfAddress, evalShownOfAddress, goTo, onPageMove, onSettingsMove, PAGE_PATHS, pageOfPath, routeOf, SDD_PATH, sddAddress, sddOfAddress, setAddressBook, sideAddress, SETTINGS_PATHS, SETTINGS_SECTIONS, settingsAddress, showsFeatures, WORKSPACE_PATH, workspaceAddress, workspaceOfAddress } from "../../web/pageRoute";
 
 describe("the Settings addresses", () => {
 
@@ -216,6 +216,9 @@ describe("the Evaluator addresses", () => {
         expect(written.pathname).toBe("/");
         expect(columnOfAddress(written.search)).toBe(true);
         expect(written.searchParams.get("chat")).toBe("2026-11-24T10-00-00-abc");
+
+        // A side chat's frame is one too.
+        expect(columnOfAddress(new URL(sideAddress("abc"), "http://x").search)).toBe(true);
 
         // A session's own address is never a column, and a column needs a chat.
         expect(columnOfAddress("?chat=abc")).toBe(false);

@@ -21,6 +21,7 @@ import * as path from "path";
  *   discarded-branches.json  the kept last commits of thrown-away
  *                      worktree branches, with when - see worktrees.ts
  *   scratch/<id>/      uploaded files and handover notes of one chat
+ *   side/<id>/         the side chats of one session - see sideChats.ts
  *   trash/             files an Undo removed
  *   logs/              the server's log, one file a day
  *

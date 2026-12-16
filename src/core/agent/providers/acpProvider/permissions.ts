@@ -124,6 +124,14 @@ export async function gatedAcpAnswer(input: {
     // makes Kiro throw that folder's new files away.
     if (answer && options.some(one => one.optionId === answer.optionId)) {
 
+        // A side chat changes nothing, so there is nothing to keep.
+        if (gate.readOnly) {
+
+            log?.(`Denied ${title}: a side chat only reads`, "system");
+
+            return no();
+        }
+
         const far = gate.outside({ tool: title, what: "edit", paths: answer.paths, writes: true }, jail);
 
         if (far) {

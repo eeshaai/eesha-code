@@ -64,6 +64,16 @@ describe("claude-agent-acp", () => {
         });
     });
 
+    it("gives a side chat only the tools that read, and no tool servers of Claude's own", () => {
+
+        const meta = claudeCliSessionMeta({ ...setup("", ["WebFetch"]), readOnly: true }) as { claudeCode: { options: { tools: string[] } } };
+
+        expect(meta.claudeCode.options).toMatchObject({ disallowedTools: ["WebFetch"], strictMcpConfig: true });
+
+        for (const tool of ["Bash", "PowerShell", "Write", "Edit", "NotebookEdit", "Task", "Agent", "Skill"])
+            expect(meta.claudeCode.options.tools).not.toContain(tool);
+    });
+
     it("sends nothing when there is nothing to send", () => {
 
         expect(claudeCliSessionMeta(setup(""))).toEqual({});

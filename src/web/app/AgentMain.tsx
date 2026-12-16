@@ -18,7 +18,7 @@ export function AgentMain() {
     const {
         unknown, moved, newChat, chatOn, viewShown, changesBody, logsShown, logsBody, sessionOpen, detailsBody, jobsBody, footerBody, runBody,
         openToolText, watchCommand, panelState, footerPop, setFooterPop, toggleJobs, setProgress, showChanges, sessionExtras,
-        setAgentFiles, setTurnMessages, takeSend, chatWorktree, styleShown, styleCheck, chat, repos, setFinishingSession, setFinishing, addToast, openStyleFile
+        setAgentFiles, setTurnMessages, takeSend, chatWorktree, styleShown, styleCheck, threadSides, chat, repos, setFinishingSession, setFinishing, addToast, openStyleFile
     } = useApp();
 
     return unknown
@@ -61,6 +61,7 @@ export function AgentMain() {
                                 jobsShown: panelState.drawer === "jobs",
                                 onJobs: toggleJobs
                             }}
+                            sides={threadSides}
                             onProgress={setProgress}
                             onAllChanges={showChanges}
                             sessionExtras={sessionExtras}

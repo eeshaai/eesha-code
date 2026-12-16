@@ -482,6 +482,7 @@ export async function runTurn(controller: ChatController, steps: {
     controller.toolsRan = false;
     controller.doing = undefined;
     controller.turnSince = Date.now();
+    controller.turnFrom = controller.promptCount();
     controller.postBusy();
 
     steps.begun?.();
@@ -705,6 +706,7 @@ export async function endTurn(controller: ChatController, before: readonly { roo
     controller.busy = false;
     controller.doing = undefined;
     controller.turnSince = undefined;
+    controller.turnFrom = undefined;
     controller.stops.clear();
     controller.asking.clear();
     controller.postBusy();

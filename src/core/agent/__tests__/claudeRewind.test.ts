@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
-    claudeCutPoint, ClaudeHistorySdk, cutPoint, cutsClaude, forkClaudeConversation, TranscriptMessage, typedText
+    claudeCutPoint, ClaudeHistorySdk, claudeTurnEnd, copyClaudeConversation, cutPoint, cutsClaude, forkClaudeConversation, TranscriptMessage, typedText
 } from "../providers/claudeRewind";
 
 /*
@@ -80,6 +80,64 @@ describe("cutPoint", () => {
         // "Ship it" sent twice: going back to the first of the two.
         expect(cutPoint([...messages, answer("Again?"), again, answer("Shipped again.")], ["Ship it", "Ship it"]))
             .toEqual({ upTo: caveat.uuid });
+    });
+});
+
+describe("claudeTurnEnd - where a side chat's copy ends", () => {
+
+    const call = (): TranscriptMessage =>
+        ({ ...answer(""), message: { role: "assistant", content: [{ type: "tool_use", id: "t1", name: "Bash", input: {} }] } });
+
+    const first = user("first");
+    const one = answer("one");
+    const second = [user("second"), call(), toolResult(), user("and this"), user("this too"), answer("two")];
+    const third = [user("third"), answer("three")];
+    const running = [user("running now"), call()];
+
+    const done = [first, one, ...second, ...third];
+    const prompts = ["first", "second", "and this", "this too", "third"];
+
+    it("is the end of the clicked message's turn", () => {
+
+        expect(claudeTurnEnd(done, prompts, 0)).toBe(one.uuid);
+        expect(claudeTurnEnd(done, ["third"], 0)).toBe(third[1].uuid);
+    });
+
+    it("takes in what was sent while that turn ran", () => {
+
+        for (const from of [1, 2, 3])
+            expect(claudeTurnEnd(done, prompts.slice(from), 0)).toBe(second.at(-1)!.uuid);
+    });
+
+    it("never takes in the turn that runs now, saved yet or not", () => {
+
+        expect(claudeTurnEnd([...done, ...running], ["third", "running now"], 1)).toBe(third[1].uuid);
+        expect(claudeTurnEnd(done, ["third", "running now"], 1)).toBe(third[1].uuid);
+
+        // The turn is saved, a message sent into it is still waiting.
+        expect(claudeTurnEnd([...done, ...running], ["third", "running now", "waiting"], 2)).toBe(third[1].uuid);
+
+        // Saved, but under other words: the end is not a finished answer.
+        expect(claudeTurnEnd([...done, ...running], ["third", "other words"], 1)).toBeUndefined();
+        expect(claudeTurnEnd([...done, ...running], ["running now"], 1)).toBeUndefined();
+    });
+
+    it("is nothing for a message that is not there any more", () => {
+
+        expect(claudeTurnEnd(done, ["compacted away", ...prompts], 0)).toBeUndefined();
+        expect(claudeTurnEnd([], ["first"], 0)).toBeUndefined();
+    });
+
+    it("is what the copy is made up to, and a message that is gone is said in plain words", async () => {
+
+        const forkSession = vi.fn(async () => ({ sessionId: "copy" }));
+        const sdk = Promise.resolve({ getSessionMessages: async () => done, forkSession } as unknown as ClaudeHistorySdk);
+
+        expect(await copyClaudeConversation("s1", "C:/work", prompts, 0, "Side chat: x", sdk)).toEqual({ sessionId: "copy" });
+        expect(forkSession).toHaveBeenCalledWith("s1", { dir: "C:/work", upToMessageId: one.uuid, title: "Side chat: x" });
+
+        expect(await copyClaudeConversation("s1", "C:/work", ["gone"], 0, "x", sdk)).toMatchObject({ problem: expect.stringContaining("compacted") });
+        expect(forkSession).toHaveBeenCalledTimes(1);
     });
 });
 

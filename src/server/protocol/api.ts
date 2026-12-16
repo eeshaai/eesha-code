@@ -32,6 +32,19 @@ export const API = {
      */
     openWindow: "/api/window",
 
+    /**
+     * `{ view, prompt, part?, text, at }` → `{ chatId }` or `{ problem }`.
+     * The side chat of one message of this tab's session, made when it has
+     * none. `prompt`: the person's message it starts from (see
+     * `PromptRef`). `part`: the AI's message after that one, from 0.
+     * `text`, `at`: how the message starts and when it was written, for
+     * the panel's list.
+     */
+    sideOpen: "/api/side/open",
+
+    /** `{ view, chatId }` → `{ ok: true }` or `{ problem }`. Deletes one side chat of this tab's session. It cannot be brought back. */
+    sideDelete: "/api/side/delete",
+
     /** `{ path? }` → FolderListing. */
     folders: "/api/folders",
 

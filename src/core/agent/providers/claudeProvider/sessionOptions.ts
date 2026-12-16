@@ -38,6 +38,14 @@ export function chosenModel(model: string | undefined): string | undefined {
 }
 
 /**
+ * The only tools of Claude's own a side chat gets - see
+ * `GateOptions.readOnly`. Everything else is left out, so a tool Claude
+ * adds later is too. Skills and helper agents are out because both can
+ * run commands.
+ */
+export const READ_ONLY_TOOLS: readonly string[] = ["Read", "Glob", "Grep", "WebFetch", "WebSearch", "ToolSearch"];
+
+/**
  * Adds the host's tools to take away (see `ProviderDeps.toolsOff`) to
  * the options' blocked list, keeping what is already there.
  *
@@ -558,6 +566,14 @@ export function sessionOptions(
     // something else to the SDK.
     if (Object.keys(servers).length)
         options.mcpServers = servers;
+
+    // After `extra`, so it cannot give a side chat more. The check above
+    // refuses the rest anyway; without them the agent does not try.
+    if (checked?.gate.readOnly) {
+
+        options.tools = [...READ_ONLY_TOOLS];
+        options.strictMcpConfig = true;
+    }
 
     return options;
 }

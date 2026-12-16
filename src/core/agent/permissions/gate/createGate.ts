@@ -15,6 +15,9 @@ import { ANY_FILE, WEB_SEARCH, agentName, fileMatches, isUnder, relativeShown, s
 /** The note on a row a level let through without asking. */
 export const READ_NOTE = "ran without asking: a read inside the chat's folders";
 
+/** The note on a row a side chat refused. */
+export const READ_ONLY_NOTE = "refused: a side chat only reads";
+
 export function createPermissionGate(options: GateOptions): PermissionGate {
 
     /** Folders added from a card in this session. The session's own jail does not know them. */
@@ -434,6 +437,8 @@ export function createPermissionGate(options: GateOptions): PermissionGate {
 
         level: () => options.level(),
 
+        ...(options.readOnly ? { readOnly: true } : {}),
+
         outside,
 
         ...(options.beforeTool ? { beforeTool: options.beforeTool } : {}),
@@ -487,6 +492,15 @@ export function createPermissionGate(options: GateOptions): PermissionGate {
 
             if (call.what === "housekeeping")
                 return { verdict: "allow" };
+
+            if (options.readOnly)
+                return call.writes === false
+                    ? { verdict: "allow", note: "ran without asking: a side chat's read" }
+                    : {
+                        verdict: "deny",
+                        note: READ_ONLY_NOTE,
+                        reason: "Denied: this is a side chat. It can read files and search, but it cannot change files, run commands or use other tools. Answer from what you can read."
+                    };
 
             const level = options.level();
 

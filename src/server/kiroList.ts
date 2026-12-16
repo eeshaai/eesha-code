@@ -13,6 +13,7 @@ import {
     deleteKiroSession, isKiroV3, KiroMessage, kiroV3Runtimes, listKiroSessions, readKiroSession, renameKiroSession
 } from "../core/agent/providers/kiroSessions";
 import { folderKey, KiroRow } from "./protocol";
+import { passingCopies, sideEventFiles } from "./sideChats";
 
 /*
  * Kiro's own sessions in Eesha Code's session list, and
@@ -23,7 +24,8 @@ import { folderKey, KiroRow } from "./protocol";
  * background at most every {@link REFRESH_MS}, never while the page waits.
  * A Kiro session any Eesha Code session ever used is ours and not listed
  * again - whatever folder it is in. The same goes for a Kiro session an
- * SDD phase used: SDD's sessions never show in the AI list.
+ * SDD phase used: SDD's sessions never show in the AI list - and for the
+ * copy a side chat talks to (sideChats.ts).
  */
 
 /** How old the kept list may get before a list request reads Kiro again. */
@@ -90,7 +92,7 @@ export class KiroList {
         const rows = runtime
             ? await listKiroSessions(runtime).then(found => {
 
-                const ours = new Set([...sessionIdsInChats(), ...sessionIdsInSpecs()]);
+                const ours = new Set([...sessionIdsInChats(), ...sessionIdsInSpecs(), ...sideEventFiles().flatMap(idsIn), ...passingCopies]);
 
                 return found
                     .filter(session => !ours.has(session.sessionId))

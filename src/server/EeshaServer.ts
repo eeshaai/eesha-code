@@ -44,6 +44,8 @@ import { MARKS_KEY, keepFolder } from "./eeshaServer/chatList";
 import { newPhaseChat, phaseChat, phaseOwner, resumeChanged, specPaths, specReference } from "./eeshaServer/sddRoutes";
 import { chatDeleted, notify, renamed, toWorkspacePage } from "./eeshaServer/chatEvents";
 import { handle } from "./eeshaServer/requests";
+import { postSides, sideGoBackNote, sideWentBack } from "./eeshaServer/sideRoutes";
+import { SideChatHost } from "./SideChatHost";
 import { chatProof } from "./security";
 
 export { SOCKET_PATH } from "./eeshaServer/socket";
@@ -229,6 +231,12 @@ export class EeshaServer implements HostServer, SddServer {
 
     /** Each open evaluation's own saved values, by its name - one per evaluation, so two writers never overwrite each other. */
     readonly evalStores = new Map<string, FileStore>();
+
+    /** The saved values of each session's side chats, by the session's id - the same way. */
+    readonly sideStores = new Map<string, FileStore>();
+
+    /** The side chats being made now, by session and message: a second click waits for the first. */
+    readonly sidesMaking = new Map<string, Promise<{ chatId: string } | { problem: string }>>();
 
     /** The evaluations being made now, by name: a second request for the same name is refused. */
     readonly evalsMaking = new Set<string>();
@@ -418,6 +426,21 @@ export class EeshaServer implements HostServer, SddServer {
         this.toAll({ type: "eesha.evalChanged", name });
     }
 
+    /** See postSides in eeshaServer/sideRoutes.ts. */
+    sideChanged(mainId: string): void {
+        postSides(this, mainId);
+    }
+
+    /** See sideWentBack in eeshaServer/sideRoutes.ts. */
+    sideWentBack(mainId: string): void {
+        sideWentBack(this, mainId);
+    }
+
+    /** See sideGoBackNote in eeshaServer/sideRoutes.ts. */
+    sideGoBackNote(mainId: string, index: number): string | undefined {
+        return sideGoBackNote(mainId, index);
+    }
+
     /** See phaseOwner in eeshaServer/sddRoutes.ts. */
     phaseOwner(chatId: string, workspace: string, link: ChatSpecLink): PhaseOwner | undefined {
         return phaseOwner(this, chatId, workspace, link);
@@ -467,10 +490,12 @@ export class EeshaServer implements HostServer, SddServer {
 
     toPage(chat: ChatController, message: ToPage): void {
 
-        const tab = entryOf(this, chat)?.tab;
+        const entry = entryOf(this, chat);
+        const tab = entry?.tab;
 
+        // A side chat has no editor of its own: a file opens in its session's page.
         if (tab)
-            send(this, tab, message);
+            send(this, entry.host instanceof SideChatHost && message.type === "eesha.file" ? tab.via ?? tab : tab, message);
     }
 
     ask(chat: ChatController, prompt: PromptRequest): Promise<string | undefined> {
@@ -553,6 +578,9 @@ export class EeshaServer implements HostServer, SddServer {
 
         if (entry?.tab)
             send(this, entry.tab, { type: "eesha.chat", chat: infoOf(this, entry) });
+
+        // A turn ended, or it went back or moved runtime: other messages can have a side chat now.
+        this.sideChanged(chat.chatId);
 
         this.toAll({ type: "eesha.listChanged" });
     }

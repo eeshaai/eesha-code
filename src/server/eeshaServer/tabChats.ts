@@ -10,6 +10,7 @@ import { readSession } from "../sessions";
 import { sessionFolders, sessionWorkspace, workspaceByKey } from "../workspaces";
 import type { EeshaServer } from "../EeshaServer";
 import { evalStore } from "./evalRoutes";
+import { sideBusy, sideEntry } from "./sideRoutes";
 
 /*
  * Linking chats to tabs: which chat a tab shows, attaching, sending, and letting go.
@@ -61,6 +62,9 @@ export interface ChatEntry {
 
     /** Lets the chat go once nobody has looked at it for a while. */
     idle?: ReturnType<typeof setTimeout>;
+
+    /** Whether a turn ran when the side chats were last sent - see `sideBusy`. */
+    sideRunning?: boolean;
 
     /** The id of the open question the chat list was last told about - see `questionChanged`. */
     listedQuestion?: string;
@@ -148,7 +152,7 @@ export function entryFor(server: EeshaServer, chatId: string): ChatEntry | undef
     const saved = readSession(chatId);
 
     if (!saved)
-        return server.evals ? evalEntry(server, chatId) : undefined;
+        return sideEntry(server, chatId) ?? (server.evals ? evalEntry(server, chatId) : undefined);
 
     const host = new ServerChatHost(server, saved);
     const controller = new ChatController(host, chatId);
@@ -227,8 +231,12 @@ export function attach(server: EeshaServer, entry: ChatEntry, tab: Tab): void {
             send(server, tab, message);
 
             // A turn started or ended: the chat list shows which work.
-            if (message.type === "busy")
+            if (message.type === "busy") {
+
                 server.toAll({ type: "eesha.listChanged" });
+
+                sideBusy(server, entry, message.running);
+            }
 
             // A question was answered: the list stops marking the chat.
             if (message.type === "log" && message.meta?.kind === "answer")
@@ -247,6 +255,9 @@ export function attach(server: EeshaServer, entry: ChatEntry, tab: Tab): void {
     tab.surface = surface;
 
     entry.controller.attach(surface);
+
+    // Which of its messages have a side chat, or can have one.
+    server.sideChanged(entry.controller.chatId);
 
     // Seen now: the list stops marking it.
     if (server.unseen.delete(entry.controller.chatId))

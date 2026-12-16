@@ -24,6 +24,8 @@
  *                        to that folder (shared/explorerAddress.ts).
  *   /?chat=<id>&column=1 one variant's chat with nothing around it - what
  *                        an evaluation's page shows in each column's frame.
+ *   /?chat=<id>&column=side one side chat with nothing around it - what the
+ *                        drawer's Side chat tab shows in its frame.
  *
  * How the workspace and session names are written, and how a session is
  * found by the last part of its id: shared/pageAddress.ts. The server
@@ -323,12 +325,24 @@ export function columnAddress(chatId: string): string {
     return `/?${new URLSearchParams({ chat: chatId, column: "1" })}`;
 }
 
+/** The address of one side chat with nothing around it - the drawer's frame. */
+export function sideAddress(chatId: string): string {
+
+    return `/?${new URLSearchParams({ chat: chatId, column: "side" })}`;
+}
+
 /** Whether a query asks for a chat with nothing around it. */
 export function columnOfAddress(search: string): boolean {
 
-    const query = new URLSearchParams(search);
+    const column = new URLSearchParams(search).get("column");
 
-    return query.get("column") === "1" && Boolean(query.get("chat"));
+    return (column === "1" || column === "side") && Boolean(new URLSearchParams(search).get("chat"));
+}
+
+/** Whether the browser's address is a side chat's frame. */
+export function sideInAddress(): boolean {
+
+    return columnInAddress() && new URLSearchParams(location.search).get("column") === "side";
 }
 
 /** Whether the browser's address is a column's frame. */

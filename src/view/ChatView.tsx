@@ -17,6 +17,7 @@ import { StopCommandModal } from "./chatView/StopCommandModal";
 import { SavedAnswers } from "./chatView/levelPicker";
 import { AskCard } from "./chatView/askCards";
 import { ComposeBox } from "./chatView/ComposeBox";
+import { sideMark, sideSpots } from "./chatView/sideMarks";
 
 export { type ComposeAi, type ComposeHandover, type ComposeLevels, type ComposeTools, type ChatViewProps } from "./chatView/props";
 export { CUT_OFF, TURN_STEP, firstDrawn, watchable, newestWatchable, turnsFrom, thinkingFirst } from "./chatView/turns";
@@ -37,7 +38,7 @@ export { contextPanel, COMPACT_FROM_PERCENT, compactReady, type ContextCompact, 
 const NEAR_BOTTOM = 40;
 
 export default function ChatView({
-    entries, emptyText, onAnswer, onRerun, onGoBack, onSend, searchFiles, searchPaths, onStop, stopTitle, onOpenFile, onOpenContextFile, running, doing, turnSince, resumable, composeDraft, onComposeDraftChange, composePresets,
+    entries, emptyText, onAnswer, onRerun, onGoBack, sides, onSend, searchFiles, searchPaths, onStop, stopTitle, onOpenFile, onOpenContextFile, running, doing, turnSince, resumable, composeDraft, onComposeDraftChange, composePresets,
     composeAi, composeAiInToolbar, composeCapitalNames, showMeters = true, onRefreshModels, composeLevels, savedAnswers, composeTools, composeHeader, composeAddFiles, onComposeFilesAdded, composeCommands, composeSendOff, composePlaceholder,
     spentBefore, modelsBefore, phaseUsage, showCost, onCompact, compacting, onStopCommand, onOpenToolText, runHost, onWatch, runShown
 }: ChatViewProps) {
@@ -81,8 +82,23 @@ export default function ChatView({
     // The callers' own change every render (they close over the run
     // view's state), and a fresh callback would re-draw every row.
     // These read the newest ones at call time instead.
-    const latest = useRef({ onRerun, onGoBack, onOpenFile, onSend, onOpenToolText, onWatch });
-    latest.current = { onRerun, onGoBack, onOpenFile, onSend, onOpenToolText, onWatch };
+    const onSide = sides?.onPick;
+    const latest = useRef({ onRerun, onGoBack, onOpenFile, onSend, onOpenToolText, onWatch, onSide });
+    latest.current = { onRerun, onGoBack, onOpenFile, onSend, onOpenToolText, onWatch, onSide };
+
+    // The messages a side chat can start from - only where there are side chats.
+    const withSides = sides !== undefined;
+    const spots = useMemo(() => withSides ? sideSpots(entries, turns) : undefined, [withSides, entries, turns]);
+    const latestSpots = useRef(spots);
+    latestSpots.current = spots;
+
+    const pickSide = useCallback((turnId: string) => {
+
+        const spot = latestSpots.current?.get(turnId);
+
+        if (spot)
+            latest.current.onSide?.(spot);
+    }, []);
 
     const rerun = useCallback((prompt: string) => latest.current.onRerun?.(prompt), []);
     const goBack = useCallback((turnId: string, text: string, edited?: string) => latest.current.onGoBack?.(turnId, text, edited), []);
@@ -494,6 +510,8 @@ export default function ChatView({
     const drawRow = (at: number, named: boolean) => {
 
         const turn = rows[at];
+        const spot = spots?.get(turn.id);
+        const side = sides && spot ? sideMark(sides, spot) : undefined;
 
         return (
             <TurnRow
@@ -512,6 +530,10 @@ export default function ChatView({
                 // not working - going back mid-turn would cut
                 // a conversation still being written.
                 onGoBack={turn.shape === "user" && turn.prompt && onGoBack && running !== true ? goBack : undefined}
+
+                side={side?.mark}
+                sideWorking={side?.working}
+                onSide={side ? pickSide : undefined}
 
                 onOpenFile={onOpenFile ? openFile : undefined}
                 onRetry={turn.id === retryId ? retry : undefined}

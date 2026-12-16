@@ -142,6 +142,18 @@ export interface ChatHost {
     unattended?(): boolean;
 
     /**
+     * A side chat: its agent only reads, whatever the permission level, so
+     * there is no level to pick. Nothing: it may write.
+     */
+    readOnly?(): boolean;
+
+    /**
+     * What else going back to the how-manyth message of the person takes
+     * away, as a sentence for the go back question. Nothing: nothing else.
+     */
+    goBackNote?(index: number): string | undefined;
+
+    /**
      * Why nothing may be sent to this chat any more - its work item's
      * worktree, or its own branch, was finished. Nothing when it may.
      */

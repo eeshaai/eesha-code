@@ -298,6 +298,9 @@ export interface AcpSessionSetup {
 
     /** The runtime's own tools to take away, by its own names; empty for none. */
     readonly toolsOff: readonly string[];
+
+    /** A side chat: the agent may only read - see `GateOptions.readOnly`. */
+    readonly readOnly?: boolean;
 }
 
 export type AcpExtensionReader = (params: unknown, turn: AcpExtensionTurn) => AgentEvent | undefined;

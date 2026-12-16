@@ -9,6 +9,7 @@ import { desktopNotice } from "../background/desktopNotice";
 import type { EeshaServer } from "../EeshaServer";
 import { entryOf, forget, infoOf, send, waitForTab, type ChatEntry } from "./tabChats";
 import { chatRows, dropSaved, setMark } from "./chatList";
+import { dropSides } from "./sideRoutes";
 
 /*
  * What the server does when a chat tells it something: a notice, a new name, a delete, a move to a workspace page.
@@ -111,6 +112,9 @@ export function chatDeleted(server: EeshaServer, chatId: string): void {
             forget(server, entry);
 
     dropSaved(chatId);
+
+    // Its side chats go with it.
+    void dropSides(server, chatId);
 
     server.unseen.delete(chatId);
 

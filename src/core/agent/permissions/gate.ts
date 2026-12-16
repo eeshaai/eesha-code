@@ -82,6 +82,9 @@ export type GateAnswer =
 
 export interface PermissionGate {
 
+    /** Nothing may be changed in this session - see `GateOptions.readOnly`. */
+    readonly readOnly?: boolean;
+
     /** The level in force now - read on every call, so the picker holds at once. */
     level(): PermissionLevel;
 
@@ -147,6 +150,13 @@ export interface GateOptions {
      * also gives `level` as Auto, so no other call asks either.
      */
     unattended?: boolean;
+
+    /**
+     * A side chat: it only reads. Every command, write and tool nobody
+     * knows to be a read is refused with no card, at every level, and no
+     * saved answer lets one through.
+     */
+    readOnly?: boolean;
 
     /** Injected so a test does not depend on this machine's home folder. */
     home?: string;

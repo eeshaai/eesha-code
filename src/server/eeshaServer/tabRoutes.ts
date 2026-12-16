@@ -8,6 +8,7 @@ import { newChatId } from "../../chat/chatRules";
 import type { ToChatHost } from "../../shared/chatMessages";
 import { serverAiEnv } from "../ServerChatHost";
 import { EvalChatHost } from "../EvalChatHost";
+import { SideChatHost } from "../SideChatHost";
 import { gitReposIn, listFolders, workingFoldersHere } from "../folders";
 import { isListAnswer, listAnswerText } from "../chatRowAsk";
 import { chatEventsPath } from "../../core/events/eventFile";
@@ -26,6 +27,7 @@ import { VIEW_ID, openTab } from "./socket";
 import { makeOwnBranch } from "./worktreeState";
 import { sweepEmpty } from "./chatList";
 import { samePath } from "./fileRoutes";
+import { sideMessage } from "./sideRoutes";
 
 /*
  * Requests a tab sends about its own session: messages, joining, folders, a new session, answers.
@@ -66,6 +68,18 @@ export async function tabRoutes(server: EeshaServer, response: http.ServerRespon
                     send(server, tab, { type: "eesha.note", text: EVAL_ONE_MESSAGE });
 
                 return sendJson(response, 409, { problem: EVAL_ONE_MESSAGE });
+            }
+
+            if (entry.host instanceof SideChatHost) {
+
+                const taken = sideMessage(entry.host.side.provider, message);
+
+                if (!taken)
+                    return sendJson(response, 409, { problem: "A side chat cannot do that." });
+
+                entry.controller.receive(taken);
+
+                return sendJson(response, 200, { ok: true });
             }
 
             entry.controller.receive(message);

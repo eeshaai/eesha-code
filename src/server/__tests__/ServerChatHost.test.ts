@@ -80,7 +80,10 @@ function setUp(folders: string[], chatId = "chat-1", answer?: string, scratch = 
         keepFolder: async folder => { kept.push(folder); },
         notify: () => undefined,
         phaseOwner: () => undefined,
-        evalChanged: () => undefined
+        evalChanged: () => undefined,
+        sideChanged: () => undefined,
+        sideWentBack: () => undefined,
+        sideGoBackNote: () => undefined
     };
 
     const host = new ServerChatHost(server, { folders, scratch, ...(workspace ? { workspace } : {}) });

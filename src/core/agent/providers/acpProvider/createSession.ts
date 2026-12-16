@@ -91,7 +91,18 @@ export async function createSession(provider: AcpProvider, config: AgentSessionC
     // session on this runtime may not start yet.
     Object.assign(env, provider.deps.sessionEnv?.(sessionEnvRuntime(provider.agentId, agent.extensions)) ?? {});
 
-    const mcp =resolveMcpServers(withHostServers(settings.ai.mcpServers, provider.deps.mcpServers?.(provider.agentId)), envs, config.mcp);
+    // Our own permission check, when the host hands one in.
+    const gate = provider.deps.permissions?.(provider.agentId, config.workingDirectory, config.chat);
+
+    const ownServers = provider.deps.mcpServers?.(provider.agentId);
+    const allMcp = resolveMcpServers(withHostServers(settings.ai.mcpServers, ownServers), envs, config.mcp);
+
+    // A side chat gets our own tool servers only. Any other one's tools
+    // are refused there, and claude-agent-acp runs a tool the person's
+    // Claude settings allow without asking us.
+    const mcp = allMcp && gate?.readOnly
+        ? { ...allMcp, servers: Object.fromEntries(Object.entries(allMcp.servers).filter(([name]) => ownServers && name in ownServers)) }
+        : allMcp;
 
     // An MCP server's env and header values can be written straight
     // into settings.json, and the run's masker never sees them. The
@@ -115,7 +126,8 @@ export async function createSession(provider: AcpProvider, config: AgentSessionC
     // `AcpSessionSetup`.
     const setup: AcpSessionSetup = {
         instructions: config.systemInstructions?.trim() ?? "",
-        toolsOff: [...provider.deps.toolsOff?.(provider.agentId) ?? []]
+        toolsOff: [...provider.deps.toolsOff?.(provider.agentId) ?? []],
+        ...(gate?.readOnly ? { readOnly: true } : {})
     };
 
     const launchArgs = extensions.flatMap(extension => extension.launchArgs?.(setup) ?? []);
@@ -191,9 +203,6 @@ export async function createSession(provider: AcpProvider, config: AgentSessionC
                 return session.ask(request);
             }
             : undefined;
-
-        // Our own permission check, when the host hands one in.
-        const gate = provider.deps.permissions?.(provider.agentId, config.workingDirectory, config.chat);
 
         const clientApp = acp.client({ name: appName() })
             .onRequest(REQUEST_PERMISSION, async ctx => {

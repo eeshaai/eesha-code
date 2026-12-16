@@ -150,6 +150,15 @@ export interface HostServer {
 
     /** A variant of this evaluation started or ended a turn: the Evaluator pages read it again. */
     evalChanged(name: string): void;
+
+    /** The side chats of this session, or which of its messages can have one, changed: its page is told - see sideChats.ts. */
+    sideChanged(mainId: string): void;
+
+    /** The session went back: the side chats of the messages it lost are deleted. */
+    sideWentBack(mainId: string): void;
+
+    /** What going back to the how-manyth message deletes of the session's side chats, as a sentence. Nothing: none. */
+    sideGoBackNote(mainId: string, index: number): string | undefined;
 }
 
 /** The largest file the page shows - from a thread link or the files pane. */
@@ -442,9 +451,19 @@ export class ServerChatHost implements ChatHost {
         return backgroundOut(this);
     }
 
-    /** See wentBack in serverChatHost/chatBackground.ts. */
+    /** See wentBack in serverChatHost/chatBackground.ts. The side chats of the messages gone are deleted too. */
     wentBack(since: number, lastKept?: number): void {
-        return wentBack(this, since, lastKept);
+
+        wentBack(this, since, lastKept);
+
+        if (this.chat)
+            this.server.sideWentBack(this.chat.chatId);
+    }
+
+    /** See `ChatHost.goBackNote`. */
+    goBackNote(index: number): string | undefined {
+
+        return this.chat ? this.server.sideGoBackNote(this.chat.chatId, index) : undefined;
     }
 
     /**
@@ -484,6 +503,12 @@ export class ServerChatHost implements ChatHost {
         return false;
     }
 
+    /** The agent may only read here. A side chat says so - see `ChatHost.readOnly`. */
+    readOnly(): boolean {
+
+        return false;
+    }
+
     /**
      * Whether this session has Eesha Code's memory: its tools, and the
      * lines that say how to use it. A session has it whenever the memory
@@ -517,7 +542,7 @@ export class ServerChatHost implements ChatHost {
             isKiroRuntime(provider) ? KIRO_PLACE : undefined,
             APP_INSTRUCTIONS,
             connectorsNote(this.server.connectors.connectedIds()),
-            this.server.background?.tools().length && !this.unattended() ? BACKGROUND_NOTE : undefined,
+            this.server.background?.tools().length && !this.unattended() && !this.readOnly() ? BACKGROUND_NOTE : undefined,
             this.folderList.length ? undefined : NO_FOLDER_NOTE
         ].filter(Boolean).join("\n\n");
         const standing = standingInstructions(this.folderList, provider, readServerSettings().runtimes[provider]);

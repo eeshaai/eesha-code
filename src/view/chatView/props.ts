@@ -8,6 +8,7 @@ import type { McpServerOption, ToolOption, ToolSelection } from "../ui";
 import type { FileMatch, PathMatch, SentFile } from "../../shared/composeFiles";
 import { type PermissionLevel } from "../../core/models/permissionCard";
 import type { SavedAnswersList } from "./levelPicker";
+import type { ThreadSides } from "./sideMarks";
 
 /*
  * What the chat view takes from the page that shows it.
@@ -146,6 +147,12 @@ export interface ChatViewProps {
      * only while the agent is not working. Absent: neither is offered.
      */
     onGoBack?(turnId: string, text: string, edited?: string): void;
+
+    /**
+     * The session's side chats: draws the fork icon beside Copy on each
+     * message that has one or can have one. Absent: no such icons.
+     */
+    sides?: ThreadSides;
 
     /**
      * Sends a new, free-form message into the turn in flight. Absent,

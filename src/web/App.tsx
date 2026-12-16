@@ -19,6 +19,7 @@ import { useRecentPlaces } from "./app/recentPlaces";
 import { useRepos } from "./app/repos";
 import { useSessionDetails } from "./app/sessionDetails";
 import { useDialogs, useSessionState } from "./app/sessionState";
+import { useSideChats } from "./app/sideChats";
 import { useSessionTabs } from "./app/sessionTabs";
 import { useSpecAddress, useSpecPane } from "./app/specAddress";
 import { useSpecLink } from "./app/specLink";
@@ -68,6 +69,7 @@ export function useAppState() {
     const update = useUpdate(addToast);
     const editor = useTabs(session.chatId, panels.listOpen, panels.navWidth, panels.widths, panels.setListOpen, panels.setEditorHidden);
     const { sddWorkspace, sddShown } = pageSdd(address.workspacePage, address.workspaceAt, session.chat, lists.workspaces);
+    const sideChats = useSideChats(session.sides, session.setSides, panels);
     const actions = useActions(addToast, session.chatId, address.settings, session.unknown, session.moved, session.setPrompts, session.setEditing, dialogs.setAliasFor);
 
     usePageMessages(session, update, editor, panels, sddShown, addToast, lists.loadChats);
@@ -186,7 +188,7 @@ export function useAppState() {
     const branch = branchRepo?.branch;
 
     return {
-        toasts, addToast, closeToast, ...session, ...lists, ...dialogs, ...address, ...panels, ...update, ...editor, sddWorkspace, sddShown,
+        toasts, addToast, closeToast, ...session, ...lists, ...dialogs, ...address, ...panels, ...update, ...editor, ...sideChats, sddWorkspace, sddShown,
         ...actions, ...place, ...git, ...pane, ...recent, logsShown, sessionOpen, sessionExtras, pickPanelView, ...spec, branchRepo, branch
     };
 }

@@ -34,13 +34,14 @@ export const VIEWS: readonly View[] = ["sessions", "specs", "files", "git", "cha
 
 /**
  * A tab of the drawer under the editor: the jobs and wakeups, the log,
+ * a side chat (shown once the session has one or is making one),
  * and a command picked with Watch in drawer. Run shows only while a
  * command is watched.
  */
-export type DrawerTab = "jobs" | "logs" | "run";
+export type DrawerTab = "jobs" | "logs" | "side" | "run";
 
 /** The tabs a reload opens the drawer on again. Not Run: after a reload nothing is watched. */
-export const DRAWER_TABS: readonly DrawerTab[] = ["jobs", "logs"];
+export const DRAWER_TABS: readonly DrawerTab[] = ["jobs", "logs", "side"];
 
 /** What of the layout a session keeps for a reload of its browser tab. */
 export interface PanelState {
@@ -53,6 +54,9 @@ export interface PanelState {
 
     /** The drawer's open tab. None: the drawer is closed. */
     drawer?: DrawerTab;
+
+    /** The side chat picked last, by its id. The drawer's Side chat tab shows it. */
+    side?: string;
 }
 
 /**
@@ -106,6 +110,9 @@ export const CHAT_WIDTH = 400;
 export const DRAWER_MIN = 120;
 export const DRAWER_MAX = 520;
 export const DRAWER_HEIGHT = 220;
+
+/** The lowest the drawer gets on its Side chat tab: room for a message box and some of the chat. The other tabs keep their own height. */
+export const DRAWER_SIDE_MIN = 360;
 
 /**
  * The least room the editor gets. With less, the panel on the left
@@ -218,7 +225,7 @@ export function loadPanels(chatId: string | undefined): PanelState | undefined {
 
     try {
 
-        const saved = JSON.parse(sessionStorage.getItem(`${PANELS_KEY}.${chatId}`) ?? "null") as { open?: unknown; view?: unknown; drawer?: unknown; folds?: unknown } | null;
+        const saved = JSON.parse(sessionStorage.getItem(`${PANELS_KEY}.${chatId}`) ?? "null") as { open?: unknown; view?: unknown; drawer?: unknown; side?: unknown; folds?: unknown } | null;
 
         if (!saved || typeof saved !== "object" || typeof saved.open !== "boolean")
             return undefined;
@@ -237,7 +244,7 @@ export function loadPanels(chatId: string | undefined): PanelState | undefined {
         const view = saved.drawer === "changes" ? "changes" : VIEWS.find(one => one === saved.view) ?? PANEL_ON_LOAD.view;
         const drawer = DRAWER_TABS.find(one => one === saved.drawer);
 
-        return { open: saved.drawer === "changes" ? true : saved.open, view, ...(drawer ? { drawer } : {}) };
+        return { open: saved.drawer === "changes" ? true : saved.open, view, ...(drawer ? { drawer } : {}), ...(typeof saved.side === "string" ? { side: saved.side } : {}) };
 
     } catch {
 
@@ -253,7 +260,7 @@ export function savePanels(chatId: string | undefined, state: PanelState): void 
 
     try {
 
-        sessionStorage.setItem(`${PANELS_KEY}.${chatId}`, JSON.stringify({ open: state.open, view: state.view, ...(state.drawer ? { drawer: state.drawer } : {}) }));
+        sessionStorage.setItem(`${PANELS_KEY}.${chatId}`, JSON.stringify({ open: state.open, view: state.view, ...(state.drawer ? { drawer: state.drawer } : {}), ...(state.side ? { side: state.side } : {}) }));
 
     } catch {
 

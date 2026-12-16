@@ -15,8 +15,9 @@ import App from "./App";
 import EvalColumn from "./EvalColumn";
 import EvalPage from "./EvalPage";
 import ExplorerPage from "./ExplorerPage";
+import SideColumn from "./SideColumn";
 import { explorerOfAddress } from "../shared/explorerAddress";
-import { chatInAddress, columnInAddress, evalInAddress, followHistory, followLinks, onPageMove } from "./pageRoute";
+import { chatInAddress, columnInAddress, evalInAddress, followHistory, followLinks, onPageMove, sideInAddress } from "./pageRoute";
 import { startLinkMenu } from "./linkMenu";
 import { openNewWindows } from "./newWindow";
 import { openWindow } from "./openWindow";
@@ -33,7 +34,7 @@ startLinkMenu(openWindow);
 
 // The Evaluator has its own two pages, apart from the session page: one
 // evaluation (or the list of them), and one variant's chat in a column's
-// frame. File explorer is a page of its own too. Every other address is
+// frame. A side chat in the drawer is a frame too. File explorer is a page of its own too. Every other address is
 // the session page.
 const evaluation = evalInAddress();
 const explorer = explorerOfAddress(location.pathname, location.search);
@@ -83,7 +84,7 @@ function Pages(): React.JSX.Element {
 }
 
 const page = columnInAddress()
-    ? <EvalColumn />
+    ? sideInAddress() ? <SideColumn /> : <EvalColumn />
     : evaluation
         ? <EvalPage name={evaluation.name} />
         : explorer

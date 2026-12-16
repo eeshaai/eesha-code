@@ -202,6 +202,77 @@ export async function cutKiroConversation(
     }
 }
 
+/**
+ * Copies a Kiro conversation up to the end of the turn one of the person's
+ * messages started (or was sent into), into a new session - what a side
+ * chat starts from. The old one is left as it was, and may be working.
+ *
+ * `prompts` are the chat's messages from that one up to the newest, in
+ * order. `running`: how many of them, at the end, belong to the turn
+ * running now - Kiro may not have saved those yet.
+ */
+export async function copyKiroConversation(
+    runtime: string,
+    sessionId: string,
+    cwd: string,
+    prompts: readonly string[],
+    running: number,
+    workspaceFolder?: string
+): Promise<{ sessionId: string } | { problem: string }> {
+
+    try {
+
+        return await withKiro(runtime, workspaceFolder, async kiro => {
+
+            const messageId = turnEndOf(await replay(kiro, sessionId, cwd), prompts, running);
+
+            if (!messageId)
+                return { problem: "That message is not in Kiro's saved conversation any more. Kiro may have compacted it. Pick a later message." };
+
+            const forked = await kiro.request("session/fork", {
+                sessionId, cwd, mcpServers: [],
+                _meta: { kiro: { messageId } }
+            }) as { sessionId?: unknown } | undefined;
+
+            return typeof forked?.sessionId === "string"
+                ? { sessionId: forked.sessionId }
+                : { problem: "Kiro did not say which session the copy is." };
+        });
+
+    } catch (error) {
+
+        return { problem: `Kiro could not copy the conversation: ${(error as Error).message}` };
+    }
+}
+
+/**
+ * The message `session/fork` is given so the copy ends where the turn of
+ * `prompts[0]` ended. Kiro keeps the message it is given and its answer. A
+ * message sent while the agent worked is one of its own there, with an id
+ * starting `steer-`, so the last of those is the turn's end. Nothing: the
+ * message is not there.
+ *
+ * Exported for tests.
+ */
+export function turnEndOf(messages: readonly KiroMessage[], prompts: readonly string[], running: number): string | undefined {
+
+    const typed = messages.flatMap(asTranscript);
+
+    // With the running turn's messages first; without them when Kiro has not saved them yet.
+    const cut = cutPoint(typed, prompts)
+        ?? (running > 0 && running < prompts.length ? cutPoint(typed, prompts.slice(0, -running)) : undefined);
+
+    if (!cut)
+        return undefined;
+
+    let at = cut.upTo === undefined ? 0 : typed.findIndex(message => message.uuid === cut.upTo) + 1;
+
+    while (typed[at + 1]?.uuid.startsWith("steer-"))
+        at++;
+
+    return typed[at]?.uuid;
+}
+
 /** The person's messages as `cutPoint` reads them. Steering messages count: the chat shows them as messages too. */
 function asTranscript(message: KiroMessage): TranscriptMessage[] {
 

@@ -15,6 +15,7 @@ import type { ChatInfo } from "./protocol/chats";
 import type { UpgradedView } from "./protocol/updates";
 import type { ConnectorId } from "./protocol/connectors";
 import type { DiffFrom, ReviewFile } from "./protocol/git";
+import type { SideChatsView } from "./protocol/sides";
 
 export { type GitRepo, type GitFile, type GitOperation, type GitStatus, type GitBranch, type GitLists, type GitCommit, type GitGraphRefs, type GitCommitPage, type GitCommitFile, type GitCommitDetails, type DiffFrom, type ToolTextAsk, type GitDiffAsk, type GitDiff, type GitAction, type GitBlame, type GitBlameCommit, type ReviewFile } from "./protocol/git";
 export { type ThemeChoice, type WindowChoice, type SettingsView, type RuntimeToolsView, type HookView, type SettingsChange } from "./protocol/settings";
@@ -27,6 +28,7 @@ export { API } from "./protocol/api";
 export { type EvalTask, type EvalFinding, type EvalVariantAsk, type EvalRow, type EvalVariantView, type EvalPick, type EvalView, type EvalToolReport, type EvalTurnReport, type EvalFileChange, type EvalVariantReport, type EvalReport, EVAL_VARIANTS_MAX, EVAL_TEXT_MAX, EVAL_NAME } from "./protocol/evals";
 export { type ConnectorId, type ConnectorAccess, type AdoProject, type AdoChoices, type GithubChoices, type OfferedGroup, type ConnectorCard } from "./protocol/connectors";
 export { type MemoryLevel, type MemoryAuthor, type MemoryRow, type MemoryChoices, type MemoryGroup, type MemoryView, type MemoryEdit } from "./protocol/memory";
+export { type SideChatRow, type SideChatsView } from "./protocol/sides";
 export { type UpdateCheckView, type UpgradedView, isNewerVersion } from "./protocol/updates";
 
 /** Messages only the Eesha Code page knows. Every type starts with `eesha.`, so none clashes with a chat message. */
@@ -77,6 +79,9 @@ export type ToPage =
 
     /** The chat on this tab is another one now, or its folders or name changed. */
     | { type: "eesha.chat"; chat: ChatInfo }
+
+    /** The side chats of the session this tab shows, and which of its messages can have one. Sent again at each change. */
+    | { type: "eesha.sideChats"; sides: SideChatsView }
 
     /** The chat id in the address does not name a chat this server knows. */
     | { type: "eesha.unknownChat"; chatId: string }

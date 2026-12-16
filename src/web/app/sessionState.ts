@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import type { ChatProgress } from "../../view/chat/ChatPane";
 import type { AgentFile } from "../../view/chat/pendingChanges";
-import type { ChatInfo, PromptRequest, Workspace } from "../../server/protocol";
+import type { ChatInfo, PromptRequest, SideChatsView, Workspace } from "../../server/protocol";
 import { bridge } from "../bridge";
 import type { GitAsk } from "../gitView";
 import type { SddPlace } from "../workspacePick";
@@ -53,8 +53,11 @@ export function useSessionState() {
     /** What was asked for each turn that changed files - over a turn's diff. */
     const [turnMessages, setTurnMessages] = useState<Record<string, string>>({});
 
+    /** The session's side chats, and which of its messages can have one - see sideChats.ts. Nothing until the server says. */
+    const [sides, setSides] = useState<SideChatsView | undefined>();
+
     return {
-        chatId, setChatId, chat, setChat, unknown, setUnknown, moved, setMoved, prompts, setPrompts, shown, setShown,
+        sides, setSides, chatId, setChatId, chat, setChat, unknown, setUnknown, moved, setMoved, prompts, setPrompts, shown, setShown,
         editing, setEditing, running, setRunning, progress, setProgress, mark, setMark,
         detailsOpen, setDetailsOpen, detailsBody, setDetailsBody, changesBody, setChangesBody, jobsBody, setJobsBody,
         logsBody, setLogsBody, footerBody, setFooterBody, runBody, setRunBody,

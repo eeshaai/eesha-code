@@ -16,6 +16,7 @@ import { workspaceRoutes } from "./workspaceRoutes";
 import { worktreeRoutes } from "./worktreeRoutes";
 import { fileRoutes } from "./fileRoutes";
 import { runRoutes } from "./runRoutes";
+import { sideRoutes } from "./sideRoutes";
 import { git } from "./gitRoutes";
 import { sddApi } from "./sddRoutes";
 import { EVAL_PAGE, PAGE_PATHS, type EeshaServer } from "../EeshaServer";
@@ -199,6 +200,10 @@ export async function api(server: EeshaServer, response: http.ServerResponse, ro
         case API.firstText:
         case API.toolText:
             return tabRoutes(server, response, route, body);
+
+        case API.sideOpen:
+        case API.sideDelete:
+            return sideRoutes(server, response, route, body);
 
         case API.chats:
         case API.openKiro:

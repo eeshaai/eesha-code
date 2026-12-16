@@ -20,7 +20,7 @@ type HookResult = { continue?: boolean; hookSpecificOutput?: { permissionDecisio
 type Hook = (input: unknown) => Promise<HookResult>;
 type CanUseTool = (tool: string, input: unknown, options: unknown) => Promise<{ behavior: string; message?: string }>;
 
-function setUp(level: PermissionLevel, answer?: string) {
+function setUp(level: PermissionLevel, answer?: string, readOnly = false) {
 
     const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "eesha-claude-gate-")));
     const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "eesha-claude-home-")));
@@ -29,7 +29,7 @@ function setUp(level: PermissionLevel, answer?: string) {
 
     const gate = createPermissionGate({
         provider: "claude", acp: false, chatId: "chat-1", workingFolder: root, level: () => level,
-        book, addFolder: () => undefined, home
+        book, addFolder: () => undefined, home, readOnly
     });
 
     const told: { permission: AskPermission; callId?: string }[] = [];
@@ -45,7 +45,7 @@ function setUp(level: PermissionLevel, answer?: string) {
         };
 
     const options = sessionOptions(
-        { workingDirectory: root, env: {} } as AgentSessionConfig,
+        { workingDirectory: root, env: {}, extra: { tools: ["Bash"] } } as unknown as AgentSessionConfig,
         "sid", {}, new AbortController(), undefined, undefined, undefined, undefined,
         false, undefined, undefined,
         (permission, _raw, callId) => told.push({ permission, ...(callId ? { callId } : {}) }),
@@ -54,10 +54,22 @@ function setUp(level: PermissionLevel, answer?: string) {
     const hook = (options.hooks as { PreToolUse: { hooks: Hook[] }[] }).PreToolUse[0].hooks[0];
     const canUseTool = options.canUseTool as CanUseTool;
 
-    return { root, home, book, told, asked, hook, canUseTool };
+    return { root, home, book, told, asked, hook, canUseTool, options };
 }
 
 describe("the Claude session with our own permission check", () => {
+
+    it("a side chat gets only the tools that read, whatever `extra` says, and the rest is refused too", async () => {
+
+        const { options, hook, root } = setUp("auto", undefined, true);
+
+        expect(options).toMatchObject({ tools: ["Read", "Glob", "Grep", "WebFetch", "WebSearch", "ToolSearch"], strictMcpConfig: true });
+
+        for (const [tool_name, tool_input] of [["Bash", { command: "ls" }], ["Write", { file_path: path.join(root, "a.ts") }], ["mcp__ado__make", {}]] as const)
+            expect((await hook({ tool_name, tool_input, tool_use_id: "t1" })).hookSpecificOutput).toMatchObject({ permissionDecision: "deny" });
+
+        expect((await hook({ tool_name: "Read", tool_input: { file_path: path.join(root, "a.ts") }, tool_use_id: "t2" })).hookSpecificOutput).toBeUndefined();
+    });
 
     it("the hook hands a call that needs a card on to canUseTool as 'ask'", async () => {
 

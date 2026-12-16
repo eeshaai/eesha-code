@@ -1,6 +1,7 @@
 import { compactByCommand } from "./acpCommands";
 import type { AcpExtension, AcpSessionSetup } from "./acpExtensions";
 import { CLAUDE_REFUSED_COMMANDS } from "./claudeCommands";
+import { READ_ONLY_TOOLS } from "./claudeProvider/sessionOptions";
 
 /**
  * Claude over ACP (`claude-agent-acp`) - the `claude-cli` extension: the
@@ -114,15 +115,25 @@ export function claudeCliToolName(toolCall: { _meta?: unknown } | undefined): st
  * instructions go there (see `offersSystemPrompt`); this then carries
  * the tools alone. An older one still gets the instructions from here.
  *
+ * A side chat gets only the tools that read, and no tool servers but the
+ * ones we send. Refusing at the permission request is not enough here:
+ * this agent reads the person's Claude settings, and a tool allowed there
+ * runs without a request.
+ *
  * Exported for tests.
  */
 export function claudeCliSessionMeta(setup: AcpSessionSetup): Record<string, unknown> {
 
     const instructions = setup.instructions.trim();
 
+    const options = {
+        ...(setup.toolsOff.length ? { disallowedTools: [...setup.toolsOff] } : {}),
+        ...(setup.readOnly ? { tools: [...READ_ONLY_TOOLS], strictMcpConfig: true } : {})
+    };
+
     return {
         ...(instructions ? { systemPrompt: { append: instructions } } : {}),
-        ...(setup.toolsOff.length ? { claudeCode: { options: { disallowedTools: [...setup.toolsOff] } } } : {})
+        ...(Object.keys(options).length ? { claudeCode: { options } } : {})
     };
 }
 

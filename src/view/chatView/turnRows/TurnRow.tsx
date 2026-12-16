@@ -5,6 +5,7 @@ import Markdown from "../../Markdown";
 import { OpenFileContext } from "../../markdown/FileLinks";
 import { pathLabel } from "../../text/changedFiles";
 import { thinkingSummary } from "../../text/plainLine";
+import type { SideMark } from "../sideMarks";
 import { type Turn } from "../turns";
 import { ToolRow } from "./ToolRow";
 
@@ -14,7 +15,7 @@ import { ToolRow } from "./ToolRow";
  * kept stable (see `ChatView`), a streamed chunk re-draws only the row
  * that is being written, not the whole conversation above it.
  */
-export const TurnRow = memo(function TurnRow({ turn, named, stamped, askLive, canAnswer, onRerun, onGoBack, onOpenFile, onRetry, retryAgain, onStopCall, onOpenToolText, onWatch, watched }: {
+export const TurnRow = memo(function TurnRow({ turn, named, stamped, askLive, canAnswer, onRerun, onGoBack, side, sideWorking, onSide, onOpenFile, onRetry, retryAgain, onStopCall, onOpenToolText, onWatch, watched }: {
     turn: Turn;
 
     /** Whether to show which sub-agent spoke - it changed from the row before. */
@@ -31,6 +32,15 @@ export const TurnRow = memo(function TurnRow({ turn, named, stamped, askLive, ca
 
     /** See `ChatViewProps.onGoBack`. Given only to the person's messages, and only while the agent is not working. */
     onGoBack?(turnId: string, text: string, edited?: string): void;
+
+    /** The message's fork icon - see `sideMark`. Absent: none. */
+    side?: SideMark;
+
+    /** Its side chat's agent is answering now. */
+    sideWorking?: boolean;
+
+    /** The fork icon was clicked. */
+    onSide?(turnId: string): void;
 
     onOpenFile?(path: string): void;
 
@@ -167,6 +177,7 @@ export const TurnRow = memo(function TurnRow({ turn, named, stamped, askLive, ca
                                     onRerun={onRerun}
                                     onGoBack={onGoBack ? () => onGoBack(turn.id, turn.text) : undefined}
                                     onEditSend={onGoBack ? text => onGoBack(turn.id, turn.text, text) : undefined}
+                                    fork={side && onSide ? { state: side, working: sideWorking, onClick: () => onSide(turn.id) } : undefined}
                                     onOpenFile={onOpenFile} />
                             )
                             : (

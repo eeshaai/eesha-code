@@ -116,6 +116,13 @@ export class ChatController {
      */
     turnSince?: number;
 
+    /**
+     * While a turn runs: how many messages of the person the chat had when
+     * it started. Those from this one on belong to the running turn, so no
+     * side chat can start from them yet.
+     */
+    turnFrom?: number;
+
     /** A turn ran a tool - see `endTurn`, which lists changed files only then. */
     toolsRan = false;
 
@@ -277,6 +284,12 @@ export class ChatController {
     get started(): boolean {
 
         return lastSession(this.events.read(), OWNER) !== undefined;
+    }
+
+    /** How many messages of the person the chat shows. */
+    promptCount(): number {
+
+        return currentEvents(this.events.read()).filter(event => event.kind === "prompt" && event.ownerId === OWNER).length;
     }
 
     /** The conversation it holds now - the last one a runtime opened in it. Nothing before its first turn. */

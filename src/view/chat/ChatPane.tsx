@@ -4,6 +4,7 @@ import { LogLine, RuntimeCommand, TurnChanges } from "../../core/models/run";
 import type { BackgroundItem, MadeItem, PromptRef, SavedAnswerRow, SentToolSelection, ToChatHost, ToChatView, ToolsetChoice } from "../../shared/chatMessages";
 import type { SentFile } from "../../shared/composeFiles";
 import type { ComposeHandover, ComposeTools } from "../ChatView";
+import type { ThreadSides } from "../chatView/sideMarks";
 import type { ToolTextAsk } from "./toolKinds";
 import { HandoverModal, contextStale, runtimeLabel, turnStatus, usageFrom } from "../ChatView";
 import SessionPanel, { type SessionExtras } from "./SessionPanel";
@@ -118,6 +119,11 @@ export function promptIndexOf(lines: readonly LogLine[], entryIds: readonly stri
  *                    Compact, no Handover. The variant got its message
  *                    and setup when it was made; Stop is in its column's
  *                    head on the Evaluator page.
+ * @param aside       A side chat: it has the message box and the model
+ *                    picker, but no Go back, no Compact, no Handover, no
+ *                    mode, no tools picker and no fork icons.
+ * @param sides       The session's side chats, for the fork icon beside
+ *                    Copy - see `ChatViewProps.sides`.
  * @param takeSend    Asked with each message before it is sent. True:
  *                    the page took it for itself (a page command such
  *                    as `>spec>new`), so nothing is drawn and nothing
@@ -129,7 +135,7 @@ export function promptIndexOf(lines: readonly LogLine[], entryIds: readonly stri
  * @param runShown    The drawer is open on `side.run` - see
  *                    `ChatViewProps.runShown`.
  */
-export default function ChatPane({ emptyText, side, footer, onProgress, onAllChanges, sessionExtras, onAgentFiles, onTurnMessages, variant, takeSend, composeTop, onOpenToolText, onWatch, runShown }: {
+export default function ChatPane({ emptyText, side, footer, onProgress, onAllChanges, sessionExtras, onAgentFiles, onTurnMessages, variant, aside, sides, takeSend, composeTop, onOpenToolText, onWatch, runShown }: {
     emptyText: string;
     onOpenToolText?(callId: string, ask: ToolTextAsk, subject: string): void;
     onWatch?(watching: boolean): void;
@@ -139,6 +145,8 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
     composeTop?: React.ReactNode;
     takeSend?(text: string): boolean;
     variant?: boolean;
+    aside?: boolean;
+    sides?: ThreadSides;
     side: { logs?: HTMLElement; changes?: HTMLElement; details?: HTMLElement; jobs?: HTMLElement; footer?: HTMLElement; run?: HTMLElement };
     footer?: { open?: string; onOpen(key: string | undefined): void; jobsShown: boolean; onJobs(): void };
     onProgress?(progress: ChatProgress): void;
@@ -481,7 +489,7 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
     }, [progress]);
 
     /** Handover - the same for the compose box's picker and the footer's context popup. */
-    const handover: ComposeHandover | undefined = started && !variant
+    const handover: ComposeHandover | undefined = started && !variant && !aside
         ? {
             onStart: pick => post({ type: "handover", ...pick }),
             onModels: provider => post({ type: "listModels", provider })
@@ -501,7 +509,9 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
                 // A variant's column has no message box: nothing is sent from it.
                 onSend={variant ? undefined : (text, sent, tools) => send.current(text, sent, tools)}
                 onAnswer={(askId, answer) => post({ type: "answer", askId, answer })}
-                onGoBack={variant ? undefined : (turnId, text, edited) => {
+                sides={sides}
+                composePlaceholder={aside ? "Ask on the side" : undefined}
+                onGoBack={variant || aside ? undefined : (turnId, text, edited) => {
 
                     const index = promptIndexOf(lines, entries.map(entry => entry.id), turnId);
 
@@ -509,7 +519,7 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
                         post({ type: "goBackCheck", prompt: { index, text }, ...(edited !== undefined ? { text: edited } : {}) });
                 }}
                 onStop={() => post({ type: "cancel" })}
-                onCompact={variant ? undefined : () => post({ type: "compact" })}
+                onCompact={variant || aside ? undefined : () => post({ type: "compact" })}
                 compacting={compacting}
                 onStopCommand={(callId, reason) => post({ type: "stopCommand", callId, ...(reason ? { reason } : {}) })}
                 onOpenToolText={onOpenToolText}
@@ -530,9 +540,10 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
                 composeAi={ai
                     ? {
                         current: ai.current,
-                        choice: ai.choice,
+                        // A side chat's mode is fixed: it only reads.
+                        choice: aside ? { ...ai.choice, modes: undefined } : ai.choice,
                         onPick: pick => post({ type: "setAiChoice", pick }),
-                        locked: started || ai.locked === true,
+                        locked: started || aside === true || ai.locked === true,
                         ...(ai.locked ? { held: true } : {}),
                         ...(handover ? { handover } : {})
                     }
@@ -583,7 +594,7 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
                 composeAiInToolbar
                 composeCapitalNames
                 showMeters={false}
-                composeTools={composeTools} />
+                composeTools={aside ? undefined : composeTools} />
 
             <GoBackModal
                 ask={goBackAsk}
