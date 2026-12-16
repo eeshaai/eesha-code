@@ -33,6 +33,35 @@ export function requireCli(env: Record<string, string>): void {
 }
 
 /**
+ * What to say when the Copilot CLI and the SDK in this build do not
+ * speak the same protocol version. The SDK's own message says "update
+ * your SDK or server", which names nothing a person can install.
+ *
+ * Any other error is returned as it is.
+ */
+export function plainStartError(error: unknown): unknown {
+
+    const message = error instanceof Error ? error.message : String(error);
+
+    if (!message.includes("protocol version mismatch"))
+        return error;
+
+    const newest = /supports versions \d+-(\d+)/.exec(message)?.[1];
+    const theirs = /reports version (\d+)/.exec(message)?.[1];
+
+    // A CLI that names no version is older than the check itself.
+    const cliIsNewer = newest !== undefined && theirs !== undefined && Number(theirs) > Number(newest);
+
+    return new Error(
+        cliIsNewer
+            ? "Your GitHub Copilot CLI is too new for this version of Eesha Code. Update Eesha Code with "
+                + "`npm install -g @eeshaai/code@latest`. If it is already the latest, use the `copilot-cli` runtime until a new one is out."
+            : "Your GitHub Copilot CLI is too old for this version of Eesha Code. Update it with "
+                + "`npm install -g @github/copilot@latest`. If COPILOT_CLI_PATH is set, update the copy it points to.",
+        { cause: error });
+}
+
+/**
  * The Copilot CLI executable, wherever this machine keeps it.
  *
  * The copy shipped beside the SDK first (it is what this build was

@@ -1,4 +1,4 @@
-import { CopilotClient, CopilotSession } from "@github/copilot-sdk";
+import { CopilotClient, CopilotSession } from "@microsoft/copilot-sdk";
 
 import type { PermissionGate } from "../../permissions";
 import { planFromCopilotTodos, planText } from "../../plan";

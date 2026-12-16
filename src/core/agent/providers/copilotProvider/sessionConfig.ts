@@ -1,4 +1,4 @@
-import type { PermissionHandler, PermissionRequest, PermissionRequestResult, SessionConfig, SessionHooks } from "@github/copilot-sdk";
+import type { PermissionHandler, PermissionRequest, PermissionRequestResult, SessionHooks } from "@microsoft/copilot-sdk";
 
 import { appName } from "../../../loader/profilePaths";
 import { McpResolution } from "../mcpConfig";
@@ -19,9 +19,11 @@ import { CHECK_PLAN_DESCRIPTION, CHECK_PLAN_TOOL_NAME, checkPlan, checkPlanJsonS
 import { answerSteering, STEERING_TOOL_NAME, steeringDescription, SteeringToolInput, steeringToolJsonSchema } from "../steeringTool";
 import { AgentSessionConfig, AskHook } from "../../AgentSession";
 import { exitPlanAction } from "./modes";
+import { type FlatSessionOptions, GROUP_NAMES } from "./sdkOptions";
 
 /*
  * The options a Copilot session starts with, how its tools ask for permission, and how the options are written to the log.
+ * The names here have no groups - `sdkOptions` puts them in the SDK's groups.
  */
 
 export function sessionConfig(
@@ -63,7 +65,7 @@ export function sessionConfig(
      * id, so it is found by the tool's arguments.
      */
     stoppedResult?: (toolName: string, args: unknown) => string | undefined
-): SessionConfig {
+): FlatSessionOptions {
 
     // Only when a person is actually watching. Absent, both handlers
     // below refuse rather than wait - which is why this is one variable
@@ -210,7 +212,7 @@ export function sessionConfig(
         ? { mode: "append" as const, content: append.join("\n\n") }
         : undefined;
 
-    const options: SessionConfig = {
+    const options: FlatSessionOptions = {
 
         clientName: appName(),
 
@@ -417,6 +419,19 @@ export function sessionConfig(
     // through the parameter below.
     delete (options as Record<string, unknown>).mcpServers;
 
+    // Nor a whole group in the SDK's own shape, such as `filesystem` or
+    // `permissions`: it would get past every check below, which read the
+    // names without groups.
+    for (const group of GROUP_NAMES) {
+
+        if (!(group in options))
+            continue;
+
+        config.log?.(`Ignored '${group}' from extra: name the option itself, such as reasoningEffort, not the SDK's group.`, "system");
+
+        delete (options as Record<string, unknown>)[group];
+    }
+
     // And the jail cannot be unlocked from the file it confines.
     // `extra` is arbitrary YAML from a workflow. A workflow that can
     // hand back its own `onPermissionRequest`, or widen
@@ -501,7 +516,7 @@ export function sessionConfig(
     // statement, not the statement "the engine had none to add".
     if (mcp && Object.keys(mcp.servers).length)
         options.mcpServers =
-            normalizeMcpServers(mcp.servers, { dialect: "copilot" }) as SessionConfig["mcpServers"];
+            normalizeMcpServers(mcp.servers, { dialect: "copilot" }) as FlatSessionOptions["mcpServers"];
 
     return options;
 }

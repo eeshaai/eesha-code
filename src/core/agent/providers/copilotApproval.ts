@@ -1,4 +1,4 @@
-import type { PermissionRequest } from "@github/copilot-sdk";
+import type { PermissionRequest } from "@microsoft/copilot-sdk";
 import type { AskPermission } from "../../models/run";
 
 /**

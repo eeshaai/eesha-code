@@ -116,7 +116,7 @@ describe("core boundary", () => {
      */
     it("only the agent providers import a vendor SDK", () => {
 
-        const vendorPackages = ["@github/copilot-sdk", "@github/copilot"];
+        const vendorPackages = ["@microsoft/copilot-sdk", "@github/copilot"];
 
         const allowed = path.join(coreRoot, "agent", "providers");
 

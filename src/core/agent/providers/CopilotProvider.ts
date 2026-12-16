@@ -1,9 +1,9 @@
-import { CopilotClient } from "@github/copilot-sdk";
+import { CopilotClient, type ResumeSessionOptions, RuntimeConnection } from "@microsoft/copilot-sdk";
 
 import { AgentProvider, ModeList, ModelChoice, ProviderDeps, ToolChoice } from "../AgentProvider";
 import { EnvService } from "../../env/envService";
 import { loadEngineSettings } from "../../settings/engineSettings";
-import { cliBinary, requireCli } from "./copilotCli";
+import { cliBinary, plainStartError, requireCli } from "./copilotCli";
 import { resolveMcpServers, withHostServers } from "./mcpConfig";
 import { copilotCharge } from "./copilotCharge";
 
@@ -12,6 +12,7 @@ import { AgentSession, AgentSessionConfig, AskHook } from "../AgentSession";
 import { CopilotAgentSession } from "./copilotProvider/agentSession";
 import { describeOptions, sessionConfig } from "./copilotProvider/sessionConfig";
 import { COPILOT_MODES } from "./copilotProvider/modes";
+import { sdkOptions } from "./copilotProvider/sdkOptions";
 
 export { copilotCharge };
 
@@ -25,7 +26,7 @@ export { sessionConfig, describeOptions } from "./copilotProvider/sessionConfig"
 
 /**
  * GitHub Copilot, as an {@link AgentProvider}.
- * https://github.com/github/copilot-sdk/tree/main/nodejs
+ * https://github.com/microsoft/copilot-sdk/tree/main/nodejs
  *
  * The only file in the engine that imports the SDK, which keeps the
  * rest testable without loading the CLI and its native modules.
@@ -73,23 +74,8 @@ export class CopilotProvider implements AgentProvider {
         // without the denied names, task values layered on top - see
         // `spawnEnv`.
         //
-        // Two additions of this provider's own:
-        // 1. COPILOT_CLI_PATH must point at the platform package's
-        //    native binary. The SDK otherwise resolves the CLI to
-        //    `index.js` and spawns it with `process.execPath`, and the
-        //    CLI's argument parser can misread argv when that is an
-        //    Electron program, even with ELECTRON_RUN_AS_NODE set.
-        // 2. ELECTRON_RUN_AS_NODE for the `index.js` fallback path -
-        //    without it an Electron executable starts as a browser and
-        //    exits 0 having run nothing. Harmless under plain Node.
-        const env = envs.spawnEnv();
-
-        const binary = env.COPILOT_CLI_PATH ?? cliBinary(env);
-
-        Object.assign(
-            env,
-            binary ? { COPILOT_CLI_PATH: binary } : {},
-            { ELECTRON_RUN_AS_NODE: "1" });
+        // `copilotEnv` adds what the CLI itself needs.
+        const env = copilotEnv(envs);
 
         // Before the client, because the client's own failure for a
         // missing CLI is a spawn error naming nothing actionable.
@@ -97,14 +83,18 @@ export class CopilotProvider implements AgentProvider {
 
         const mcp = resolveMcpServers(withHostServers(settings.ai.mcpServers, this.deps.mcpServers?.("ghcp")), envs, config.mcp);
 
-        const client = new CopilotClient({
-            workingDirectory: config.workingDirectory,
-            env,
-            gitHubToken: token,
-            useLoggedInUser: !token
-        });
+        const client = copilotClient(config.workingDirectory, env, token);
 
-        await client.start();
+        try {
+
+            await client.start();
+
+        } catch (error) {
+
+            await client.stop().catch(() => []);
+
+            throw plainStartError(error);
+        }
 
         try {
 
@@ -142,7 +132,9 @@ export class CopilotProvider implements AgentProvider {
             else if (off.length)
                 config.log?.("The tools to turn off in the settings were not applied: this session's excluded tools are a tool set, not a list.", "system");
 
-            config.log?.(`Session options:\n${describeOptions(options)}`, "system");
+            const grouped = sdkOptions(options);
+
+            config.log?.(`Session options:\n${describeOptions(grouped)}`, "system");
 
             // Carrying an earlier conversation on, when the caller named
             // one and the CLI still has it. Checked before it is
@@ -152,12 +144,10 @@ export class CopilotProvider implements AgentProvider {
             // cold. `getSessionMetadata` answers `undefined` for an id
             // it does not know.
             //
-            // The config is the same object a new session gets -
-            // `ResumeSessionConfig` is `SessionConfigBase` plus three
-            // resume-only flags. `suppressResumeEvent` is one of the
-            // three: without it the CLI announces the resume as an
-            // event, which would reach the panel as a line about
-            // plumbing rather than about the work.
+            // The config is the same object a new session gets, plus
+            // `suppressResumeEvent`: without it the CLI announces the
+            // resume as an event, which would reach the panel as a line
+            // about plumbing rather than about the work.
             const resumeCheck: { resumed: boolean; reason?: string } = config.resume
                 ? await knows(client, config.resume, config.log)
                 : { resumed: false };
@@ -165,8 +155,8 @@ export class CopilotProvider implements AgentProvider {
             const resumed = resumeCheck.resumed;
 
             const created = resumed && config.resume
-                ? await client.resumeSession(config.resume, { ...options, suppressResumeEvent: true })
-                : await client.createSession(options);
+                ? await client.resumeSession(config.resume, { ...grouped, suppressResumeEvent: true } as ResumeSessionOptions)
+                : await client.createSession(grouped);
 
             session = new CopilotAgentSession(
                 client,
@@ -232,18 +222,11 @@ export class CopilotProvider implements AgentProvider {
             // The CLI's own sign-in is the remaining path, as in createSession.
         }
 
-        const client = new CopilotClient({
-            // The home directory when no working folder is set, not
-            // `process.cwd()`: that can be the app's own install
-            // directory, which is nobody's project. Listing models does
-            // not read the tree either way - this only has to be a real
-            // directory the CLI can start in.
-            workingDirectory: this.deps.workspaceFolder?.() ?? homeDirectory(),
-            gitHubToken: token,
-            useLoggedInUser: !token
-        });
+        let client: CopilotClient | undefined;
 
         try {
+
+            client = await this.listingClient(token);
 
             await client.start();
 
@@ -266,7 +249,7 @@ export class CopilotProvider implements AgentProvider {
 
         } finally {
 
-            await client.stop?.().catch(() => []);
+            await client?.stop().catch(() => []);
         }
     }
 
@@ -290,13 +273,11 @@ export class CopilotProvider implements AgentProvider {
             // The CLI's own sign-in is the remaining path.
         }
 
-        const client = new CopilotClient({
-            workingDirectory: this.deps.workspaceFolder?.() ?? homeDirectory(),
-            gitHubToken: token,
-            useLoggedInUser: !token
-        });
+        let client: CopilotClient | undefined;
 
         try {
+
+            client = await this.listingClient(token);
 
             await client.start();
 
@@ -312,9 +293,63 @@ export class CopilotProvider implements AgentProvider {
 
         } finally {
 
-            await client.stop?.().catch(() => []);
+            await client?.stop().catch(() => []);
         }
     }
+
+    /** The client {@link models} and {@link tools} ask - the same CLI and environment a session gets. */
+    private async listingClient(token: string | undefined): Promise<CopilotClient> {
+
+        const settings = await loadEngineSettings(this.deps.workspaceFolder?.());
+
+        const env = copilotEnv(new EnvService({ denied: settings.env.denied }));
+
+        requireCli(env);
+
+        // The home directory when no working folder is set, not
+        // `process.cwd()`: that can be the app's own install directory,
+        // which is nobody's project. Listing does not read the tree -
+        // this only has to be a real directory the CLI can start in.
+        return copilotClient(this.deps.workspaceFolder?.() ?? homeDirectory(), env, token);
+    }
+}
+
+/**
+ * The environment the CLI starts with, plus two names of our own:
+ *
+ * 1. COPILOT_CLI_PATH must point at the platform package's native
+ *    program. Otherwise the CLI resolves to `index.js` and is started
+ *    with `process.execPath`, and the CLI's argument parser can misread
+ *    argv when that is an Electron program, even with
+ *    ELECTRON_RUN_AS_NODE set.
+ * 2. ELECTRON_RUN_AS_NODE for the `index.js` path - without it an
+ *    Electron executable starts as a browser and exits 0 having run
+ *    nothing. Harmless under plain Node.
+ */
+function copilotEnv(envs: EnvService): Record<string, string> {
+
+    const env = envs.spawnEnv();
+
+    const binary = env.COPILOT_CLI_PATH ?? cliBinary(env);
+
+    return { ...env, ...(binary ? { COPILOT_CLI_PATH: binary } : {}), ELECTRON_RUN_AS_NODE: "1" };
+}
+
+/**
+ * A client that starts the CLI as its own process. Said outright because
+ * SDK 2 otherwise loads Copilot inside this server's process, where a
+ * crash in Copilot would end Eesha Code too.
+ */
+function copilotClient(workingDirectory: string, env: Record<string, string>, token: string | undefined): CopilotClient {
+
+    return new CopilotClient({
+
+        // Copilot's normal coding tools. SDK 2 has no default here.
+        mode: "coding-agent",
+
+        runtime: RuntimeConnection.forSpawnedStdio({ path: env.COPILOT_CLI_PATH, env, workingDirectory }),
+        github: { token, useLoggedInUser: !token }
+    });
 }
 
 /**

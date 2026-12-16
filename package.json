@@ -34,7 +34,7 @@
   "devDependencies": {
     "@agentclientprotocol/sdk": "^2.14.0",
     "@anthropic-ai/claude-agent-sdk": "^0.3.341",
-    "@github/copilot-sdk": "^1.0.34",
+    "@microsoft/copilot-sdk": "^2.0.14",
     "@playwright/test": "^1.65.2",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",

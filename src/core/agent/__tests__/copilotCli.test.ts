@@ -2,7 +2,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { globalCliBinary, requireCli } from "../providers/copilotCli";
+import { globalCliBinary, plainStartError, requireCli } from "../providers/copilotCli";
 
 /**
  * The prerequisite check. The SDK spawns the Copilot CLI (~340 MB, not
@@ -197,3 +197,39 @@ describe("globalCliBinary", () => {
  * `require.resolve`, and every attempt ended as a test that passed for
  * whichever branch this checkout happens to take.
  */
+
+/* The messages are the SDK's own words, from its `verifyProtocolVersion`. */
+describe("plainStartError", () => {
+
+    const mismatch = (rest: string) =>
+        new Error(`SDK protocol version mismatch: SDK supports versions 4-4, but server ${rest}`);
+
+    const said = (error: unknown) => (plainStartError(error) as Error).message;
+
+    it("says to update the Copilot CLI when the CLI is older", () => {
+
+        expect(said(mismatch("reports version 3. Please update your SDK or server to ensure compatibility.")))
+            .toContain("npm install -g @github/copilot@latest");
+    });
+
+    it("says the same when the CLI names no version", () => {
+
+        expect(said(mismatch("does not report a protocol version. Please update your server to ensure compatibility.")))
+            .toContain("npm install -g @github/copilot@latest");
+    });
+
+    it("says to update Eesha Code when the CLI is newer", () => {
+
+        const text = said(mismatch("reports version 5. Please update your SDK or server to ensure compatibility."));
+
+        expect(text).toContain("npm install -g @eeshaai/code@latest");
+        expect(text).not.toContain("@github/copilot@latest");
+    });
+
+    it("leaves any other error as it is", () => {
+
+        const other = new Error("CLI server exited with code 1");
+
+        expect(plainStartError(other)).toBe(other);
+    });
+});

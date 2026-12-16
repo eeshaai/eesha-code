@@ -549,17 +549,17 @@ describe("a running tool's output", () => {
             toolCallId: "call-1"
         }));
 
-        const first = translator.translate(event("tool.execution_partial_result", {
+        const first = translator.translate(event("tool.shell_output", {
             toolCallId: "call-1",
-            partialOutput: "Building...\n"
+            text: "Building...\n"
         }));
 
         // Past the throttle, so the second piece publishes too.
         clock.at += 1000;
 
-        const second = translator.translate(event("tool.execution_partial_result", {
+        const second = translator.translate(event("tool.shell_output", {
             toolCallId: "call-1",
-            partialOutput: "Done.\n"
+            text: "Done.\n"
         }));
 
         expect(first).toMatchObject({
@@ -580,21 +580,21 @@ describe("a running tool's output", () => {
 
         translator.translate(event("tool.execution_start", { toolName: "bash", toolCallId: "call-1" }));
 
-        translator.translate(event("tool.execution_partial_result", {
+        translator.translate(event("tool.shell_output", {
             toolCallId: "call-1",
-            partialOutput: "one\n"
+            text: "one\n"
         }));
 
-        const dropped = translator.translate(event("tool.execution_partial_result", {
+        const dropped = translator.translate(event("tool.shell_output", {
             toolCallId: "call-1",
-            partialOutput: "two\n"
+            text: "two\n"
         }));
 
         clock.at += 1000;
 
-        const published = translator.translate(event("tool.execution_partial_result", {
+        const published = translator.translate(event("tool.shell_output", {
             toolCallId: "call-1",
-            partialOutput: "three\n"
+            text: "three\n"
         }));
 
         expect(dropped.kind).toBe("other");
@@ -610,16 +610,16 @@ describe("a running tool's output", () => {
 
         translator.translate(event("tool.execution_start", { toolName: "bash", toolCallId: "call-1" }));
 
-        translator.translate(event("tool.execution_partial_result", {
+        translator.translate(event("tool.shell_output", {
             toolCallId: "call-1",
-            partialOutput: "x".repeat(9000)
+            text: "x".repeat(9000)
         }));
 
         clock.at += 1000;
 
-        const printed = translator.translate(event("tool.execution_partial_result", {
+        const printed = translator.translate(event("tool.shell_output", {
             toolCallId: "call-1",
-            partialOutput: "the end"
+            text: "the end"
         }));
 
         expect(printed.kind === "tool.output" && printed.text.length).toBe(8000);
@@ -634,9 +634,9 @@ describe("a running tool's output", () => {
 
         translator.translate(event("tool.execution_start", { toolName: "bash", toolCallId: "call-1" }));
 
-        translator.translate(event("tool.execution_partial_result", {
+        translator.translate(event("tool.shell_output", {
             toolCallId: "call-1",
-            partialOutput: "first run\n"
+            text: "first run\n"
         }));
 
         translator.translate(event("tool.execution_complete", { toolCallId: "call-1", success: true }));
@@ -647,9 +647,9 @@ describe("a running tool's output", () => {
 
         clock.at += 1000;
 
-        const printed = translator.translate(event("tool.execution_partial_result", {
+        const printed = translator.translate(event("tool.shell_output", {
             toolCallId: "call-1",
-            partialOutput: "second run\n"
+            text: "second run\n"
         }));
 
         expect(printed).toMatchObject({ kind: "tool.output", text: "second run\n" });
@@ -662,9 +662,9 @@ describe("a running tool's output", () => {
 
         translator.translate(event("tool.execution_start", { toolName: "ask_user", toolCallId: "call-1" }));
 
-        const printed = translator.translate(event("tool.execution_partial_result", {
+        const printed = translator.translate(event("tool.shell_output", {
             toolCallId: "call-1",
-            partialOutput: "anything"
+            text: "anything"
         }));
 
         expect(printed.kind).toBe("other");
@@ -678,9 +678,9 @@ describe("a running tool's output", () => {
 
         translator.translate(event("tool.execution_start", { toolName: "bash", toolCallId: "call-1" }));
 
-        const printed = translator.translate(event("tool.execution_partial_result", {
+        const printed = translator.translate(event("tool.shell_output", {
             toolCallId: "call-1",
-            partialOutput: "Building...\n"
+            text: "Building...\n"
         }));
 
         expect(describeEvent(printed)).toMatchObject({

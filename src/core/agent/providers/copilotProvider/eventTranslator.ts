@@ -187,7 +187,7 @@ export class CopilotEventTranslator {
     printing(event: SdkEvent, data: Record<string, unknown>): AgentEvent {
 
         const callId = asText(data.toolCallId);
-        const piece = asText(data.partialOutput);
+        const piece = asText(data.text);
 
         if (!piece || !callId)
             return { ...this.common(event), kind: "other" };

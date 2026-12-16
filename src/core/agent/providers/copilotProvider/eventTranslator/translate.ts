@@ -148,7 +148,7 @@ export function translate(translator: CopilotEventTranslator, event: SdkEvent): 
          * A running tool's output, a piece at a time - what a shell
          * command is printing while it still runs.
          */
-        case "tool.execution_partial_result":
+        case "tool.shell_output":
 
             return translator.printing(event, data);
 
