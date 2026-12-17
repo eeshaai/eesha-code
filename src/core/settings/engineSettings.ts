@@ -141,7 +141,7 @@ export const BUILT_IN_ACP_AGENTS: Readonly<Record<string, { command: string; arg
     "claude-cli": { command: "claude-agent-acp", extensions: ["claude-cli"] },
     "gemini-cli": { command: "gemini", args: ["--acp"] },
     "codex-cli": { command: "codex-acp" },
-    "cursor-cli": { command: "cursor-agent", args: ["acp"] },
+    "cursor-cli": { command: "grok", args: ["agent", "stdio"] },
     "opencode-cli": { command: "opencode", args: ["acp"] }
 };
 

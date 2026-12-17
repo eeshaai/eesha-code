@@ -43,7 +43,7 @@ const INSTALL: Record<string, string> = {
     "claude-cli": "npm install -g @agentclientprotocol/claude-agent-acp",
     "gemini-cli": "Google's Gemini CLI",
     "codex-cli": "the Codex ACP adapter",
-    "cursor-cli": "Cursor's CLI",
+    "cursor-cli": "Grok Build's CLI (Cursor's CLI, renamed)",
     "opencode-cli": "OpenCode"
 };
 

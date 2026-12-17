@@ -66,7 +66,7 @@ Each runtime needs its own program installed and on your PATH. Eesha Code does n
 | `claude-cli` | `claude-agent-acp` | `npm install -g @agentclientprotocol/claude-agent-acp` | [claude-agent-acp](https://github.com/agentclientprotocol/claude-agent-acp) |
 | `gemini-cli` | `gemini` | Google's Gemini CLI | [Gemini CLI](https://github.com/google-gemini/gemini-cli) |
 | `codex-cli` | `codex-acp` | The Codex ACP adapter | [codex-acp](https://github.com/agentclientprotocol/codex-acp) |
-| `cursor-cli` | `cursor-agent` | Cursor's CLI | [Cursor CLI installation](https://cursor.com/docs/cli/installation) |
+| `cursor-cli` | `grok` | Grok Build's CLI (Cursor's CLI was renamed Grok Build) | [Grok Build overview](https://docs.grok.com/build/overview) |
 | `opencode-cli` | `opencode` | OpenCode | [OpenCode docs](https://opencode.ai/docs/) |
 
 `claude` and `ghcp` drive Claude Code and the Copilot CLI through their makers' SDKs. The other runtimes talk to their program over ACP.

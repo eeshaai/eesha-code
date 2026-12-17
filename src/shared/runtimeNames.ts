@@ -28,7 +28,7 @@ export const BUILT_IN_AGENT_PROGRAMS: Readonly<Record<string, string>> = {
     "claude-cli": "claude-agent-acp",
     "gemini-cli": "gemini",
     "codex-cli": "codex-acp",
-    "cursor-cli": "cursor-agent",
+    "cursor-cli": "grok",
     "opencode-cli": "opencode"
 };
 
