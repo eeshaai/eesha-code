@@ -133,13 +133,19 @@ export function openContextFile(controller: ChatController, file: string): void 
     controller.host.openFile(file, true);
 }
 
+/** Says why a change does not open: {@link ownFile} refused it. */
+function noteGone(controller: ChatController, changed: { root: string }, file: string): void {
+
+    controller.host.note(`Cannot show the change to ${file}: its repository, ${changed.root}, is not in this session any more.`);
+}
+
 /** The file before the turn on the left, as it is now on the right. */
 export async function diffFile(controller: ChatController, changed: { root: string; before: string; after: string }, file: string): Promise<void> {
 
     const absolute = await ownFile(controller, changed, file);
 
     if (!absolute)
-        return;
+        return noteGone(controller, changed, file);
 
     await controller.host.showDiff(changed, file, absolute);
 }
@@ -148,7 +154,7 @@ export async function diffFile(controller: ChatController, changed: { root: stri
 export async function diffTurn(controller: ChatController, changed: { root: string; before: string; after: string }, file: string): Promise<void> {
 
     if (!await ownFile(controller, changed, file))
-        return;
+        return noteGone(controller, changed, file);
 
     await controller.host.showTurnDiff(changed, file);
 }
@@ -157,6 +163,7 @@ export async function diffTurn(controller: ChatController, changed: { root: stri
 export async function reviewFiles(controller: ChatController, changes: readonly TurnChanges[]): Promise<void> {
 
     const files: { changed: TurnChanges; file: string; absolute: string }[] = [];
+    const gone = new Set<string>();
 
     for (const changed of changes)
         for (const file of changed.files) {
@@ -165,7 +172,12 @@ export async function reviewFiles(controller: ChatController, changes: readonly 
 
             if (absolute)
                 files.push({ changed, file: file.path, absolute });
+            else
+                gone.add(changed.root);
         }
+
+    if (gone.size)
+        controller.host.note(`Some changes are not shown. These repositories are not in this session any more: ${[...gone].join(", ")}.`);
 
     if (files.length)
         await controller.host.showReview(files);

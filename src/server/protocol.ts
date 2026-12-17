@@ -74,8 +74,12 @@ export type ToPage =
     /** Every file the last turn changed, for Review all. */
     | { type: "eesha.review"; files: ReviewFile[] }
 
-    /** A file's text, for a link in the thread. */
-    | { type: "eesha.file"; path: string; text?: string; problem?: string }
+    /**
+     * A file's text, for a link in the thread. `asks`: a file outside the
+     * workspace, a large one, or one only its own app shows - its tab asks
+     * the person.
+     */
+    | { type: "eesha.file"; path: string; text?: string; problem?: string; asks?: true }
 
     /** The chat on this tab is another one now, or its folders or name changed. */
     | { type: "eesha.chat"; chat: ChatInfo }

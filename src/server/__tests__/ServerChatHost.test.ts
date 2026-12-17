@@ -12,21 +12,24 @@ vi.mock("../../chat/turnSnapshot", () => ({ contentAt: vi.fn() }));
 // Never start the system's real opener (Explorer, Finder) from a test.
 vi.mock("../../core/process/openWithSystem", async importActual => ({
     ...await importActual<typeof import("../../core/process/openWithSystem")>(),
-    openWithSystem: vi.fn(() => true)
+    openWithSystem: vi.fn(() => true),
+    openFolder: vi.fn(() => true),
+    showInFolder: vi.fn(() => true)
 }));
 
 import { AgentSessions } from "../../core/agent";
 import { AnswerBook } from "../../core/agent/permissions";
 import type { ChatController } from "../../chat/ChatController";
 import { contentAt } from "../../chat/turnSnapshot";
-import { openWithSystem } from "../../core/process/openWithSystem";
+import { openFolder, openWithSystem, showInFolder } from "../../core/process/openWithSystem";
 import type { ConnectorsConfig } from "../connectors/config";
 import { Connectors } from "../connectors/Connectors";
 import type { Background } from "../background/Background";
 import { APP_INSTRUCTIONS, BACKGROUND_NOTE, connectorsNote, KIRO_PLACE, NO_FOLDER_NOTE } from "../instructions";
+import { openInApp, showFileInFolder } from "../serverChatHost/files";
 import { Memory } from "../memory/Memory";
 import { MemoryStore } from "../memory/memoryStore";
-import { ServerChatHost, HostServer } from "../ServerChatHost";
+import { ServerChatHost, HostServer, readShown } from "../ServerChatHost";
 import { FileStore } from "../fileStore";
 import { eeshaPath } from "../paths";
 import { folderKey, KEEP_FOLDER, type MemoryChoices, type PromptRequest, type ToPage } from "../protocol";
@@ -266,7 +269,7 @@ describe("files", () => {
         expect(sent).toEqual([{ type: "eesha.file", path: path.join(work, "a.txt"), text: "hello" }]);
     });
 
-    it("refuses a file inside the chat's folders that is not text", () => {
+    it("has the tab say so for a file inside the chat's folders that is not text", () => {
 
         const work = temporaryFolder();
 
@@ -276,8 +279,7 @@ describe("files", () => {
 
         host.openFile("image.bin");
 
-        expect(sent[0]).toMatchObject({ type: "eesha.file" });
-        expect((sent[0] as { problem?: string }).problem).toContain("Not a text file");
+        expect(sent).toEqual([{ type: "eesha.file", path: path.join(work, "image.bin"), asks: true }]);
     });
 
     it("hands a file outside the chat's folders to the system, and shows nothing of it in the page", () => {
@@ -297,7 +299,7 @@ describe("files", () => {
         expect(sent).toEqual([]);
     });
 
-    it("never hands a program or script outside the folders to the system, and says why", () => {
+    it("never hands a program or script outside the folders to the system: its tab asks first", () => {
 
         const [work, elsewhere] = [temporaryFolder(), temporaryFolder()];
 
@@ -314,7 +316,91 @@ describe("files", () => {
         expect(openWithSystem).not.toHaveBeenCalled();
         expect(sent).toHaveLength(4);
         for (const message of sent)
-            expect((message as { problem?: string }).problem).toContain("is a program or script");
+            expect(message).toEqual({ type: "eesha.file", path: expect.any(String), asks: true });
+    });
+
+    it("has the tab ask first for a file over 2 MB, and offers its own app for one over 10 MB", () => {
+
+        const work = temporaryFolder();
+        const [large, huge] = [path.join(work, "large.txt"), path.join(work, "huge.txt")];
+
+        fs.writeFileSync(large, "a".repeat(3 * 1024 * 1024));
+        fs.writeFileSync(huge, "a".repeat(11 * 1024 * 1024));
+
+        const { host, sent } = setUp([work]);
+
+        host.openFile(large);
+        host.openFile(huge);
+
+        expect(sent[0]).toEqual({ type: "eesha.file", path: large, asks: true });
+        expect(sent[1]).toEqual({ type: "eesha.file", path: huge, asks: true });
+
+        expect(readShown(large)).toEqual({ problem: "This file is large (3.0 MB), so the page may be slow with it.", large: true });
+        expect((readShown(large, true) as { text: string }).text).toHaveLength(3 * 1024 * 1024);
+        expect(readShown(huge, true)).toEqual({ problem: "Too large to show here (11.0 MB).", unshown: true, app: true });
+    });
+
+    it("offers a picture's own app, opens it there, and never does either for a program", () => {
+
+        const work = temporaryFolder();
+        const [picture, program] = [path.join(work, "a.png"), path.join(work, "a.exe")];
+
+        for (const file of [picture, program])
+            fs.writeFileSync(file, Buffer.from([1, 0, 2]));
+
+        const { host, sent } = setUp([work]);
+
+        vi.mocked(openWithSystem).mockClear();
+
+        host.openFile(picture);
+
+        expect(sent).toEqual([{ type: "eesha.file", path: picture, asks: true }]);
+        expect(readShown(picture)).toHaveProperty("app", true);
+        expect(readShown(program)).toEqual({ problem: "Not a text file, so it cannot be shown here.", unshown: true });
+
+        // A program is still shown in its folder.
+        host.openFile(program);
+
+        expect(sent[1]).toEqual({ type: "eesha.file", path: program, asks: true });
+        expect(showFileInFolder(program)).toEqual({ ok: true });
+        expect(showInFolder).toHaveBeenCalledWith(program, expect.any(Function));
+        expect(showFileInFolder(path.join(work, "gone.exe"))).toHaveProperty("problem");
+
+        expect(openInApp(program)).toHaveProperty("problem");
+        expect(openInApp(work)).toEqual({ problem: "Not a file." });
+        expect(openInApp("a.png")).toEqual({ problem: "Not a full file path." });
+        expect(openWithSystem).not.toHaveBeenCalled();
+
+        expect(openInApp(picture)).toEqual({ ok: true });
+        expect(openWithSystem).toHaveBeenCalledWith(picture, expect.any(Function));
+    });
+
+    it("shows a text file in ~/.eesha in the page, and opens a folder there or in the workspace in Explorer", () => {
+
+        const work = temporaryFolder();
+        const { host, sent } = setUp([work]);
+        const folder = eeshaPath("shown-test");
+        const script = path.join(folder, "hook.ps1");
+
+        fs.mkdirSync(folder, { recursive: true });
+        fs.writeFileSync(script, "echo hi");
+
+        vi.mocked(openWithSystem).mockClear();
+
+        host.openFile(script);
+
+        expect(openWithSystem).not.toHaveBeenCalled();
+        expect(sent).toEqual([{ type: "eesha.file", path: script, text: "echo hi" }]);
+
+        host.openFile(folder);
+
+        fs.mkdirSync(path.join(work, "src"));
+        host.openFile("src");
+
+        expect(openFolder).toHaveBeenCalledWith(folder, expect.any(Function));
+        expect(openFolder).toHaveBeenCalledWith(path.join(work, "src"), expect.any(Function));
+        expect(openWithSystem).not.toHaveBeenCalled();
+        expect(sent).toHaveLength(1);
     });
 
     it("says when a file outside the folders is not there", () => {

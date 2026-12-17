@@ -263,8 +263,18 @@ export const API = {
      * that workspace's folders instead of a chat's.
      */
     files: "/api/files",
-    /** `{ view, path }` → `{ text }` or `{ problem }`. One file's text for the files pane. Only inside the chat's folders. */
+    /** `{ view, path }` → `{ text }` or `{ problem }`. One file's text for a file tab. Outside the chat's folders or large: `outside` or `large` too, until `openOutside` or `openLarge` is sent. */
     file: "/api/file",
+
+    /**
+     * `{ path }` → `{ ok }` or `{ problem }`. Opens a file a tab cannot show
+     * (a picture, a PDF) in the system's own app for it. Any full path, but
+     * never a program or script: the system would run it.
+     */
+    openInApp: "/api/file/app",
+
+    /** `{ path }` → `{ ok }` or `{ problem }`. Shows a file selected in its folder, in Explorer or Finder. Any full path: nothing is run. */
+    showInFolder: "/api/file/folder",
 
     /**
      * `{ path? }` → `{ entries: FileItem[] }` or `{ problem }`. For File

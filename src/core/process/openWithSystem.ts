@@ -53,9 +53,47 @@ export function openWithSystem(file: string, onFail?: (error: Error) => void): b
             ? ["open", [file]]
             : ["xdg-open", [file]];
 
+    return start(command, args, onFail);
+}
+
+/**
+ * Opens a folder (a full path) as a window in Explorer or Finder. On macOS
+ * a folder named like a program (`Some.app`) is one: it is only selected
+ * in its parent folder, not started.
+ */
+export function openFolder(folder: string, onFail?: (error: Error) => void): boolean {
+
+    if (process.platform === "darwin" && runsWhenOpened(folder))
+        return showInFolder(folder, onFail);
+
+    return process.platform === "win32"
+        ? start("explorer.exe", [folder], onFail)
+        : start(process.platform === "darwin" ? "open" : "xdg-open", [folder], onFail);
+}
+
+/**
+ * Shows a file in its folder, selected. It is never started, so this is
+ * safe for a program too. Linux has no common way to select a file: there
+ * only the folder opens.
+ */
+export function showInFolder(file: string, onFail?: (error: Error) => void): boolean {
+
+    // Explorer wants the quotes around the path only, not around the whole
+    // argument as Node would put them. A Windows path never holds a quote.
+    return process.platform === "win32"
+        ? start("explorer.exe", [`/select,"${file}"`], onFail, true)
+        : process.platform === "darwin"
+            ? start("open", ["-R", file], onFail)
+            : start("xdg-open", [path.dirname(file)], onFail);
+}
+
+/** Starts the system's opener. `verbatim`: Windows gets the arguments as they are written. */
+function start(command: string, args: string[], onFail?: (error: Error) => void, verbatim = false): boolean {
+
     try {
 
-        const child = spawn(command, args, { detached: true, stdio: "ignore", windowsHide: true });
+        // No windowsHide: with it, Explorer opens its window hidden.
+        const child = spawn(command, args, { detached: true, stdio: "ignore", windowsVerbatimArguments: verbatim });
 
         // A missing program comes as an event, not a throw - and an
         // `error` event nobody listens to would stop the whole server.

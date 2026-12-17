@@ -7,6 +7,7 @@ import { API, GitAction, GitDiff, GitDiffAsk, type GitStatus } from "../../serve
 import { bridge } from "../bridge";
 import type { EditorTab, TabWhat, TurnDiff } from "../editorTabs";
 import { type GitMark } from "../fileMarks";
+import { type FileAnswer, saidYes, textIn } from "../openAnyway";
 
 /*
  * Helpers that more than one part of EditorArea.tsx uses.
@@ -88,12 +89,7 @@ export interface TabHelp extends EditorHelp {
 
 export async function readFile(file: string): Promise<string> {
 
-    const answer = await bridge.request<{ text?: string }>(API.file, bridge.viewBody({ path: file }));
-
-    if (answer.text === undefined)
-        throw new Error(answer.problem ?? "Could not read the file.");
-
-    return answer.text;
+    return textIn(await bridge.request<FileAnswer>(API.file, bridge.viewBody({ path: file, ...saidYes(file) })));
 }
 
 /**

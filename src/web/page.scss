@@ -365,6 +365,16 @@ body {
     color: var(--eesha-text-muted);
 }
 
+// A file tab's question: the file is outside the workspace, or large.
+.eesha-open-anyway {
+    margin: 16px 24px;
+}
+
+.eesha-open-anyway__buttons {
+    display: flex;
+    gap: 8px;
+}
+
 // A library part that fills the rest of a tab and scrolls itself: the All
 // changes tab's files, the merge editor's panes.
 .eesha-editor-fill {

@@ -159,7 +159,8 @@ export function usePageMessages(
                 // A file link in the thread: the file as a tab.
                 case "eesha.file":
 
-                    if (message.problem !== undefined || message.text === undefined)
+                    // `asks`: the tab itself asks whether to open it.
+                    if (!message.asks && (message.problem !== undefined || message.text === undefined))
                         return addToast(message.problem ?? `Could not read ${message.path}.`);
 
                     return open({ kind: "file", path: message.path }, fileName(message.path), message.path, false);

@@ -3,13 +3,15 @@ import * as os from "os";
 import * as path from "path";
 
 import { samePath } from "../../core/agent/permissions";
-import { openWithSystem, runsWhenOpened } from "../../core/process/openWithSystem";
+import { logger } from "../../core/logging/logger";
+import { openFolder, openWithSystem, runsWhenOpened, showInFolder } from "../../core/process/openWithSystem";
 import type { TurnChanges } from "../../core/models/run";
 import { contentAt } from "../../chat/turnSnapshot";
 import { isInside } from "../folders";
+import { eeshaHome } from "../paths";
 import { type DiffFrom, type ReviewFile } from "../protocol";
 import { moveToTrash } from "../storage";
-import { MAX_SHOWN_BYTES, type ServerChatHost } from "../ServerChatHost";
+import { MAX_LARGE_BYTES, MAX_SHOWN_BYTES, type ServerChatHost } from "../ServerChatHost";
 
 /*
  * Files the page shows: a file the thread links to, diffs of a turn, Review all, and undoing a file the turn added.
@@ -18,8 +20,9 @@ import { MAX_SHOWN_BYTES, type ServerChatHost } from "../ServerChatHost";
 /**
  * Shows a file the thread links to, in the page. Only a file inside
  * the chat's folders or its scratch folder: the link is in text the
- * agent wrote, and could name any path. A file outside them is handed
- * to the system to open in its own app (see `openOutside`).
+ * agent wrote, and could name any path. A text file in ~/.eesha is shown
+ * too. Any other file outside them is handed to the system to open in its
+ * own app (see `openOutside`).
  *
  * `listed`: a file the runtime's context window lists - see
  * `ChatHost.openFile`. Shown wherever it is, and remembered, so the
@@ -39,8 +42,15 @@ export function openFile(chatHost: ServerChatHost, file: string, listed = false)
 
     const allowed = listed || [...chatHost.folderList, chatHost.scratchFolder()].some(folder => isInside(folder, absolute));
 
-    // Outside the chat's folders: the system opens it in its own app.
-    if (!allowed)
+    // A folder, wherever it is, opens in Explorer or Finder.
+    if (openIfFolder(absolute))
+        return;
+
+    const read = allowed || isInside(eeshaHome(), absolute) ? readShown(absolute) : undefined;
+
+    // Outside the chat's folders: the system opens it in its own app. So
+    // does a picture in ~/.eesha, which a tab cannot show.
+    if (!read || (!allowed && "problem" in read && !read.large))
         return openOutside(chatHost, file, absolute);
 
     if (listed) {
@@ -55,18 +65,19 @@ export function openFile(chatHost: ServerChatHost, file: string, listed = false)
             chatHost.listedFiles.push(absolute);
     }
 
-    const read = readShown(absolute);
-
     chatHost.server.toPage(chat, "text" in read
         ? { type: "eesha.file", path: absolute, text: read.text }
-        : { type: "eesha.file", path: file, problem: read.problem });
+        : read.large || read.unshown
+            ? { type: "eesha.file", path: absolute, asks: true }
+            : { type: "eesha.file", path: file, problem: read.problem });
 }
 
 /**
  * A file a reply names, outside the chat's folders, after the person
  * clicked it: handed to the system to open in its own app. A program or
- * script is not - the system would run it (see openWithSystem.ts) - and
- * a path that is not there says so. Nothing is read here.
+ * script is not - the system would run it (see openWithSystem.ts). It
+ * opens as a tab, which asks first and then shows its text. A path that
+ * is not there says so. Nothing is read here.
  */
 function openOutside(chatHost: ServerChatHost, file: string, absolute: string): void {
 
@@ -77,7 +88,7 @@ function openOutside(chatHost: ServerChatHost, file: string, absolute: string): 
         return say(`Could not find ${absolute}.`);
 
     if (runsWhenOpened(absolute))
-        return say(`${absolute} is a program or script, so it is not opened from chat. Open it yourself if you trust it.`);
+        return chatHost.server.toPage(chat, { type: "eesha.file", path: absolute, asks: true });
 
     if (!openWithSystem(absolute, error => say(`Could not open ${absolute}: ${error.message}`)))
         say(`Could not open ${absolute}.`);
@@ -179,10 +190,22 @@ export async function trash(chatHost: ServerChatHost, absolute: string): Promise
 }
 
 /**
- * A file's text, for the page to show - a thread link or the files pane.
- * Not a folder, not past 2 MB, not binary; each says why it is not shown.
+ * What {@link readShown} gives. `large`: shown once the person says yes.
+ * `unshown`: the file is there but a tab cannot show it, so its tab offers
+ * to show it in its folder - and with `app`, to open it in its own app.
  */
-export function readShown(absolute: string): { text: string } | { problem: string } {
+export type Shown = { text: string } | { problem: string; large?: true; unshown?: true; app?: true };
+
+/**
+ * A file's text, for the page to show - a thread link or the files pane.
+ * Not a folder, not binary, not past 2 MB; each says why it is not shown.
+ * One past 2 MB and up to 10 MB says `large`: it is read with `openLarge`,
+ * once the person said to open it.
+ */
+export function readShown(absolute: string, openLarge = false): Shown {
+
+    // Set once the file is known to be there.
+    let there = false;
 
     try {
 
@@ -191,25 +214,116 @@ export function readShown(absolute: string): { text: string } | { problem: strin
         if (!stat.isFile())
             return { problem: "Not a file." };
 
-        if (stat.size > MAX_SHOWN_BYTES)
-            return { problem: `Too large to show here (${Math.round(stat.size / 1024)} KB). Open it in your editor: ${absolute}` };
+        there = true;
 
-        const bytes = fs.readFileSync(absolute);
+        // A program or script gets no such offer: the system would run it.
+        const app = runs(absolute) ? {} : { app: true as const };
 
-        return isBinary(bytes)
-            ? { problem: `Not a text file. Open it in another program: ${absolute}` }
-            : { text: bytes.toString("utf8") };
+        if (isBinary(firstBytes(absolute)))
+            return { problem: "Not a text file, so it cannot be shown here.", unshown: true, ...app };
+
+        const size = `${(stat.size / 1024 / 1024).toFixed(1)} MB`;
+
+        if (stat.size > MAX_LARGE_BYTES)
+            return { problem: `Too large to show here (${size}).`, unshown: true, ...app };
+
+        if (stat.size > MAX_SHOWN_BYTES && !openLarge)
+            return { problem: `This file is large (${size}), so the page may be slow with it.`, large: true };
+
+        return { text: fs.readFileSync(absolute, "utf8") };
+
+    } catch (error) {
+
+        return { problem: (error as Error).message, ...(there ? { unshown: true as const } : {}) };
+    }
+}
+
+/** Opens `absolute` in Explorer or Finder when it is a folder. False when it is not one. */
+export function openIfFolder(absolute: string): boolean {
+
+    try {
+
+        if (!fs.statSync(absolute).isDirectory())
+            return false;
+
+    } catch {
+
+        return false;
+    }
+
+    openFolder(absolute, error => logger.warning(`Eesha Code: could not open ${absolute}. ${error.message}`));
+
+    return true;
+}
+
+/** A file tab's "Show in folder" - see `API.showInFolder`. */
+export function showFileInFolder(value: unknown): { ok: true } | { problem: string } {
+
+    if (typeof value !== "string" || !path.isAbsolute(value))
+        return { problem: "Not a full file path." };
+
+    const file = path.resolve(value);
+
+    if (!fs.existsSync(file))
+        return { problem: `Could not find ${file}.` };
+
+    return showInFolder(file, error => logger.warning(`Eesha Code: could not show ${file} in its folder. ${error.message}`))
+        ? { ok: true }
+        : { problem: "Could not open its folder." };
+}
+
+/** Whether the system would run this file. A link counts as the file it points to. */
+function runs(absolute: string): boolean {
+
+    return runsWhenOpened(absolute) || runsWhenOpened(fs.realpathSync(absolute));
+}
+
+/** A file tab's "Open in its app": hands the file to the system - see `API.openInApp`. */
+export function openInApp(value: unknown): { ok: true } | { problem: string } {
+
+    if (typeof value !== "string" || !path.isAbsolute(value))
+        return { problem: "Not a full file path." };
+
+    const file = path.resolve(value);
+
+    try {
+
+        if (!fs.statSync(file).isFile())
+            return { problem: "Not a file." };
+
+        if (runs(file))
+            return { problem: "This is a program or script, so it is not opened from here." };
 
     } catch (error) {
 
         return { problem: (error as Error).message };
     }
+
+    return openWithSystem(file, error => logger.warning(`Eesha Code: could not open ${file}. ${error.message}`))
+        ? { ok: true }
+        : { problem: "Could not open it in its app." };
 }
 
 /** Where a turn's diff came from, for the page's address. */
 export function diffFrom(changed: { root: string; before: string; after: string }, file: string): DiffFrom {
 
     return { root: changed.root, before: changed.before, after: changed.after, file };
+}
+
+/** The first 8 KB of a file - enough for {@link isBinary}, without reading a large file whole. */
+function firstBytes(file: string): Buffer {
+
+    const bytes = Buffer.alloc(8192);
+    const open = fs.openSync(file, "r");
+
+    try {
+
+        return bytes.subarray(0, fs.readSync(open, bytes, 0, bytes.length, 0));
+
+    } finally {
+
+        fs.closeSync(open);
+    }
 }
 
 /** A NUL byte in the first 8 KB: not text. */

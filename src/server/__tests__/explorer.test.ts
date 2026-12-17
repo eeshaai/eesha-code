@@ -79,6 +79,6 @@ describe("File explorer's file text", () => {
 
         expect(explorerFile("README.md")).toEqual({ problem: "Not a full file path." });
         expect(explorerFile(path.join(root, "src"))).toEqual({ problem: "Not a file." });
-        expect((explorerFile(path.join(root, "image.bin")) as { problem: string }).problem).toContain("Not a text file.");
+        expect((explorerFile(path.join(root, "image.bin")) as { problem: string }).problem).toContain("Not a text file");
     });
 });

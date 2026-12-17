@@ -1,8 +1,10 @@
 import { SddController } from "../../sdd/panel/SddController";
 import type { ToPanel } from "../../shared/sddMessages";
 import { readShown } from "../ServerChatHost";
+import { openIfFolder } from "../serverChatHost/files";
 import { serverSddHost, type SddPlace } from "../ServerSddHost";
 import { isInside } from "../folders";
+import { eeshaHome } from "../paths";
 import type { PhaseOwner } from "../../chat/chatHost";
 import type { ChatSpecLink } from "../../shared/chatMessages";
 import { folderKey } from "../protocol";
@@ -156,12 +158,19 @@ export function make(sddSpecs: SddSpecs, place: SddPlace, spec: string): SpecEnt
             if (!entry.view)
                 return;
 
-            if (!placeRoots(place).some(folder => isInside(folder, file)))
-                return sddSpecs.server.toTab(entry.view, { type: "eesha.file", path: file, problem: "Only files inside this workspace open here." });
+            // A folder opens in Explorer or Finder.
+            if (openIfFolder(file))
+                return;
+
+            // Outside the workspace: its tab asks the person first.
+            if (!isInside(eeshaHome(), file) && !placeRoots(place).some(folder => isInside(folder, file)))
+                return sddSpecs.server.toTab(entry.view, { type: "eesha.file", path: file, asks: true });
 
             const read = readShown(file);
 
-            sddSpecs.server.toTab(entry.view, "text" in read ? { type: "eesha.file", path: file, text: read.text } : { type: "eesha.file", path: file, problem: read.problem });
+            sddSpecs.server.toTab(entry.view, "text" in read ? { type: "eesha.file", path: file, text: read.text }
+                : read.large || read.unshown ? { type: "eesha.file", path: file, asks: true }
+                    : { type: "eesha.file", path: file, problem: read.problem });
         },
 
         asked: where => {

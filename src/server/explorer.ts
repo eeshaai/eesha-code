@@ -2,7 +2,7 @@ import * as path from "path";
 
 import { listFiles, listFolders, workingFoldersHere } from "./folders";
 import type { FileItem } from "./protocol";
-import { readShown } from "./ServerChatHost";
+import { readShown, type Shown } from "./ServerChatHost";
 
 /*
  * What File explorer reads: folders and files anywhere on this machine,
@@ -51,10 +51,10 @@ export async function explorerFiles(value: unknown, workingFolders: readonly str
     }
 }
 
-/** One file's text: not a folder, not past 2 MB, not binary - each says why it is not shown. */
-export function explorerFile(value: unknown): { text: string } | { problem: string } {
+/** One file's text: not a folder, not past 2 MB (10 MB with `openLarge`), not binary - each says why it is not shown. */
+export function explorerFile(value: unknown, openLarge = false): Shown {
 
     const file = fullPath(value);
 
-    return file ? readShown(file) : { problem: "Not a full file path." };
+    return file ? readShown(file, openLarge) : { problem: "Not a full file path." };
 }

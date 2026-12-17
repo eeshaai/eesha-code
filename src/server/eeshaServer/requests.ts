@@ -246,6 +246,8 @@ export async function api(server: EeshaServer, response: http.ServerResponse, ro
 
         case API.files:
         case API.file:
+        case API.openInApp:
+        case API.showInFolder:
         case API.explorerFiles:
         case API.explorerFile:
         case API.explorerState:

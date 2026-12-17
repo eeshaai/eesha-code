@@ -3,17 +3,13 @@ import { useState } from "react";
 import { EditorFile, type FileSelection, EditorGap, EditorIconButton, EditorPath, EditorView } from "../../view/ui";
 import { API } from "../../server/protocol";
 import { bridge } from "../bridge";
+import { type FileAnswer, saidYes, textIn, useAskFirst } from "../openAnyway";
 import { useWordWrap } from "../wordWrap";
 import { copy } from "./shared";
 
 export async function readFile(file: string): Promise<string> {
 
-    const answer = await bridge.request<{ text?: string }>(API.explorerFile, { path: file });
-
-    if (answer.text === undefined)
-        throw new Error(answer.problem ?? "Could not read the file.");
-
-    return answer.text;
+    return textIn(await bridge.request<FileAnswer>(API.explorerFile, { path: file, ...saidYes(file) }));
 }
 
 /** A file's tab: its path, Find and Copy path, and the file. Picked lines can be asked about. */
@@ -22,6 +18,7 @@ export function FileTab({ path, onAsk }: { path: string; onAsk: (path: string, l
     const [wrap, setWrap] = useWordWrap();
 
     const [findRequest, setFindRequest] = useState(0);
+    const { fetch, question } = useAskFirst(path, readFile);
 
     return (
         <EditorView
@@ -33,9 +30,9 @@ export function FileTab({ path, onAsk }: { path: string; onAsk: (path: string, l
                     <EditorIconButton icon="copy" label="Copy path" onClick={() => copy(path)} />
                 </>
             )}>
-            <EditorFile
+            {question ?? <EditorFile
                 path={path}
-                fetchContent={readFile}
+                fetchContent={fetch}
                 colors
                 find
                 findRequest={findRequest}
@@ -43,7 +40,7 @@ export function FileTab({ path, onAsk }: { path: string; onAsk: (path: string, l
                 wrap={wrap}
                 onWrap={setWrap}
                 onAddSelection={lines => onAsk(path, lines)}
-                addSelectionLabel={(start, end) => start === end ? `Ask about line ${start}` : `Ask about lines ${start}–${end}`} />
+                addSelectionLabel={(start, end) => start === end ? `Ask about line ${start}` : `Ask about lines ${start}–${end}`} />}
         </EditorView>
     );
 }

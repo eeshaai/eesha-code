@@ -4,9 +4,11 @@ import * as path from "path";
 
 import { ServerChatHost, readShown } from "../ServerChatHost";
 import { isInside, listFiles } from "../folders";
+import { openInApp, showFileInFolder } from "../serverChatHost/files";
 import { chatAboutPlace, repoRootOf } from "../chatAbout";
 import { explorerFile, explorerFiles } from "../explorer";
 import { checkExplorerState, EXPLORER_STATE_KEY, explorerStateNow, SESSION_TABS_KEY, sessionTabsIn, withSessionTabs } from "../explorerState";
+import { eeshaHome } from "../paths";
 import { API, type Workspace, workspaceKey } from "../protocol";
 import { placeRoots } from "../sddSpecs";
 import { isChatId, rememberFolders } from "../sessions";
@@ -88,54 +90,40 @@ export async function fileRoutes(server: EeshaServer, response: http.ServerRespo
 
             const entry = tabOf(server, body.view)?.chat;
 
-            // A tab showing a spec: a file inside its workspace.
+            // A tab showing a spec: the files inside its workspace.
             const spec = !entry && typeof body.view === "string" ? server.sdd.shownIn(body.view) : undefined;
 
-            if (spec) {
+            if (spec)
+                return sendFile(response, body, "workspace", file => placeRoots(spec.place).some(folder => isInside(folder, file)));
 
-                const file = typeof body.path === "string" && path.isAbsolute(body.path) ? path.resolve(body.path) : undefined;
-
-                if (!file || !placeRoots(spec.place).some(folder => isInside(folder, file)))
-                    return sendJson(response, 403, { problem: "Only files inside this workspace are shown here." });
-
-                return sendJson(response, 200, readShown(file));
-            }
-
-            // A workspace page with no session: a file inside its folders.
+            // A workspace page with no session: the files inside its folders.
             const scope = !entry ? viewScope(server, tabOf(server, body.view), body) : undefined;
 
-            if (scope) {
-
-                const inside = insideFolders(scope.folders, body.path);
-
-                if (typeof inside !== "string")
-                    return sendJson(response, 403, inside);
-
-                return sendJson(response, 200, readShown(inside));
-            }
+            if (scope)
+                return sendFile(response, body, "workspace", file => scope.folders.some(folder => isInside(folder, file)));
 
             if (!entry)
                 return sendJson(response, 409, { problem: "This tab shows no session - reload the page." });
 
-            // A steering file or CLAUDE.md the context window lists and
-            // this chat was already shown: read wherever it is. Any
-            // other file only inside the chat's folders.
-            const listed = typeof body.path === "string" && path.isAbsolute(body.path) && entry.host.mayShow(path.resolve(body.path));
-
-            const file = listed ? path.resolve(body.path as string) : paneTarget(entry.host, body.path);
-
-            if (typeof file !== "string")
-                return sendJson(response, 403, file);
-
-            return sendJson(response, 200, readShown(file));
+            // The files inside the chat's folders, and a steering file or
+            // CLAUDE.md the context window lists and this chat was already
+            // shown, wherever it is.
+            return sendFile(response, body, "session's workspace", file =>
+                entry.host.mayShow(file) || entry.host.folders().some(folder => isInside(folder, file)));
         }
+
+        case API.openInApp:
+            return sendJson(response, 200, openInApp(body.path));
+
+        case API.showInFolder:
+            return sendJson(response, 200, showFileInFolder(body.path));
 
         // File explorer: no session, read only (explorer.ts).
         case API.explorerFiles:
             return sendJson(response, 200, await explorerFiles(body.path, readServerSettings().workingFolders));
 
         case API.explorerFile:
-            return sendJson(response, 200, explorerFile(body.path));
+            return sendJson(response, 200, explorerFile(body.path, body.openLarge === true));
 
         case API.explorerState:
             return sendJson(response, 200, explorerStateNow(server.store.get<unknown>(EXPLORER_STATE_KEY)));
@@ -216,6 +204,32 @@ export async function fileRoutes(server: EeshaServer, response: http.ServerRespo
             return sendJson(response, 200, asFolder ? { key } : { folder: place.root, workspace: key });
         }
     }
+}
+
+/**
+ * Answers a file tab. A file `inside` says yes to, or one in ~/.eesha, is
+ * read at once. Any other is read only when the person said to open it
+ * (`body.openOutside`); until then the answer says `outside`, and the tab
+ * asks. A large file waits the same way for `body.openLarge`. One a tab
+ * cannot show at all is not asked about: nothing of it is sent. Only the
+ * person's own page gets here, never the agent.
+ */
+function sendFile(response: http.ServerResponse, body: Record<string, unknown>, where: string, inside: (file: string) => boolean): void {
+
+    if (typeof body.path !== "string" || !path.isAbsolute(body.path))
+        return sendJson(response, 403, { problem: "Not a full path." });
+
+    const file = path.resolve(body.path);
+
+    const read = readShown(file, body.openLarge === true);
+
+    if ("problem" in read && read.unshown)
+        return sendJson(response, 200, read);
+
+    if (body.openOutside !== true && !isInside(eeshaHome(), file) && !inside(file))
+        return sendJson(response, 403, { problem: `This file is outside this ${where}.`, outside: true });
+
+    return sendJson(response, 200, read);
 }
 
 /**

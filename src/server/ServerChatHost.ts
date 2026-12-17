@@ -34,7 +34,7 @@ import { ownSkills, pathReferences, plugins, searchFiles, searchPaths, sessionTo
 import { backgroundAct, backgroundItems, backgroundOut, checkCommand, personSent, turnOver, wentBack } from "./serverChatHost/chatBackground";
 import { mayShow, openFile, showDiff, showReview, showTurnDiff, trash } from "./serverChatHost/files";
 
-export { readShown } from "./serverChatHost/files";
+export { readShown, type Shown } from "./serverChatHost/files";
 
 /**
  * How Eesha Code answers the runtime and model pickers: settings from the
@@ -163,6 +163,9 @@ export interface HostServer {
 
 /** The largest file the page shows - from a thread link or the files pane. */
 export const MAX_SHOWN_BYTES = 2 * 1024 * 1024;
+
+/** A file past MAX_SHOWN_BYTES and up to this is shown after the person says yes. Past this, never: the page would stop answering. */
+export const MAX_LARGE_BYTES = 10 * 1024 * 1024;
 
 /**
  * What one chat in Eesha Code gets from the program around it - the

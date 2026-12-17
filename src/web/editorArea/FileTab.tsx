@@ -11,6 +11,7 @@ import { agentBlockActions, DiffNav, gitBlockActions, LayoutSwitch, peekActions,
 import { changeAtLine, conflictLines, fileChanges, peekLine, peekNote, peekSections, repoOf } from "../diffTabs";
 import { useFileBlame } from "../fileBlame";
 import { type GitMark, pathKey } from "../fileMarks";
+import { useAskFirst } from "../openAnyway";
 import { useWordWrap } from "../wordWrap";
 import { gitLabels, readFile, useGitDiff, type TabHelp } from "./shared";
 import { PathLine } from "./PathLine";
@@ -89,14 +90,16 @@ export function FileTab({ path, help }: { path: string; help: TabHelp }) {
     const [fileRound, setFileRound] = useState(0);
     const [fileText, setFileText] = useState<string | undefined>();
 
+    const { fetch: readOrAsk, question } = useAskFirst(path, readFile);
+
     const fetchFile = useCallback(async (file: string) => {
 
-        const text = await readFile(file);
+        const text = await readOrAsk(file);
 
         setFileText(text);
 
         return text;
-    }, []);
+    }, [readOrAsk]);
 
     const gitRun = useGitRun(mark?.root, help.running, help.gitAction, () => void git.read());
 
@@ -282,7 +285,9 @@ export function FileTab({ path, help }: { path: string; help: TabHelp }) {
                 </>
             )}>
 
-            {mode === "file"
+            {question}
+
+            {mode === "file" && !question
                 ? (
                     <EditorFile
                         key={fileRound}
@@ -305,7 +310,7 @@ export function FileTab({ path, help }: { path: string; help: TabHelp }) {
                 )
                 : null}
 
-            {mode === "preview"
+            {mode === "preview" && !question
                 ? <PreviewBody path={path} specMode={specMode} reload={reload} />
                 : null}
 

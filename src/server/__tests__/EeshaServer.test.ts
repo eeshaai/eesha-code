@@ -1688,9 +1688,30 @@ describe("the files pane", () => {
         const read = async (file: string) => JSON.parse((await post("/api/file", { view: "view-0022", path: file })).text);
 
         expect(await read(path.join(work, "A.md"))).toEqual({ text: "# A" });
-        expect((await read(path.join(work, "image.png"))).problem).toMatch(/^Not a text file\./);
+        expect((await read(path.join(work, "image.png"))).problem).toMatch(/^Not a text file/);
         expect(await read(path.join(work, "src"))).toEqual({ problem: "Not a file." });
         expect((await read(path.join(work, "gone.txt"))).problem).toMatch(/ENOENT/);
+    });
+
+    it("reads a file in ~/.eesha, and one outside the chat's folders once the person said to open it", async () => {
+
+        const [work, outside] = [project(), project()];
+
+        saveChat("chat-v", [work]);
+
+        await (await events("view-0024", "chat-v")).next("eesha.hello");
+
+        fs.writeFileSync(eeshaPath("notes.txt"), "mine");
+
+        const own = await post("/api/file", { view: "view-0024", path: eeshaPath("notes.txt") });
+
+        expect(own.status).toBe(200);
+        expect(JSON.parse(own.text)).toEqual({ text: "mine" });
+
+        const asked = await post("/api/file", { view: "view-0024", path: path.join(outside, "A.md"), openOutside: true });
+
+        expect(asked.status).toBe(200);
+        expect(JSON.parse(asked.text)).toEqual({ text: "# A" });
     });
 
     it("refuses a path outside the chat's folders, a path that is not full, and a tab with no chat", async () => {
@@ -1708,7 +1729,9 @@ describe("the files pane", () => {
                 const answer = await post(route, { view: "view-0023", path: asked });
 
                 expect(answer.status).toBe(403);
-                expect(JSON.parse(answer.text)).toEqual({ problem: "Only files inside this session's workspace are shown here." });
+                expect(JSON.parse(answer.text)).toEqual(route === "/api/file"
+                    ? { problem: "This file is outside this session's workspace.", outside: true }
+                    : { problem: "Only files inside this session's workspace are shown here." });
             }
 
             const relative = await post(route, { view: "view-0023", path: "A.md" });
@@ -1896,8 +1919,13 @@ describe("the git panel", () => {
             const outside = await post(route, { ...page, path: path.join(other, "a.txt") });
 
             expect(outside.status).toBe(403);
-            expect(JSON.parse(outside.text)).toEqual({ problem: "Only files inside this workspace are shown here." });
+            expect(JSON.parse(outside.text)).toEqual(route === "/api/file"
+                ? { problem: "This file is outside this workspace.", outside: true }
+                : { problem: "Only files inside this workspace are shown here." });
         }
+
+        // The person said to open it anyway.
+        expect((await post("/api/file", { ...page, path: path.join(other, "a.txt"), openOutside: true })).status).toBe(200);
 
         expect((await post("/api/git/action", { ...page, root: other, action: { kind: "stageAll" } })).status).toBe(404);
 

@@ -1389,7 +1389,7 @@ describe("the changed-files bar across several repositories", () => {
         const api = repoIn("api");
         const other = repoIn("other");
 
-        const { host } = fakeHost();
+        const { host, notes } = fakeHost();
 
         host.workspace = () => api;
         host.changeFolders = () => [api];
@@ -1410,6 +1410,9 @@ describe("the changed-files bar across several repositories", () => {
         await new Promise(resolve => setTimeout(resolve, 300));
 
         expect(shown).toEqual([{ root: api, before: "t0", after: "t1", file: "a.ts" }]);
+
+        // The refused ones say why.
+        expect(notes).toContain(`Cannot show the change to x.ts: its repository, ${other}, is not in this session any more.`);
     });
 
     it("undoes one block of a file's AI diff, refuses it once the file changed, and shows the diff again either way", async () => {
