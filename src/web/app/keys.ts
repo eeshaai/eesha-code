@@ -106,6 +106,20 @@ export function usePageKeys(p: {
         if (shortcut === "nextWaiting" && target?.closest(".eesha-editor-column"))
             return;
 
+        // Ctrl+F finds in the chat. The editor and the drawer have their
+        // own find or the browser's, and in our find box a second Ctrl+F
+        // is the browser's.
+        if (shortcut === "findInChat") {
+
+            if (!chatOn || target?.closest(".eesha-editor-column, .ee-drawer, .chat-find"))
+                return;
+
+            event.preventDefault();
+            bridge.toView({ type: "find" });
+
+            return;
+        }
+
         // Esc stops the turn only from the chat's message box, with no
         // menu open - a menu, or the box's own list of files and
         // commands, takes Esc first.

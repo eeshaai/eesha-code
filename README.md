@@ -101,7 +101,7 @@ The page shows one session at a time. Each area has one job: the left shows wher
 4. **The agent pane**, on the right, is the session's chat: one thread, with the message box at the bottom. The plan, or the files the last turn changed, sit above the message box (3.5). Its head has:
    1. The session's name, and under it the spec it belongs to, with **Open spec** while that spec is not beside the chat.
    2. "Needs you" while the agent waits for your answer, or "Working" with the time while a turn runs.
-   3. A **⋯** menu: **Session details**, Rename, Export, Pin or Unpin, Archive or Unarchive, and Delete.
+   3. A **⋯** menu: **Find in this chat** (3.5), **Session details**, Rename, Export, Pin or Unpin, Archive or Unarchive, and Delete.
 5. **Session details** opens a window with what one session is made of that the footer and the message box do not show:
    1. How many turns, and since when.
    2. Tools - each tool the agent called and how many times, the tools turned off for this runtime, and a link to turn tools off in Settings › Runtimes.
@@ -286,6 +286,14 @@ SDD (spec-driven development) always runs in a workspace. It is always on: there
 
 When a turn ends, or the agent asks you something, the page shows a desktop notification, even while you are looking at the session. The tab's title also gets "(Done)", "(Failed)" or "(Question)" in front until you click, type, or come back to the tab. Clicking the notification opens that session. The browser asks once whether the page may show notices, the first time you send a message. If you said no, only the title changes; allow it again in the browser's site settings for `127.0.0.1:7420`. A turn you stopped yourself gets no notice.
 
+**The browser tab's icon** gets a dot for the session on the page: red while the agent waits for your answer, blue while it works. After a turn it is green (done) or red (failed), until you click, type, or come back to the tab. A page with no session has no dot.
+
+**Text you typed and did not send** is kept in this browser, per session. It is back in the message box after a reload, and when you open the session again. Files you attached are not kept. It goes when you send it or delete the session.
+
+**New since you left.** When you come back to a session and the agent did something meanwhile, a blue line "New since you left" shows where that starts. If the line is above what is on screen, a button over the message box goes to it. The line goes when you send a message or reload. You have left a session when another tab is in front, the window is minimized or fully covered, or the page shows something else. A window that is visible but not in use does not count as left.
+
+**Find in this chat** (Ctrl+F, or the ⋯ menu) finds text in the whole session, also in the earlier turns that are not drawn yet. It searches your messages and the agent's answers, not tool calls, thinking or what helper agents said. It starts at the newest message that has the text. Enter goes to older ones, Shift+Enter to newer ones, Esc closes it. Press Ctrl+F again in the box for the browser's own find. In the editor, Ctrl+F still finds in the file.
+
 In the compose box, "/" is for commands, "@" is for files and "#" is for tools and MCP servers. Type "@" and part of a name to search the session's folders; a picked file becomes a chip and goes with the message. When [ripgrep](https://github.com/BurntSushi/ripgrep) (`rg`) is on PATH, the search uses it and leaves out the files `.gitignore` leaves out. Without it, the search still works and skips only build folders like `node_modules`, `dist` and `bin`. With the `steering` flag on in settings.json, type "@" and the name of a `manual` steering file (the file name without `.md`) and that file goes with that one message.
 
 Type "/" as the very first character of a message to see the runtime's own slash commands. Picking one writes "/name " into the box; type what follows and send it. A "/" anywhere else is plain text. The list is never fetched: each runtime sends it when a session starts, and it is kept in `commands/<runtime>.json`, so a new session shows the last list at once. A runtime you have not started a session with yet shows no commands. Copilot through the SDK (`ghcp`) has no list. Commands that would let the agent run tools without asking, or reach other folders (for example `/permissions` or `/add-dir`), are left out of the list and refused if you type them. So are Copilot's `/share` (and `/export`), which can publish the session as a GitHub gist, and `/remote`, which lets the session be used from GitHub.com and GitHub Mobile.
@@ -451,13 +459,14 @@ Cmd in place of Ctrl on a Mac. The keyboard button in the header (More › Keybo
 9. Ctrl+J - open or close the drawer.
 10. Ctrl+Shift+U - the drawer's Logs tab.
 11. Ctrl+P - find a file in the session's folders and open it (needs a folder).
-12. Enter sends the message; Shift+Enter is a new line.
-13. Esc - close the open menu or window. With none open and the message box in focus, it stops the running turn.
-14. Ctrl+Enter - commit, in the Git view's message box.
-15. Ctrl+/ - the list of shortcuts.
-16. Typing a letter when nothing has the focus starts typing in the message box.
+12. Ctrl+F - find in this chat (3.5). Pressed again, the browser's own find opens.
+13. Enter sends the message; Shift+Enter is a new line.
+14. Esc - close the open menu or window. With none open and the message box in focus, it stops the running turn.
+15. Ctrl+Enter - commit, in the Git view's message box.
+16. Ctrl+/ - the list of shortcuts.
+17. Typing a letter when nothing has the focus starts typing in the message box.
 
-While the page has the focus, some of these replace a browser key, for example Ctrl+Shift+O (the bookmarks page), Ctrl+K and Ctrl+E (search from the address bar), Ctrl+P (print) and Ctrl+J (the downloads list).
+While the page has the focus, some of these replace a browser key, for example Ctrl+Shift+O (the bookmarks page), Ctrl+K and Ctrl+E (search from the address bar), Ctrl+P (print), Ctrl+F (find in page) and Ctrl+J (the downloads list).
 
 ### 3.11 The Evaluator
 

@@ -23,6 +23,7 @@ import { useSideChats } from "./app/sideChats";
 import { useSessionTabs } from "./app/sessionTabs";
 import { useSpecAddress, useSpecPane } from "./app/specAddress";
 import { useSpecLink } from "./app/specLink";
+import { tabState, useTabIcon } from "./app/tabIcon";
 import { useTabs } from "./app/tabs";
 import { useToasts } from "./app/toasts";
 import { useUpdate } from "./app/update";
@@ -76,6 +77,7 @@ export function useAppState() {
     useSessionTabs(session.chat, session.chatId, editor.tabs, editor.setTabs, addToast);
     useFirstMessage(session.chat, session.chatId);
     usePageTitle(session.chat, session.mark, session.setMark, address.workspacePage, sddWorkspace?.name);
+    useTabIcon(tabState(lists.chats.some(row => row.chatId === session.chatId && row.waiting !== undefined), session.running, session.mark));
 
     const place = usePlace({
         chat: session.chat,

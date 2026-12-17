@@ -11,13 +11,14 @@
  * favourites page), Ctrl+K (search from the address bar), Ctrl+B (the
  * bookmarks list in Firefox), Ctrl+P (print), Ctrl+Shift+G (find the
  * one before), Ctrl+J (the downloads list), Ctrl+E (search from the
- * address bar, or Firefox's search box) and, in Firefox, Ctrl+Shift+E
- * (the developer tools' Network tab). Ctrl+1 to Ctrl+9 and Ctrl+Shift+N
+ * address bar, or Firefox's search box), Ctrl+F (find in page - pressed
+ * again in our own find box, it is the browser's) and, in Firefox,
+ * Ctrl+Shift+E (the developer tools' Network tab). Ctrl+1 to Ctrl+9 and Ctrl+Shift+N
  * are the browser's own (switch tab, new private window), so no view or
  * session is on them.
  */
 
-export type Shortcut = "newChat" | "previousChat" | "nextChat" | "nextWaiting" | "recent" | "search" | "list" | "files" | "git" | "logs" | "drawer" | "findFile" | "stop" | "help";
+export type Shortcut = "newChat" | "previousChat" | "nextChat" | "nextWaiting" | "recent" | "search" | "list" | "files" | "git" | "logs" | "drawer" | "findFile" | "findInChat" | "stop" | "help";
 
 /** The parts of a key press read here - a browser KeyboardEvent has them all. */
 export interface KeyPress {
@@ -78,6 +79,9 @@ export function shortcutOf(press: KeyPress, mac: boolean): Shortcut | undefined 
 
         if (!press.shiftKey && press.code === "KeyP")
             return "findFile";
+
+        if (!press.shiftKey && press.code === "KeyF")
+            return "findInChat";
 
         if (!press.shiftKey && press.code === "KeyJ")
             return "drawer";
@@ -157,6 +161,7 @@ export function shortcutList(mac: boolean): ShortcutGroup[] {
         {
             title: "Chat",
             rows: [
+                { keys: `${mod}+F`, does: "Find in this chat. Pressed again, the browser's own find opens" },
                 { keys: "Enter", does: "Send the message" },
                 { keys: "Shift+Enter", does: "A new line in the message" },
                 { keys: "Esc", does: "Close the open menu or window. With none open and the message box in focus, stop the turn that is running" },

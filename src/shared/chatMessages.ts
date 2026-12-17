@@ -363,6 +363,9 @@ export type ToChatView =
      */
     | { type: "addText"; text: string }
 
+    /** Opens the box that finds text in this chat: Ctrl+F, or the pane's menu. From the page, not the server. */
+    | { type: "find" }
+
     /**
      * Text to send now, the same as typing it and pressing Send: the first
      * message typed in the start box of the start page or a workspace page.

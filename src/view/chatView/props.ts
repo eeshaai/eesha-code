@@ -203,6 +203,12 @@ export interface ChatViewProps {
     /** Where a keystroke in the compose box goes - see {@link composeDraft}. */
     onComposeDraftChange?(text: string): void;
 
+    /** The "New since you left" line goes above the first thing the agent did after this time, in ms. Absent: no line. */
+    newFrom?: number;
+
+    /** Goes up each time Find in this chat is asked for. 0 or absent: not asked yet. */
+    findAsk?: number;
+
     /**
      * Starting sentences the compose box offers from a small menu beside
      * Send. Picking one only fills the box - same as typing it by hand -

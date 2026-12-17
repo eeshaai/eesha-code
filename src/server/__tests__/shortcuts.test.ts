@@ -36,6 +36,7 @@ describe("the page's keyboard shortcuts", () => {
         expect(shortcutOf(press("U", "KeyU", { ...ctrl, shiftKey: true }), false)).toBe("logs");
         expect(shortcutOf(press("p", "KeyP", ctrl), false)).toBe("findFile");
         expect(shortcutOf(press("j", "KeyJ", ctrl), false)).toBe("drawer");
+        expect(shortcutOf(press("f", "KeyF", ctrl), false)).toBe("findInChat");
         expect(shortcutOf(press("e", "KeyE", ctrl), false)).toBe("recent");
         expect(shortcutOf(press("ArrowDown", "ArrowDown", { altKey: true, shiftKey: true }), false)).toBe("nextWaiting");
         expect(shortcutOf(press("Escape", "Escape"), false)).toBe("stop");

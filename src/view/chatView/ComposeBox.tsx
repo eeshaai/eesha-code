@@ -436,8 +436,18 @@ export function DraftSync({ draft, onDraftChange }: { draft?: string; onDraftCha
 
     }, [state.text]);
 
-    // Nothing typed is lost to the box being taken down mid-pause.
-    useEffect(() => flush, []);
+    // Nothing typed is lost to the box being taken down mid-pause, or to
+    // a reload: the page goes away then without taking the box down.
+    useEffect(() => {
+
+        window.addEventListener("pagehide", flush);
+
+        return () => {
+
+            window.removeEventListener("pagehide", flush);
+            flush();
+        };
+    }, []);
 
     return null;
 }

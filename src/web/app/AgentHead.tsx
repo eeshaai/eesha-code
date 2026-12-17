@@ -1,6 +1,7 @@
 import { elapsedText } from "../../view/templates/runList";
 import { ElapsedTimer, LibraryMenu, type MenuEntry, PanelButton } from "../../view/ui";
 import { bridge } from "../bridge";
+import { isMac, modName } from "../shortcuts";
 import { askText } from "../sideViewFacts";
 import { useApp } from "./context";
 
@@ -19,6 +20,7 @@ export function AgentHead() {
     /** The ⋯ menu of the agent pane's head: Session details, then what the list's row menu offers, and Export. */
     const sessionMenu: MenuEntry[] = chat
         ? [
+            { label: "Find in this chat", icon: "search", end: `${modName(isMac())}+F`, onSelect: () => bridge.toView({ type: "find" }) },
             { label: "Session details", icon: "wrench", onSelect: () => setDetailsOpen(true) },
             "divider",
             { label: "Rename", icon: "edit", onSelect: () => bridge.toChat({ type: "renameChat", chatId: chat.chatId }) },

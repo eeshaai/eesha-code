@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { LogLine, RuntimeCommand, TurnChanges } from "../../core/models/run";
 import type { BackgroundItem, MadeItem, PromptRef, SavedAnswerRow, SentToolSelection, ToChatHost, ToChatView, ToolsetChoice } from "../../shared/chatMessages";
@@ -18,6 +18,8 @@ import { markUnsent, sendingLine, withHostLine } from "./sendingLine";
 import { fileSearch, pathSearch } from "../fileSearch";
 import { ChangedFiles, GoBackModal, TurnChangesList, type GoBackAsk } from "../ui";
 import { entryFromLine } from "../templates/logEntry";
+import { readDraft, readSeen, writeDraft, writeSeen } from "./chatSaved";
+import { hasNew } from "../chatView/newSince";
 import LogPanel from "../templates/LogPanel";
 import { host } from "../hostApi";
 
@@ -186,6 +188,43 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
      */
     const [draft, setDraft] = useState("");
 
+    /**
+     * The chat on screen, once the host has said which. What is typed and
+     * not sent is kept under it in this browser, and so is when it was
+     * last on screen (chatSaved.ts). A variant's column keeps neither.
+     */
+    const savedChat = useRef<string>(undefined);
+
+    // Saved right here, not only in an effect: the box hands over its last
+    // letters as it is taken down, when no effect runs any more.
+    const changeDraft = useCallback((text: string) => {
+
+        setDraft(text);
+
+        if (savedChat.current)
+            writeDraft(savedChat.current, text);
+    }, []);
+
+    // Text the host put in the box is kept too.
+    useEffect(() => {
+
+        if (savedChat.current)
+            writeDraft(savedChat.current, draft);
+
+    }, [draft]);
+
+    /** When the chat went off screen. Nothing while it is on screen, and for a chat never shown before. */
+    const leftAt = useRef<number>(undefined);
+
+    /** The chat is back on screen and was left at this time: to look whether the agent did something since. */
+    const [backFrom, setBackFrom] = useState<number>();
+
+    /** The time the "New since you left" line stands for. Nothing: no line. */
+    const [newFrom, setNewFrom] = useState<number>();
+
+    /** Goes up each time Find in this chat is asked for. */
+    const [findAsk, setFindAsk] = useState(0);
+
     /** Files sent in with `addFiles` that the compose box has not taken yet. */
     const [addedFiles, setAddedFiles] = useState<{ path: string; name?: string }[] | undefined>();
 
@@ -222,6 +261,9 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
         // A page command: the page acts on it, the agent never sees it.
         if (takeSend?.(text))
             return;
+
+        // Writing back means the new part was read.
+        setNewFrom(undefined);
 
         // Drawn now, as "Sending…": the host logs the real line only once
         // the message has gone, which on a new turn is after the session
@@ -301,11 +343,27 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
             }
 
             // The chat on screen: the page keeps its id in the address.
-            else if (message.type === "chat")
+            else if (message.type === "chat") {
+
                 host.setState({ chatId: message.chatId });
+
+                // Sent again after the server came back: nothing to read then.
+                if (!variant && savedChat.current !== message.chatId) {
+
+                    savedChat.current = message.chatId;
+                    leftAt.current = readSeen(message.chatId);
+
+                    const kept = readDraft(message.chatId);
+
+                    setDraft(prior => prior || kept);
+                }
+            }
 
             else if (message.type === "toolset")
                 setToolset(message.choice);
+
+            else if (message.type === "find")
+                setFindAsk(count => count + 1);
 
             else if (message.type === "addFiles")
                 setAddedFiles(prior => [...(prior ?? []), ...message.files]);
@@ -339,6 +397,14 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
                 setRunning(message.running);
                 setDoing(message.running ? message.doing : undefined);
                 setTurnSince(message.running ? message.since : undefined);
+
+                // The first one comes right after the chat's saved lines,
+                // so what came since the last visit is here to look at.
+                if (leftAt.current !== undefined && document.visibilityState === "visible") {
+
+                    setBackFrom(leftAt.current);
+                    leftAt.current = undefined;
+                }
             }
 
             else if (message.type === "compacting")
@@ -394,6 +460,55 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
             flush();
         };
     }, []);
+
+    // The time the chat goes off screen: another browser tab in front, the
+    // window minimized or fully covered, another session opened, a reload.
+    useEffect(() => {
+
+        const leave = (): void => {
+
+            if (!savedChat.current || leftAt.current !== undefined)
+                return;
+
+            leftAt.current = Date.now();
+            writeSeen(savedChat.current, leftAt.current);
+        };
+
+        const onVisible = (): void => {
+
+            if (document.visibilityState === "hidden")
+                return leave();
+
+            if (leftAt.current !== undefined)
+                setBackFrom(leftAt.current);
+
+            leftAt.current = undefined;
+        };
+
+        document.addEventListener("visibilitychange", onVisible);
+        window.addEventListener("pagehide", leave);
+
+        return () => {
+
+            document.removeEventListener("visibilitychange", onVisible);
+            window.removeEventListener("pagehide", leave);
+
+            if (document.visibilityState === "visible")
+                leave();
+        };
+    }, []);
+
+    // Back on screen: the line shows only when the agent did something
+    // meanwhile. Work it does from now on is seen as it comes.
+    useEffect(() => {
+
+        if (backFrom === undefined)
+            return;
+
+        setNewFrom(hasNew(lines, backFrom) ? backFrom : undefined);
+        setBackFrom(undefined);
+
+    }, [backFrom]);
 
     /** The newest turn's changed files still waiting on Keep or Undo - one entry per repository. */
     const pending = useMemo(() => pendingChanges(lines), [lines]);
@@ -528,7 +643,9 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
                 runShown={runShown}
                 stopTitle="Stop the agent"
                 composeDraft={draft}
-                onComposeDraftChange={setDraft}
+                onComposeDraftChange={changeDraft}
+                newFrom={newFrom}
+                findAsk={findAsk}
                 composeAddFiles={addedFiles}
                 onComposeFilesAdded={() => setAddedFiles(undefined)}
                 searchFiles={files.search}

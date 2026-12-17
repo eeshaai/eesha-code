@@ -18,6 +18,9 @@ import { SavedAnswers } from "./chatView/levelPicker";
 import { AskCard } from "./chatView/askCards";
 import { ComposeBox } from "./chatView/ComposeBox";
 import { sideMark, sideSpots } from "./chatView/sideMarks";
+import { clearMarks, findRows, markFound, turnsToReach } from "./chatView/find";
+import { FindBar } from "./chatView/FindBar";
+import { newRowAt } from "./chatView/newSince";
 
 export { type ComposeAi, type ComposeHandover, type ComposeLevels, type ComposeTools, type ChatViewProps } from "./chatView/props";
 export { CUT_OFF, TURN_STEP, firstDrawn, watchable, newestWatchable, turnsFrom, thinkingFirst } from "./chatView/turns";
@@ -40,7 +43,7 @@ const NEAR_BOTTOM = 40;
 export default function ChatView({
     entries, emptyText, onAnswer, onRerun, onGoBack, sides, onSend, searchFiles, searchPaths, onStop, stopTitle, onOpenFile, onOpenContextFile, running, doing, turnSince, resumable, composeDraft, onComposeDraftChange, composePresets,
     composeAi, composeAiInToolbar, composeCapitalNames, showMeters = true, onRefreshModels, composeLevels, savedAnswers, composeTools, composeHeader, composeAddFiles, onComposeFilesAdded, composeCommands, composeSendOff, composePlaceholder,
-    spentBefore, modelsBefore, phaseUsage, showCost, onCompact, compacting, onStopCommand, onOpenToolText, runHost, onWatch, runShown
+    spentBefore, modelsBefore, phaseUsage, showCost, onCompact, compacting, onStopCommand, onOpenToolText, runHost, onWatch, runShown, newFrom, findAsk = 0
 }: ChatViewProps) {
 
     // What the session has cost so far, what its last turn cost, which
@@ -199,6 +202,36 @@ export default function ChatView({
     const drawFrom = firstDrawn(rows, turnsShown);
     const hiddenTurns = rows.slice(0, drawFrom).filter(turn => turn.shape === "user").length;
 
+    // The row the "New since you left" line goes above.
+    const newAt = newRowAt(rows, newFrom);
+
+    // Find in this chat: open, what is searched, and the found message
+    // shown, by its row's id. Without one: the newest found.
+    const [finding, setFinding] = useState(false);
+    const [query, setQuery] = useState("");
+    const [foundId, setFoundId] = useState<string>();
+
+    const found = finding ? findRows(rows, query) : [];
+    const foundNow = Math.max(0, found.findIndex(index => rows[index].id === foundId));
+    const foundRow: number | undefined = found[foundNow];
+
+    useEffect(() => {
+
+        if (findAsk > 0)
+            setFinding(true);
+
+    }, [findAsk]);
+
+    // A row further up than the turns drawn: enough turns are drawn to reach it.
+    const reach = Math.min(newAt ?? drawFrom, foundRow ?? drawFrom);
+
+    useEffect(() => {
+
+        if (reach < drawFrom)
+            setTurnsShown(now => Math.max(now, turnsToReach(rows, reach)));
+
+    }, [reach, drawFrom]);
+
     // The watched command, and what it printed - kept after it ends,
     // since the row drops its live output then.
     const watchedCall = watched ? callById(turns, watched) : undefined;
@@ -306,6 +339,13 @@ export default function ChatView({
     const [canUp, setCanUp] = useState(false);
     const [canDown, setCanDown] = useState(false);
 
+    // The "New since you left" line, and whether it is above what is on
+    // screen: then a button at the foot goes to it. Once the line was on
+    // screen the button stays away.
+    const newLine = useRef<HTMLDivElement>(null);
+    const newLineSeen = useRef(false);
+    const [newAbove, setNewAbove] = useState(false);
+
     /** Your messages on the page, and the index of the one each way goes to. */
     const findJumps = useCallback((): { yours: HTMLElement[]; up?: number; down?: number } => {
 
@@ -343,10 +383,33 @@ export default function ChatView({
 
             setCanUp(up !== undefined);
             setCanDown(down !== undefined);
+
+            const line = newLine.current?.getBoundingClientRect();
+            const view = bodyRef.current?.getBoundingClientRect();
+            const above = line !== undefined && view !== undefined && line.bottom < view.top;
+
+            if (line && !above)
+                newLineSeen.current = true;
+
+            setNewAbove(above && !newLineSeen.current);
         });
     }, [findJumps]);
 
     useEffect(() => () => cancelAnimationFrame(measureFrame.current), []);
+
+    // A new line: not seen yet.
+    useEffect(() => {
+
+        newLineSeen.current = false;
+        measureJumps();
+
+    }, [newFrom, measureJumps]);
+
+    const goToNew = (): void => {
+
+        stuckToBottom.current = false;
+        newLine.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+    };
 
     const jump = useCallback((direction: "up" | "down") => {
 
@@ -427,6 +490,52 @@ export default function ChatView({
         measureJumps();
 
     }, [threadMark, measureJumps]);
+
+    // Marks the found text, again each time the thread changes, and goes
+    // to the message shown - only when that is another one, so an answer
+    // being written does not pull the page back to it.
+    const foundShown = foundRow === undefined ? undefined : rows[foundRow].id;
+    const foundSpot = finding && foundShown !== undefined ? `${foundShown}:${query}` : undefined;
+    const wentTo = useRef<string>(undefined);
+
+    useEffect(() => {
+
+        const inner = innerRef.current;
+
+        if (!finding || !inner)
+            return;
+
+        const target = foundRow === undefined
+            ? (clearMarks(), undefined)
+            : markFound(inner, rows, drawFrom, found, foundRow, query);
+
+        if (!target || wentTo.current === foundSpot)
+            return;
+
+        wentTo.current = foundSpot;
+        stuckToBottom.current = false;
+
+        // Kept from here on, so a newer answer that holds the text does not take its place.
+        setFoundId(foundShown);
+        target.scrollIntoView({ block: "center" });
+
+    }, [finding, foundSpot, found.length, drawFrom, threadMark]);
+
+    useEffect(() => clearMarks, []);
+
+    const closeFind = (): void => {
+
+        setFinding(false);
+        wentTo.current = undefined;
+        clearMarks();
+    };
+
+    /** The next found message, older or newer. Past the last one it starts again at the other end. */
+    const stepFind = (way: "older" | "newer"): void => {
+
+        if (found.length)
+            setFoundId(rows[found[(foundNow + (way === "older" ? 1 : found.length - 1)) % found.length]].id);
+    };
 
     // Content can still grow after that effect runs - markdown, mermaid,
     // code blocks and images lay out on their own timing, past the DOM
@@ -547,8 +656,27 @@ export default function ChatView({
         );
     };
 
+    const blocks = threadBlocks(rows, drawFrom);
+
+    // The line is never inside a sub agent's fold: it goes above the first
+    // block that starts at the row or after it.
+    const newBlock = newAt === undefined || newAt < drawFrom
+        ? -1
+        : blocks.filter(block => (block.kind === "row" ? block.at : block.from) < newAt).length;
+
     return (
         <div className="chat-view" ref={bodyRef} onScroll={onScroll}>
+
+            {finding && (
+                <FindBar
+                    ask={findAsk}
+                    query={query}
+                    at={foundNow + 1}
+                    count={found.length}
+                    onQuery={text => { setQuery(text); setFoundId(undefined); }}
+                    onStep={stepFind}
+                    onClose={closeFind} />
+            )}
 
             {/* Everything the thread holds, in one box the scroller can
                 measure. The scroller's own height never changes, so the
@@ -572,17 +700,22 @@ export default function ChatView({
 
                 {/* The rows, with each sub agent's back-to-back rows
                     folded into one line under its name. */}
-                {threadBlocks(rows, drawFrom).map(block => block.kind === "row"
-                    ? drawRow(block.at, namesSpeaker(rows, block.at))
-                    : (
-                        <SubagentFold
-                            key={`subagent:${block.nth}`}
-                            agent={block.agent}
-                            turns={rows.slice(block.from, block.to + 1)}
-                            running={running === true}>
-                            {rows.slice(block.from, block.to + 1).map((_, offset) => drawRow(block.from + offset, false))}
-                        </SubagentFold>
-                    ))}
+                {blocks.flatMap((block, index) => [
+                    ...(index === newBlock
+                        ? [<div key="new-since" ref={newLine} className="chat-view__new" role="separator">New since you left</div>]
+                        : []),
+                    block.kind === "row"
+                        ? drawRow(block.at, namesSpeaker(rows, block.at))
+                        : (
+                            <SubagentFold
+                                key={`subagent:${block.nth}`}
+                                agent={block.agent}
+                                turns={rows.slice(block.from, block.to + 1)}
+                                running={running === true}>
+                                {rows.slice(block.from, block.to + 1).map((_, offset) => drawRow(block.from + offset, false))}
+                            </SubagentFold>
+                        )
+                ])}
 
                 {/* The watched command, in the drawer's Run tab. */}
                 {runHost && watched && watchedCall && createPortal(
@@ -636,6 +769,12 @@ export default function ChatView({
                     never covers the last turn. */}
                 {status || meter || composeHeader || plan || (onAnswer && activeBatch) || (onSend && !askLive) ? (
                     <div className="chat-view__foot">
+
+                        {newAbove && (
+                            <div className="chat-view__to-new">
+                                <Button type="button" size="xs" variant="secondary" fill="outline" onClick={goToNew}>↑ New since you left</Button>
+                            </div>
+                        )}
 
                         {composeHeader}
 
