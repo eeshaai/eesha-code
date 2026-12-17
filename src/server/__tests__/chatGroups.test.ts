@@ -3,7 +3,7 @@ import "./homeGuard";
 
 import { describe, expect, it } from "vitest";
 
-import { chatsIn, deleteWhere, findChats, folded, folderKey, folderLine, groupChats, listOrder, namesOf, newestSpecChat, NO_FOLDER, specHref } from "../../web/chatGroups";
+import { chatsIn, copyName, deleteWhere, findChats, folded, folderKey, folderLine, groupChats, listOrder, namesOf, newestSpecChat, NO_FOLDER, oldCopies, specHref } from "../../web/chatGroups";
 import type { ChatRow, Workspace } from "../protocol";
 
 /*
@@ -173,6 +173,50 @@ describe("the list's order, for Alt+Up and Alt+Down", () => {
         ];
 
         expect(ids(listOrder(chats, [API, ZETA]))).toEqual(["pinned", "api", "loose-new", "loose-old"]);
+    });
+});
+
+describe("the old copies Go back made", () => {
+
+    const copy = (chatId: string, copyOf: string, more: Partial<ChatRow> = {}): ChatRow =>
+        ({ ...row(chatId, []), copyOf, ...more });
+
+    it("are under the session they came from, the last one made first", () => {
+
+        // The older copy has the newer message: when it was made decides.
+        const found = oldCopies([
+            row("main", []),
+            copy("2026-11-09T10-00-00-aaaaaa", "main", { at: NOW.getTime() }),
+            copy("2026-11-10T10-00-00-bbbbbb", "main", { at: 1 }),
+            row("other", [])
+        ]);
+
+        expect([...found.keys()]).toEqual(["main"]);
+        expect(ids(found.get("main")!)).toEqual(["2026-11-10T10-00-00-bbbbbb", "2026-11-09T10-00-00-aaaaaa"]);
+    });
+
+    it("stay under a pinned or archived session", () => {
+
+        for (const mark of ["pinned", "archived"] as const)
+            expect(ids(oldCopies([{ ...row("main", []), mark }, copy("copy", "main")]).get("main")!)).toEqual(["copy"]);
+    });
+
+    it("are rows of their own when pinned or archived, or when their session is gone", () => {
+
+        expect(oldCopies([
+            row("main", []),
+            copy("pinned", "main", { mark: "pinned" }),
+            copy("archived", "main", { mark: "archived" }),
+            copy("orphan", "deleted")
+        ]).size).toBe(0);
+    });
+
+    it("are named by when they were made, unless they were renamed", () => {
+
+        const made = new Date(2026, 10, 10, 14, 5, 0).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+        expect(copyName({ chatId: "2026-11-10T14-05-00-abc123", at: 1, title: "Fix login (before going back)" })).toBe(`${made} · before going back`);
+        expect(copyName({ chatId: "2026-11-10T14-05-00-abc123", at: 1, title: "First try" })).toBe("First try");
     });
 });
 

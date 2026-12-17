@@ -187,6 +187,56 @@ export function chatsIn<T extends Pick<ChatRow, "workspace">>(chats: readonly T[
     return chats.filter(chat => groupKey(chat) === key);
 }
 
+/**
+ * The old copies "Go back to here" made, by the session they came from,
+ * newest first. The list folds them under that session, wherever it is
+ * listed. Left out, so listed as rows of their own: a copy that is pinned
+ * or archived itself, and one whose session is not among `chats`.
+ */
+export function oldCopies<T extends Pick<ChatRow, "chatId" | "at" | "mark" | "copyOf">>(chats: readonly T[]): Map<string, T[]> {
+
+    const there = new Set(chats.map(chat => chat.chatId));
+    const found = new Map<string, T[]>();
+
+    for (const chat of chats)
+        if (chat.copyOf && chat.copyOf !== chat.chatId && !chat.mark && there.has(chat.copyOf))
+            found.set(chat.copyOf, [...(found.get(chat.copyOf) ?? []), chat]);
+
+    for (const copies of found.values())
+        copies.sort((left, right) => copiedAt(right) - copiedAt(left));
+
+    return found;
+}
+
+/** When a copy was made, in ms. Its id starts with that time (`newChatId`); its last message may be much older. */
+function copiedAt(chat: Pick<ChatRow, "chatId" | "at">): number {
+
+    const parts = /^(\d{4})-(\d\d)-(\d\d)T(\d\d)-(\d\d)-(\d\d)-/.exec(chat.chatId);
+
+    if (!parts)
+        return chat.at;
+
+    const [year, month, day, hour, minute, second] = parts.slice(1).map(Number) as [number, number, number, number, number, number];
+
+    return new Date(year, month - 1, day, hour, minute, second).getTime();
+}
+
+/**
+ * The name of an old copy under its session: "17 Dec, 14:10 · before going
+ * back". The time is first, so a narrow list does not cut it off. One that
+ * was renamed keeps its new name.
+ */
+export function copyName(chat: Pick<ChatRow, "chatId" | "at" | "title">): string {
+
+    // The end Go back gives the copy's name: `BEFORE_GOING_BACK` in src/chat/ChatController.ts.
+    if (!chat.title.endsWith(" (before going back)"))
+        return chat.title;
+
+    const when = new Date(copiedAt(chat)).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+    return `${when} · before going back`;
+}
+
 /** The end of the delete question for a folder: `in 'api'`. The server puts it after "Delete all 5 sessions". */
 export function deleteWhere(label: string): string {
 

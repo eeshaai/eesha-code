@@ -87,6 +87,12 @@ export interface ChatRow {
 
     /** A phase chat somebody typed a message into. Only these show under Recent. */
     typed?: true;
+
+    /**
+     * A copy made by "Go back to here": the session it was copied from. A
+     * copy of a copy names the first session. That session may be deleted.
+     */
+    copyOf?: string;
 }
 
 /** What a permission card wants to do: run a command, edit files, read files, use the web, or anything else. */

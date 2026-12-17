@@ -753,6 +753,21 @@ describe("sessions", () => {
         expect(chats.some((one: { chatId: string }) => one.chatId === "never-saved")).toBe(false);
     });
 
+    it("says which session a copy made by Go back came from", async () => {
+
+        saveChat("gone-back", []);
+        writeSession("gone-back-copy", { folders: [], scratch: false, scratchOf: "gone-back" });
+
+        writeChatFile("gone-back", "a question", 4000);
+        writeChatFile("gone-back-copy", "a question", 4000);
+
+        const { chats } = JSON.parse((await post("/api/chats", {})).text);
+        const copyOf = (chatId: string) => chats.find((one: { chatId: string }) => one.chatId === chatId)?.copyOf;
+
+        expect(copyOf("gone-back-copy")).toBe("gone-back");
+        expect(copyOf("gone-back")).toBeUndefined();
+    });
+
     it("pins and archives a chat, keeps one mark per chat, and drops it with the chat", async () => {
 
         saveChat("marked", []);

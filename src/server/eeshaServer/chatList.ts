@@ -295,7 +295,9 @@ export function chatRows(server: EeshaServer): ChatRow[] {
             ...(later ? { later } : {}),
             ...(isChatMark(mark) ? { mark } : {}),
             ...(saved.spec ? { spec: saved.spec } : {}),
-            ...(saved.typed ? { typed: true as const } : {})
+            ...(saved.typed ? { typed: true as const } : {}),
+            // Only a copy made by Go back works in another session's scratch folder.
+            ...(saved.scratchOf ? { copyOf: saved.scratchOf } : {})
         }];
     });
 }

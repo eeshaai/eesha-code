@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 
-import { type MenuEntry, type SessionGroup, SessionList, type SessionRow } from "../view/ui";
+import { type MenuEntry, mostUrgent, type SessionGroup, SessionList, type SessionRow } from "../view/ui";
 import { API, type ChatMark, type ChatRow, type KiroRow, newestAt, type SpecExplorerView, type Workspace, workspaceKey } from "../server/protocol";
 import { bridge } from "./bridge";
-import { type Aliases, chatsIn, folded } from "./chatGroups";
+import { type Aliases, chatsIn, copyName, folded, oldCopies } from "./chatGroups";
 import { chatAddress } from "./pageRoute";
 import { isMac, modName } from "./shortcuts";
 import { loadClosedGroups, saveClosedGroups, type SessionGroupKey } from "./sideState";
@@ -41,6 +41,10 @@ export { StateDot } from "./chatList/StateDot";
  *    across page loads in this browser (sideState.ts). A closed one still
  *    shows the dot of its most urgent row.
  * 5. Done - the archived sessions here. Closed until clicked.
+ *
+ * The old copies "Go back to here" made are folded under the session they
+ * came from, in Pinned, Chats and Done. Closed until its arrow is clicked,
+ * or until one of them is the session on screen.
  *
  * Each row is a plain link: a click goes there with no page load
  * (`followLinks` in pageRoute.ts). A chat's "⋯" menu has Rename, Pin or Unpin, Archive or Unarchive
@@ -206,6 +210,22 @@ export default function ChatList({ chats, loaded, current, place, kiro, onOpenKi
     // Only for the work item card's count of specs.
     const { specs } = useSpecs(workspace);
 
+    /** The sessions whose old copies show. Starts with none. */
+    const [copiesOpen, setCopiesOpen] = useState<string[]>([]);
+
+    const toggleCopies = (chatId: string): void =>
+        setCopiesOpen(now => now.includes(chatId) ? now.filter(one => one !== chatId) : [...now, chatId]);
+
+    // An old copy on screen: its session opens, so the open row is seen.
+    const currentCopyOf = chats.find(chat => chat.chatId === current)?.copyOf;
+
+    useEffect(() => {
+
+        if (currentCopyOf)
+            setCopiesOpen(now => now.includes(currentCopyOf) ? now : [...now, currentCopyOf]);
+
+    }, [current, currentCopyOf]);
+
     const needle = folded(search.trim());
     const matches = (text: string): boolean => !needle || folded(text).includes(needle);
 
@@ -250,10 +270,36 @@ export default function ChatList({ chats, loaded, current, place, kiro, onOpenKi
 
     // The sessions of the shown workspace: pinned ones are under Pinned, archived ones under Done.
     const here = chatsIn(chats, shownKey);
+    const copies = oldCopies(chats.filter(chat => matches(chat.title)));
+    const isFolded = (chat: ChatRow): boolean => chat.copyOf !== undefined && copies.get(chat.copyOf)?.includes(chat) === true;
+
+    /** A session's row with its old copies folded under it. While they are hidden, its dot is the most urgent one of them all. */
+    const rowWithCopies = (chat: ChatRow): SessionRow => {
+
+        const old = copies.get(chat.chatId);
+
+        if (!old)
+            return row(chat);
+
+        const open = copiesOpen.includes(chat.chatId);
+
+        return {
+            ...row(chat),
+            state: open ? chat : mostUrgent([chat, ...old]) ?? chat,
+            rows: old.map(copy => ({ ...row(copy), title: copyName(copy) })),
+            open,
+            onToggle: () => toggleCopies(chat.chatId),
+            toggleTitle: open ? "Hide the copies from before going back" : "Show the copies from before going back"
+        };
+    };
+
     const pinned = chats.filter(chat => chat.mark === "pinned" && matches(chat.title));
     const done = here.filter(chat => chat.mark === "archived" && matches(chat.title));
-    const live = here.filter(chat => !chat.mark && matches(chat.title));
-    const waitingChats = live.filter(chat => chat.waiting !== undefined);
+    const unmarked = here.filter(chat => !chat.mark && matches(chat.title));
+    const live = unmarked.filter(chat => !isFolded(chat));
+
+    // Old copies too: one that waits for an answer is listed here by itself.
+    const waitingChats = unmarked.filter(chat => chat.waiting !== undefined);
 
     // Waiting: a wakeup or a background job is out in it.
     const laterChats = here.filter(chat => chat.later !== undefined && chat.mark !== "archived" && matches(chat.title));
@@ -274,7 +320,7 @@ export default function ChatList({ chats, loaded, current, place, kiro, onOpenKi
     const canChat = !workspace?.archived;
 
     const list: SessionGroup[] = [
-        ...(pinned.length ? [{ key: "pinned", label: "Pinned", icon: "pin" as const, rows: pinned.map(row) }] : []),
+        ...(pinned.length ? [{ key: "pinned", label: "Pinned", icon: "pin" as const, rows: pinned.map(rowWithCopies) }] : []),
         ...(needCount
             ? [{
                 key: "needs-you",
@@ -304,7 +350,7 @@ export default function ChatList({ chats, loaded, current, place, kiro, onOpenKi
             open: !closed.includes("chats"),
             onToggle: () => toggleGroup("chats"),
             toggleTitle: closed.includes("chats") ? "Show the chats" : "Hide the chats",
-            rows: live.map(row),
+            rows: live.map(rowWithCopies),
             // On a first run (no sessions, no workspaces) one line says what the list is for.
             emptyText: needle ? "No session has that name." : !loaded ? "Reading the sessions..." : !chats.length && !workspaces.length ? "No sessions yet. Sessions you write in show up here." : "No sessions here yet.",
             extra: kiroRows.length
@@ -335,10 +381,10 @@ export default function ChatList({ chats, loaded, current, place, kiro, onOpenKi
                 key: "done",
                 label: `Done (${done.length})`,
                 tip: "The archived sessions of this workspace.",
-                open: doneOpen || done.some(chat => chat.chatId === current),
+                open: doneOpen || done.some(chat => chat.chatId === current || chat.chatId === currentCopyOf),
                 onToggle: () => setDoneOpen(!doneOpen),
                 toggleTitle: doneOpen ? "Hide the archived sessions" : "Show the archived sessions",
-                rows: done.map(row)
+                rows: done.map(rowWithCopies)
             }]
             : [])
     ];
