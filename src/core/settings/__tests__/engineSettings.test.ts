@@ -289,7 +289,7 @@ describe("mergeEngineSettings", () => {
         // asserted whole on purpose: a flag added without a default
         // would otherwise read as `undefined` at every call site and
         // never fire.
-        expect(merged.features).toEqual({ sessionCost: false, docDiff: true, steering: false, hideCopilotPremiumRequests: true, evals: false, fakeRuntime: false, backgroundTasks: false, acpV2: false });
+        expect(merged.features).toEqual({ sessionCost: false, steering: false, hideCopilotPremiumRequests: true, fakeRuntime: false, acpV2: false });
     });
 
     /* Per key, profile wins - a key the person set beats the team file, and the team file fills the rest. */
@@ -496,13 +496,13 @@ describe("mergeEngineSettings", () => {
     it("takes feature flags from the profile, each at its own default when it says nothing", () => {
 
         // Naming one flag leaves every other at its default rather than
-        // switching them all off - `docDiff` stays on.
+        // switching them all off - `hideCopilotPremiumRequests` stays on.
         expect(mergeEngineSettings(
             scope("profile", { features: { steering: true } }), scope("workspace")).features)
-            .toEqual({ sessionCost: false, docDiff: true, steering: true, hideCopilotPremiumRequests: true, evals: false, fakeRuntime: false, backgroundTasks: false, acpV2: false });
+            .toEqual({ sessionCost: false, steering: true, hideCopilotPremiumRequests: true, fakeRuntime: false, acpV2: false });
 
         expect(mergeEngineSettings(scope("profile"), scope("workspace")).features)
-            .toEqual({ sessionCost: false, docDiff: true, steering: false, hideCopilotPremiumRequests: true, evals: false, fakeRuntime: false, backgroundTasks: false, acpV2: false });
+            .toEqual({ sessionCost: false, steering: false, hideCopilotPremiumRequests: true, fakeRuntime: false, acpV2: false });
     });
 
     /* A flag that starts on is still a flag: a profile can turn it off. */
@@ -510,24 +510,16 @@ describe("mergeEngineSettings", () => {
 
         expect(mergeEngineSettings(
             scope("profile", { features: { hideCopilotPremiumRequests: false } }), scope("workspace")).features)
-            .toEqual({ sessionCost: false, docDiff: true, steering: false, hideCopilotPremiumRequests: false, evals: false, fakeRuntime: false, backgroundTasks: false, acpV2: false });
-    });
-
-    /* The diff view ships on, so the switch that matters is the one that takes it away. */
-    it("lets a profile switch off the diff view", () => {
-
-        expect(mergeEngineSettings(
-            scope("profile", { features: { docDiff: false } }), scope("workspace")).features.docDiff)
-            .toBe(false);
+            .toEqual({ sessionCost: false, steering: false, hideCopilotPremiumRequests: false, fakeRuntime: false, acpV2: false });
     });
 
     /* Per flag, profile winning - the team sets a flag, the person can always set it back. */
     it("merges feature flags per flag, profile winning a clash", () => {
 
         expect(mergeEngineSettings(
-            scope("profile", { features: { steering: true, docDiff: false } }),
-            scope("workspace", { features: { docDiff: true, sessionCost: true } })).features)
-            .toEqual({ sessionCost: true, docDiff: false, steering: true, hideCopilotPremiumRequests: true, evals: false, fakeRuntime: false, backgroundTasks: false, acpV2: false });
+            scope("profile", { features: { steering: true, hideCopilotPremiumRequests: false } }),
+            scope("workspace", { features: { hideCopilotPremiumRequests: true, sessionCost: true } })).features)
+            .toEqual({ sessionCost: true, steering: true, hideCopilotPremiumRequests: false, fakeRuntime: false, acpV2: false });
     });
 
     /* Per leaf, so a person's leaves and the team's leaves sit under one key. */

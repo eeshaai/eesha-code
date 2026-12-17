@@ -103,9 +103,6 @@ export function tick(background: Background): void {
     if (background.closing)
         return;
 
-    if (!background.deps.on())
-        return arm(background);
-
     const now = background.now();
     const tried = new Set<string>();
     const touched = new Set<string>();
@@ -194,7 +191,7 @@ export function arm(background: Background): void {
     clearTimeout(background.timer);
     background.timer = undefined;
 
-    if (background.closing || !background.deps.on())
+    if (background.closing)
         return;
 
     const now = background.now();

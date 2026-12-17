@@ -5,9 +5,9 @@ import type { useDocRenderers } from "./renderers";
 import type { useDocHeader } from "./header";
 
 /** The controls of the document and the prompt: the editor, the reading tools and the prompt's outline. */
-export function useDocTools(p: Pick<ReturnType<typeof useDocRenderers>, "artifact" | "docDiff" | "editing" | "changedBlocks" | "diffing" | "setDiffing" | "dirty" | "setEditing" | "discardDraft" | "saveDocument" | "draft" | "typeStep" | "setTypeStep" | "typeScale" | "notesOpen" | "openNotes" | "setNotesOpen" | "requestDocument" | "full" | "setFull" | "promptPath" | "promptDirty" | "promptEditing" | "setPromptEditing" | "discardPrompt" | "savePrompt" | "outlineOpen" | "promptOutlineBodyRef" | "promptOutline" | "promptSection" | "closedIn" | "toggleOutlineItem" | "goToPromptLine"> & Pick<ReturnType<typeof useDocHeader>, "outlineToggle" | "pathLine">) {
+export function useDocTools(p: Pick<ReturnType<typeof useDocRenderers>, "artifact" | "editing" | "changedBlocks" | "diffing" | "setDiffing" | "dirty" | "setEditing" | "discardDraft" | "saveDocument" | "draft" | "typeStep" | "setTypeStep" | "typeScale" | "notesOpen" | "openNotes" | "setNotesOpen" | "requestDocument" | "full" | "setFull" | "promptPath" | "promptDirty" | "promptEditing" | "setPromptEditing" | "discardPrompt" | "savePrompt" | "outlineOpen" | "promptOutlineBodyRef" | "promptOutline" | "promptSection" | "closedIn" | "toggleOutlineItem" | "goToPromptLine"> & Pick<ReturnType<typeof useDocHeader>, "outlineToggle" | "pathLine">) {
 
-    const { artifact, docDiff, editing, changedBlocks, diffing, setDiffing, dirty, setEditing, discardDraft, saveDocument, draft, typeStep, setTypeStep, typeScale, notesOpen, openNotes, setNotesOpen, requestDocument, full, setFull, outlineToggle, pathLine, promptPath, promptDirty, promptEditing, setPromptEditing, discardPrompt, savePrompt, outlineOpen, promptOutlineBodyRef, promptOutline, promptSection, closedIn, toggleOutlineItem, goToPromptLine } = p;
+    const { artifact, editing, changedBlocks, diffing, setDiffing, dirty, setEditing, discardDraft, saveDocument, draft, typeStep, setTypeStep, typeScale, notesOpen, openNotes, setNotesOpen, requestDocument, full, setFull, outlineToggle, pathLine, promptPath, promptDirty, promptEditing, setPromptEditing, discardPrompt, savePrompt, outlineOpen, promptOutlineBodyRef, promptOutline, promptSection, closedIn, toggleOutlineItem, goToPromptLine } = p;
 
     /**
      * The document's own controls - the editor and the reading tools.
@@ -25,9 +25,8 @@ export function useDocTools(p: Pick<ReturnType<typeof useDocRenderers>, "artifac
                 no earlier version - and when nothing moved, because a
                 button that opens "no change" is a button that wasted
                 the press. Away while the editor is open: the comparison
-                is about the document on disk, and away entirely when the
-                `docDiff` flag is off. */}
-            {docDiff && !editing && changedBlocks > 0 && (
+                is about the document on disk. */}
+            {!editing && changedBlocks > 0 && (
                 <Button
                     fill="ghost"
                     size="icon"

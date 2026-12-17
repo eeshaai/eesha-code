@@ -109,11 +109,7 @@ export async function postFeatures(controller: SddController): Promise<void> {
 
     post(controller, {
         type: "features",
-        sessionCost: settings?.features.sessionCost === true,
-
-        // On only when the settings say so. When settings cannot
-        // be read at all, every flag reads as off.
-        docDiff: settings?.features.docDiff === true
+        sessionCost: settings?.features.sessionCost === true
     });
 }
 

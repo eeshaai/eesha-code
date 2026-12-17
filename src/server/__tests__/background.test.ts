@@ -37,11 +37,10 @@ function rig(change: Partial<BackgroundDeps> = {}) {
     const notes: { chatId: string; text: string }[] = [];
     const alerts: { title: string; text: string }[] = [];
     const started: { schedule: Schedule; line: string }[] = [];
-    const flags = { on: true, askFirst: false, wake: "sent" as "sent" | "busy" | "gone" };
+    const flags = { askFirst: false, wake: "sent" as "sent" | "busy" | "gone" };
 
     const deps: BackgroundDeps = {
         file: path.join(root, "background.json"),
-        on: () => flags.on,
         askFirst: () => flags.askFirst,
         wake: (chatId, line, text, from, file) => {
             if (flags.wake === "sent")
@@ -279,9 +278,9 @@ describe("wakeups the AI sets", () => {
         expect(wakes[0]!.text.endsWith("\n\nfresh")).toBe(true);
     });
 
-    it("are listed under the person's message while they wait, soonest first, and not with the flag off", async () => {
+    it("are listed under the person's message while they wait, soonest first", async () => {
 
-        const { background, caller, flags } = rig();
+        const { background, caller } = rig();
 
         expect(background.outLine("chat-a")).toBeUndefined();
 
@@ -293,10 +292,6 @@ describe("wakeups the AI sets", () => {
         expect(background.outLine("chat-a")).toBe(
             `${OUT_LINE_START} wakeup ${deploy!.id} at 08:10 (deploy); wakeup ${checks!.id} at 08:30 (PR 12 checks).`);
         expect(background.outLine("chat-b")).toBeUndefined();
-
-        flags.on = false;
-
-        expect(background.outLine("chat-a")).toBeUndefined();
     });
 
     it("set after a message go when the chat goes back to before it", async () => {
@@ -411,19 +406,13 @@ describe("wakeups the AI sets", () => {
     });
 });
 
-describe("the flag and who may call", () => {
+describe("the tools and who may call", () => {
 
-    it("offers no tools and refuses every call with the flag off", async () => {
+    it("offers every tool", () => {
 
-        const { background, caller, flags } = rig();
+        const { background } = rig();
 
         expect(background.tools().map(one => one.name)).toEqual(["wakeup_set", "wakeup_list", "wakeup_cancel", "job_start", "job_list", "job_output", "job_stop"]);
-
-        flags.on = false;
-
-        expect(background.tools()).toEqual([]);
-        expect((await background.call("wakeup_list", {}, caller())).isError).toBe(true);
-        expect(background.later("chat-a")).toBeUndefined();
     });
 
     it("refuses an evaluation's variant", async () => {
@@ -540,26 +529,6 @@ describe("background jobs", () => {
         background.act("chat-a", "stop", id);
 
         expect(background.jobsRunning()).toBe(0);
-    }, 40_000);
-
-    it("stop, saying why, when the flag is turned off - nothing could show or stop them then", async () => {
-
-        const { background, caller, flags, notes, wakes } = rig({ now: undefined });
-
-        await background.call("job_start", { command: long, name: "sleeper" }, caller());
-
-        flags.on = false;
-        background.refresh();
-
-        expect(background.jobsRunning()).toBe(0);
-        expect(notes.at(-1)?.text).toMatch(/^Background job "sleeper" stopped after \d+ s: background work was turned off/);
-        expect(wakes).toEqual([]);
-
-        // On again: nothing of it is left to send.
-        flags.on = true;
-        background.refresh();
-
-        expect(wakes).toEqual([]);
     }, 40_000);
 
     it("started after a message stop when the chat goes back to before it, and the ones before keep running", async () => {

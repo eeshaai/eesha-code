@@ -79,11 +79,8 @@ export function evalView(server: EeshaServer, saved: SavedEval): EvalView {
     };
 }
 
-/** The Evaluator page's requests. Every one is refused while the `evals` flag is off. */
+/** The Evaluator page's requests. */
 export async function evalApi(server: EeshaServer, response: http.ServerResponse, route: string, body: Record<string, unknown>): Promise<void> {
-
-    if (!server.evals)
-        return sendJson(response, 403, { problem: "The Evaluator is turned off. Turn on the 'evals' flag in Settings, under Features." });
 
     if (route === API.evalList) {
 

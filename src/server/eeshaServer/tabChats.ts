@@ -152,7 +152,7 @@ export function entryFor(server: EeshaServer, chatId: string): ChatEntry | undef
     const saved = readSession(chatId);
 
     if (!saved)
-        return sideEntry(server, chatId) ?? (server.evals ? evalEntry(server, chatId) : undefined);
+        return sideEntry(server, chatId) ?? evalEntry(server, chatId);
 
     const host = new ServerChatHost(server, saved);
     const controller = new ChatController(host, chatId);

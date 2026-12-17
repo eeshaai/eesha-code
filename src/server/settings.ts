@@ -26,10 +26,10 @@ import { eeshaPath, readJson } from "./paths";
  * `eesha start` and `eesha open` and for a link opened in a new window.
  * "tab": a normal browser tab, as any web page.
  *
- * `askBeforeWakeups`: with the `backgroundTasks` feature flag on, the AI
- * sets a wakeup with no question asked - the chat shows a line and the
- * strip has Cancel. True: each wakeup it sets is asked first, in the tab
- * showing the chat, and refused when no tab does.
+ * `askBeforeWakeups`: false, the AI sets a wakeup with no question
+ * asked - the chat shows a line and the strip has Cancel. True: each
+ * wakeup it sets is asked first, in the tab showing the chat, and
+ * refused when no tab does.
  *
  * Everything else in that file (runtimes, models, MCP servers, feature
  * flags) is read by the engine the same way as the profile's settings.json.

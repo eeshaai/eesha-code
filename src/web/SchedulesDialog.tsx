@@ -12,17 +12,15 @@ import { ScheduleForm } from "./schedulesDialog/ScheduleForm";
  * Schedules card on its page. On a schedule's days at its time, a new
  * session starts in the workspace - its folders, its runtime and model
  * unless the schedule picks others - and is sent the schedule's message.
- * Only with the `backgroundTasks` feature flag on.
- *
  * The list: each schedule with when it runs next and how its last run
  * went, and Run now, Edit, Delete. Add schedule and Edit open the form in
  * the same window.
  */
 
-/** What the server says of a workspace's schedules. `on`: the flag. Nothing until it answered. */
-export function useSchedules(workspace: string): { on: boolean; schedules: ScheduleView[] } | undefined {
+/** What the server says of a workspace's schedules. Nothing until it answered. */
+export function useSchedules(workspace: string): { schedules: ScheduleView[] } | undefined {
 
-    const [answer, setAnswer] = useState<{ on: boolean; schedules: ScheduleView[] } | undefined>();
+    const [answer, setAnswer] = useState<{ schedules: ScheduleView[] } | undefined>();
 
     useEffect(() => {
 
@@ -30,10 +28,10 @@ export function useSchedules(workspace: string): { on: boolean; schedules: Sched
 
         const read = (): void => {
 
-            void bridge.request<{ on: boolean; schedules: ScheduleView[] }>(API.schedules, { workspace }).then(found => {
+            void bridge.request<{ schedules: ScheduleView[] }>(API.schedules, { workspace }).then(found => {
 
                 if (live && Array.isArray(found.schedules))
-                    setAnswer({ on: found.on === true, schedules: found.schedules });
+                    setAnswer({ schedules: found.schedules });
 
             }).catch(() => undefined);
         };

@@ -9,8 +9,7 @@ import { Button, ElapsedTimer, UiIcon } from "../ui";
  * tab; where no drawer is given it shows above the message box. A
  * wakeup has Run now and Cancel, a job Output and Stop. The hover text
  * is the wakeup's message, or the job's command and folder. No strip
- * when there is nothing - and none with the `backgroundTasks` flag off,
- * as the host then sends nothing.
+ * when there is nothing.
  */
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;

@@ -195,9 +195,8 @@ export const API = {
     aiOptions: "/api/ai",
 
     /**
-     * `{ workspace }` → `{ on, schedules: ScheduleView[] }`. A workspace's
-     * schedules, oldest first. `on`: the `backgroundTasks` feature flag -
-     * off, the page shows no Schedules card.
+     * `{ workspace }` → `{ schedules: ScheduleView[] }`. A workspace's
+     * schedules, oldest first.
      */
     schedules: "/api/schedules",
 

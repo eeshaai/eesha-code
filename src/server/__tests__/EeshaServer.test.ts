@@ -2515,7 +2515,7 @@ describe("memory", () => {
 
         const listed = async () => (JSON.parse((await control("/control/connectors/tools", { chat: "any" })).text).tools as { name: string }[]).map(tool => tool.name);
 
-        expect(await listed()).toEqual(["memory_list", "memory_search", "memory_read", "memory_save", "memory_delete", "skill_read"]);
+        expect(await listed()).toEqual(["memory_list", "memory_search", "memory_read", "memory_save", "memory_delete", "wakeup_set", "wakeup_list", "wakeup_cancel", "job_start", "job_list", "job_output", "job_stop", "skill_read"]);
 
         saveChat("mem-info", [temporaryFolder()]);
 
@@ -2528,7 +2528,7 @@ describe("memory", () => {
 
         expect((await post("/api/memory/choices", { choices: { access: "off" } })).status).toBe(200);
 
-        expect(await listed()).toEqual(["skill_read"]);
+        expect(await listed()).toEqual(["wakeup_set", "wakeup_list", "wakeup_cancel", "job_start", "job_list", "job_output", "job_stop", "skill_read"]);
         expect(JSON.parse((await post("/api/session/info", { view: "view-mem-info" })).text).sentServers).toEqual([]);
     });
 
@@ -2634,17 +2634,14 @@ describe("the Evaluator", () => {
     const json = (answer: Answer) => JSON.parse(answer.text);
 
     /**
-     * Turns the `evals` flag on the way the settings page does, with one
-     * runtime on offer whatever this machine has, and waits until the
-     * server has read it.
+     * Puts one runtime on offer the way the settings page does, whatever
+     * this machine has.
      */
-    async function turnOn(): Promise<void> {
+    async function offerClaude(): Promise<void> {
 
-        const changed = await post("/api/settings/change", { providers: ["claude"], defaultRuntime: "claude", flag: { name: "evals", on: true } });
+        const changed = await post("/api/settings/change", { providers: ["claude"], defaultRuntime: "claude" });
 
         expect(changed.status, changed.text).toBe(200);
-
-        await vi.waitFor(async () => expect((await post("/api/eval/list", {})).status).toBe(200));
     }
 
     /** A folder with one file. */
@@ -2672,17 +2669,6 @@ describe("the Evaluator", () => {
         fs.rmSync(eeshaPath("evals"), { recursive: true, force: true, maxRetries: 3 });
     });
 
-    it("refuses every request while its flag is off", async () => {
-
-        for (const route of ["/api/eval/list", "/api/eval/get", "/api/eval/create", "/api/eval/send", "/api/eval/tasks", "/api/eval/variant/add", "/api/eval/stop", "/api/eval/report", "/api/eval/pick", "/api/eval/variant/retry", "/api/eval/delete"]) {
-
-            const answer = await post(route, { name: "one" });
-
-            expect(answer.status, route).toBe(403);
-            expect(json(answer).problem).toContain("turned off");
-        }
-    });
-
     it("sends the page for the list and for one evaluation", async () => {
 
         expect((await call("GET", "/eval", { cookie: `eesha_key=${KEY}` })).status).toBe(200);
@@ -2701,7 +2687,7 @@ describe("the Evaluator", () => {
 
     it("makes an evaluation: one copy and one session per variant, named after it when no name is given", async () => {
 
-        await turnOn();
+        await offerClaude();
 
         const folder = workFolder();
         const answer = await create({ name: "one", folder, variants: [{ runtime: "claude" }, { name: "short-prompt", runtime: "claude", model: "opus" }] });
@@ -2735,7 +2721,7 @@ describe("the Evaluator", () => {
 
     it("starts every copy of a folder in git from the folder as it is, uncommitted changes too", async () => {
 
-        await turnOn();
+        await offerClaude();
 
         const folder = temporaryFolder();
         const git = (...args: string[]) => execFileSync("git", args, { cwd: folder, env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t.invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t.invalid" } });
@@ -2764,7 +2750,7 @@ describe("the Evaluator", () => {
 
     it("refuses an evaluation it cannot make, and says why", async () => {
 
-        await turnOn();
+        await offerClaude();
 
         const folder = workFolder();
         const refused = async (body: Record<string, unknown>) => json(await create(body)).problem as string;
@@ -2794,7 +2780,7 @@ describe("the Evaluator", () => {
 
     it("sends every variant its message when the evaluation is made, and refuses Send to all while one works", async () => {
 
-        await turnOn();
+        await offerClaude();
 
         const shown = json(await create({ name: "one", folder: workFolder(), variants: [{ runtime: "claude" }, { runtime: "claude" }] })).eval;
         const ids = shown.variants.map((one: { chatId: string }) => one.chatId) as string[];
@@ -2828,7 +2814,7 @@ describe("the Evaluator", () => {
 
     it("keeps a variant's session out of the session list and the sessions folder", async () => {
 
-        await turnOn();
+        await offerClaude();
 
         const shown = json(await create({ name: "one", folder: workFolder(), variants: [{ runtime: "claude" }] })).eval;
         const chatId = shown.variants[0].chatId as string;
@@ -2846,7 +2832,7 @@ describe("the Evaluator", () => {
 
     it("carries a column's chat on its page's stream, so a page opens one connection however many columns it has", async () => {
 
-        await turnOn();
+        await offerClaude();
 
         const shown = json(await create({ name: "one", folder: workFolder(), variants: [{ runtime: "claude" }] })).eval;
         const chatId = shown.variants[0].chatId as string;
@@ -2881,31 +2867,11 @@ describe("the Evaluator", () => {
         expect((await post("/api/chat", { view: "view-eval-col2", message: { type: "ready" } })).status).toBe(409);
     });
 
-    it("does not open a variant's session once the flag is off again", async () => {
-
-        await turnOn();
-
-        const shown = json(await create({ name: "one", folder: workFolder(), variants: [{ runtime: "claude" }] })).eval;
-
-        // The chat its message went to is let go once idle, with no column open.
-        await vi.waitFor(() => expect(live(shown.variants[0].chatId).closed).toBe(true));
-
-        expect((await post("/api/settings/change", { flag: { name: "evals", on: false } })).status).toBe(200);
-
-        await vi.waitFor(async () => expect((await post("/api/eval/list", {})).status).toBe(403));
-
-        const tab = await events("view-eval-off", shown.variants[0].chatId);
-
-        open.push(tab);
-
-        expect((await tab.next("eesha.unknownChat")).chatId).toBe(shown.variants[0].chatId);
-    });
-
     it("lets a variant's agent read our memory and refuses every change - and gives a Claude variant none of ours while Claude's own is on", async () => {
 
         const control = (body: unknown) => call("POST", "/control/connectors/call", { [KEY_HEADER]: KEY, "content-type": "application/json" }, proved(body));
 
-        await turnOn();
+        await offerClaude();
 
         fs.rmSync(eeshaPath("memory.db"), { force: true });
 
@@ -2952,7 +2918,7 @@ describe("the Evaluator", () => {
 
     it("keeps each variant's mode, effort and extra text, and sends the extra text under the message to all", async () => {
 
-        await turnOn();
+        await offerClaude();
 
         const shown = json(await create({
             name: "one", folder: workFolder(),
@@ -2978,7 +2944,7 @@ describe("the Evaluator", () => {
 
     it("lists the saved tasks, and adds a find task's closing lines to what is sent", async () => {
 
-        await turnOn();
+        await offerClaude();
 
         const listed = json(await post("/api/eval/tasks", {}));
 
@@ -2998,7 +2964,7 @@ describe("the Evaluator", () => {
 
     it("joins the common message and each variant's own text, and names a variant left with nothing", async () => {
 
-        await turnOn();
+        await offerClaude();
 
         // Nothing at the top and nothing of its own: the variant is named, and nothing is made.
         const variants = [{ name: "a", runtime: "claude", extra: "Use a map." }, { name: "b", runtime: "claude" }];
@@ -3019,7 +2985,7 @@ describe("the Evaluator", () => {
 
     it("sends to the new variants only, closing lines included, and leaves the started ones alone", async () => {
 
-        await turnOn();
+        await offerClaude();
 
         const shown = json(await create({ name: "one", folder: workFolder(), text: "Look only in src.", task: "find-security", variants: [{ runtime: "claude" }] })).eval;
         const old = shown.variants[0].chatId as string;
@@ -3049,7 +3015,7 @@ describe("the Evaluator", () => {
 
     it("gives each variant one message: when it is made, then the kept message to new variants, never from a column", async () => {
 
-        await turnOn();
+        await offerClaude();
 
         const shown = json(await create({
             name: "one", folder: workFolder(),
@@ -3102,7 +3068,7 @@ describe("the Evaluator", () => {
 
     it("removes one variant, its copy and its chat, and never the last one", async () => {
 
-        await turnOn();
+        await offerClaude();
 
         const shown = json(await create({ name: "one", folder: workFolder(), variants: [{ runtime: "claude" }, { name: "gone", runtime: "claude" }] })).eval;
         const chatId = shown.variants[1].chatId as string;
@@ -3128,7 +3094,7 @@ describe("the Evaluator", () => {
 
     it("retries one variant from the start: a new copy and chat, the same setup and message, the old run gone", async () => {
 
-        await turnOn();
+        await offerClaude();
 
         const folder = temporaryFolder();
         const git = (...args: string[]) => execFileSync("git", args, { cwd: folder, env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t.invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t.invalid" } });
@@ -3193,7 +3159,7 @@ describe("the Evaluator", () => {
 
     it("refuses a retry while the variant works and before it had its message, and sends a retry to that variant alone", async () => {
 
-        await turnOn();
+        await offerClaude();
 
         const shown = json(await create({ name: "one", folder: workFolder(), variants: [{ runtime: "claude" }] })).eval;
         const chatId = shown.variants[0].chatId as string;
@@ -3230,7 +3196,7 @@ describe("the Evaluator", () => {
 
     it("adds a variant later, with its own copy from where the evaluation started", async () => {
 
-        await turnOn();
+        await offerClaude();
 
         const folder = temporaryFolder();
         const git = (...args: string[]) => execFileSync("git", args, { cwd: folder, env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t.invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t.invalid" } });
@@ -3267,7 +3233,7 @@ describe("the Evaluator", () => {
 
     it("stops one variant's turn, and says so when it is not working", async () => {
 
-        await turnOn();
+        await offerClaude();
 
         const shown = json(await create({ name: "one", folder: workFolder(), variants: [{ runtime: "claude" }, { runtime: "claude" }] })).eval;
         const [first, second] = shown.variants as { name: string; chatId: string }[];
@@ -3295,7 +3261,7 @@ describe("the Evaluator", () => {
 
     it("reports each variant's numbers, the files its copy differs in, and the size on disk", async () => {
 
-        await turnOn();
+        await offerClaude();
 
         const folder = temporaryFolder();
         const git = (...args: string[]) => execFileSync("git", args, { cwd: folder, env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t.invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t.invalid" } });
@@ -3338,7 +3304,7 @@ describe("the Evaluator", () => {
 
     it("keeps a saved task's closing lines with the evaluation: a variant added later gets the same, task file or not", async () => {
 
-        await turnOn();
+        await offerClaude();
 
         // One of the person's own tasks.
         const file = eeshaPath("eval-tasks", "mine.md");
@@ -3379,7 +3345,7 @@ describe("the Evaluator", () => {
 
     it("counts the copies again only after a turn ran, not each time the report is read", async () => {
 
-        await turnOn();
+        await offerClaude();
 
         const folder = temporaryFolder();
         const git = (...args: string[]) => execFileSync("git", args, { cwd: folder, env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t.invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t.invalid" } });
@@ -3409,7 +3375,7 @@ describe("the Evaluator", () => {
 
     it("saves the person's own pick and note, and takes it away again", async () => {
 
-        await turnOn();
+        await offerClaude();
 
         await create({ name: "one", folder: workFolder(), variants: [{ runtime: "claude" }, { runtime: "claude" }] });
 
@@ -3427,7 +3393,7 @@ describe("the Evaluator", () => {
 
     it("deletes an evaluation with its copies, chats and starting commit - and not while a variant works", async () => {
 
-        await turnOn();
+        await offerClaude();
 
         const folder = temporaryFolder();
         const git = (...args: string[]) => execFileSync("git", args, { cwd: folder, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t.invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t.invalid" } });

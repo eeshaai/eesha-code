@@ -34,7 +34,7 @@ export function useDocParts(ctx: RunState & ImplementState & DocEditing) {
 
     const {
         page, specStages, requestDocument, saveDocument, gate, decide, isRunning, startPhase, startTasks, runCommand, runningCommands,
-        stopCommand, runWorkflow, workflows, queuedTasks, markDone, openFile, stopPhase, docDiff, stopAfterCurrent, setStopAfterCurrent,
+        stopCommand, runWorkflow, workflows, queuedTasks, markDone, openFile, stopPhase, stopAfterCurrent, setStopAfterCurrent,
         nextSessionIn, position, executionLens, artifact, busy, draftingStage, promptPath, followNext, shownTab, editing, setEditing,
         diffing, setDiffing, typeStep, setTypeStep, typeScale, blockEdit, outlineOpen, setOutlineOpen, closedIn, toggleOutlineItem,
         notesOpen, setNotesOpen, full, setFull, draft, dirty, promptEditing, setPromptEditing, promptDirty, meta, openNotes, changedBlocks,
@@ -50,7 +50,7 @@ export function useDocParts(ctx: RunState & ImplementState & DocEditing) {
         setOutlineOpen
     });
     const { docTools, docInfo, promptTools, promptOutlineRail } = useDocTools({
-        artifact, docDiff, editing, changedBlocks, diffing, setDiffing, dirty, setEditing, discardDraft, saveDocument, draft, typeStep,
+        artifact, editing, changedBlocks, diffing, setDiffing, dirty, setEditing, discardDraft, saveDocument, draft, typeStep,
         setTypeStep, typeScale, notesOpen, openNotes, setNotesOpen, requestDocument, full, setFull, outlineToggle, pathLine, promptPath,
         promptDirty, promptEditing, setPromptEditing, discardPrompt, savePrompt, outlineOpen, promptOutlineBodyRef, promptOutline,
         promptSection, closedIn, toggleOutlineItem, goToPromptLine

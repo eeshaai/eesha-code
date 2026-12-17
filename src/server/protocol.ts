@@ -35,7 +35,7 @@ export { type UpdateCheckView, type UpgradedView, isNewerVersion } from "./proto
 export type ToPage =
 
     /** The stream is open. Sent first, and again after every reconnect. `evals`: that flag is on. */
-    | { type: "eesha.hello"; view: string; theme: ThemeChoice; fontSize: number; evals: boolean; version: string; install: "npm" | "source"; chat?: ChatInfo; upgraded?: UpgradedView }
+    | { type: "eesha.hello"; view: string; theme: ThemeChoice; fontSize: number; version: string; install: "npm" | "source"; chat?: ChatInfo; upgraded?: UpgradedView }
 
     /** A variant of this evaluation started or ended a turn, or the evaluation was made: its page reads it again. */
     | { type: "eesha.evalChanged"; name: string }

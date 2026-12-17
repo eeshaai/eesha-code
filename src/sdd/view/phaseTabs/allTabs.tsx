@@ -16,7 +16,7 @@ export function useAllTabs(p: { ctx: Parameters<typeof usePhaseTabs>[0] }) {
 
     const {
         props, specStages, isRunning, startPhase, startTasks, queuedTasks, openFile, logsByTask,
-        stopPhase, sessionCost, docDiff,
+        stopPhase, sessionCost,
         problems, docStage, artifact, content, draftingStage, current, promptPath,
         promptText, setPanePick, pointPane, tabIds, pluginTabs,
         editing, diffing, closing, setClosing, editorRef, blockRef, typeScale, hoverLine,
@@ -212,7 +212,7 @@ export function useAllTabs(p: { ctx: Parameters<typeof usePhaseTabs>[0] }) {
                                 lines of the document being read, and half
                                 the lines here come from the version
                                 before it. */}
-                            {content !== undefined && !editing && diffing && docDiff && (
+                            {content !== undefined && !editing && diffing && (
                                 <div
                                     className="sdd-doc__reading"
                                     style={{ "--type-scale": typeScale } as React.CSSProperties}>
@@ -223,7 +223,7 @@ export function useAllTabs(p: { ctx: Parameters<typeof usePhaseTabs>[0] }) {
                                 </div>
                             )}
 
-                            {content !== undefined && !editing && !(diffing && docDiff) && (
+                            {content !== undefined && !editing && !diffing && (
                                 <div
                                     className="sdd-doc__reading"
                                     style={{

@@ -31,7 +31,7 @@ export { type NewHook, addHook, removeHook, type NewMachine, addMachine, editMac
  * The feature flags that change something in Eesha Code. The others
  * (spec documents) belong to the engine.
  */
-export const PAGE_FLAGS = ["evals", "steering", "sessionCost", "hideCopilotPremiumRequests", "backgroundTasks"] as const;
+export const PAGE_FLAGS = ["steering", "sessionCost", "hideCopilotPremiumRequests"] as const;
 
 export const THEMES: readonly ThemeChoice[] = ["dark", "light", "system"];
 
@@ -189,19 +189,6 @@ export function envView(denied: readonly string[], machine: Record<string, strin
         .map(name => ({ name, allowed: !vetoed.has(name.toUpperCase()) }));
 }
 
-/** The Evaluator is turned on (`features.evals`). Off when the settings cannot be read. */
-export async function evalsOn(): Promise<boolean> {
-
-    try {
-
-        return (await load()).features.evals === true;
-
-    } catch {
-
-        return false;
-    }
-}
-
 /**
  * The person's hooks in force (docs/phase-2/1-hooks.md). None, and a line in the log, when the settings
  * cannot be read - a hook written wrong is said there.
@@ -235,19 +222,6 @@ export async function machinesInForce(): Promise<MachineSetting[]> {
         logger.warning(`Eesha Code: no machines offered - settings.json could not be read. ${(error as Error).message}`);
 
         return [];
-    }
-}
-
-/** Background work is turned on (`features.backgroundTasks`). Off when the settings cannot be read. */
-export async function backgroundOn(): Promise<boolean> {
-
-    try {
-
-        return (await load()).features.backgroundTasks === true;
-
-    } catch {
-
-        return false;
     }
 }
 

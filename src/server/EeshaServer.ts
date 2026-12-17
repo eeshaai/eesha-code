@@ -31,7 +31,7 @@ import { readWorkspaces } from "./workspaces";
 import { dropOldDiscarded } from "./worktrees";
 import { WorktreeSetups } from "./worktreeSetup";
 import { readServerSettings, FONT_SIZE, type Theme, type WindowMode } from "./settings";
-import { backgroundOn, evalsOn, hooksInForce } from "./settingsPage";
+import { hooksInForce } from "./settingsPage";
 import { Background } from "./background/Background";
 import type { Duplex } from "stream";
 import { endTab, entryOf, forget, infoOf, liveEntry, send, type ChatEntry, type Tab } from "./eeshaServer/tabChats";
@@ -211,12 +211,6 @@ export class EeshaServer implements HostServer, SddServer {
     /** Where pages open - the same way. */
     windows: WindowMode;
 
-    /** The Evaluator is on (`features.evals`) - read at start and when the settings page writes. */
-    evals = false;
-
-    /** Background work is on (`features.backgroundTasks`) - read at start and when the settings page writes. */
-    backgroundFlag = false;
-
     /** Lets go thrown-away branches' kept last commits once a day - see `dropOldDiscarded`. */
     private discardedCheck?: ReturnType<typeof setInterval>;
 
@@ -273,7 +267,6 @@ export class EeshaServer implements HostServer, SddServer {
 
         this.background = new Background({
             file: eeshaPath("background.json"),
-            on: () => this.backgroundFlag,
             askFirst: () => readServerSettings().askBeforeWakeups,
             wake: (chatId, line, text, from, file) => wakeChat(this, chatId, line, text, from, file),
             note: (chatId, text) => noteChat(this, chatId, text),
@@ -298,8 +291,6 @@ export class EeshaServer implements HostServer, SddServer {
     /** Starts listening on 127.0.0.1. Fails when the port is taken. */
     async listen(): Promise<void> {
 
-        this.evals = await evalsOn();
-        this.backgroundFlag = await backgroundOn();
         this.hookList = await hooksInForce();
 
         const server = http.createServer((request, response) => {

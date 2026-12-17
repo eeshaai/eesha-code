@@ -231,7 +231,7 @@ export function parseDeclared(
  * A file that still names one loads as before: the name is skipped,
  * not an error, so an upgrade never stops on a line that did its job.
  */
-export const RETIRED_FLAGS: readonly string[] =["Feature-SDD", "widgets", "handover", "toolResults", "liveToolOutput", "phase2"];
+export const RETIRED_FLAGS: readonly string[] =["Feature-SDD", "widgets", "handover", "toolResults", "liveToolOutput", "phase2", "docDiff", "evals", "backgroundTasks"];
 
 /**
  * The `features:` section of one file, checked: a mapping, only flags

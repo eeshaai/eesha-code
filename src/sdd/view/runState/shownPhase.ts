@@ -12,7 +12,7 @@ export function useShownPhase(p: { props: Parameters<typeof useRunState>[0] }) {
 
     const { props } = p;
 
-    const { specStages, documents, requestDocument, saveDocument, gate, decide, isRunning, title, startPhase, startTasks, runCommand, runWorkflow, workflows, queuedTasks, waitingTasks, markDone, openSession, taskSessions, openFile, logsByTask, taskStatuses, stopPhase, sessionCost, docDiff, stopAfterCurrent, setStopAfterCurrent, nextSessionAt, runningCommands, stopCommand } = props;
+    const { specStages, documents, requestDocument, saveDocument, gate, decide, isRunning, title, startPhase, startTasks, runCommand, runWorkflow, workflows, queuedTasks, waitingTasks, markDone, openSession, taskSessions, openFile, logsByTask, taskStatuses, stopPhase, sessionCost, stopAfterCurrent, setStopAfterCurrent, nextSessionAt, runningCommands, stopCommand } = props;
 
     /** Seconds left before the next implementation session starts, during the wait between two. */
     const [nextSessionIn, setNextSessionIn] = useState<number | undefined>();
@@ -256,5 +256,5 @@ export function useShownPhase(p: { props: Parameters<typeof useRunState>[0] }) {
         ? tab
         : firstTab;
 
-    return { specStages, documents, requestDocument, saveDocument, gate, decide, isRunning, title, startPhase, startTasks, runCommand, runWorkflow, workflows, queuedTasks, waitingTasks, markDone, openSession, taskSessions, openFile, logsByTask, taskStatuses, stopPhase, sessionCost, docDiff, stopAfterCurrent, setStopAfterCurrent, nextSessionAt, runningCommands, stopCommand, nextSessionIn, setNextSessionIn, notes, saveNotes, baselines, requestBaseline, problems, notesToChat, pluginApps, pluginSandboxed, pluginBridge, sessionRuns, sessionLines, requestSessionLines, widths, saveWidths, position, selectedName, setSelectedName, chosen, executionLens, landed, selected, docStage, artifact, content, busy, draftingStage, current, promptPath, promptText, tab, setTab, nextTab, panePick, setPanePick, paneStageOf, pointPane, followNext, lensHasWaves, tabIds, pluginTabs, firstTab, shownTab };
+    return { specStages, documents, requestDocument, saveDocument, gate, decide, isRunning, title, startPhase, startTasks, runCommand, runWorkflow, workflows, queuedTasks, waitingTasks, markDone, openSession, taskSessions, openFile, logsByTask, taskStatuses, stopPhase, sessionCost, stopAfterCurrent, setStopAfterCurrent, nextSessionAt, runningCommands, stopCommand, nextSessionIn, setNextSessionIn, notes, saveNotes, baselines, requestBaseline, problems, notesToChat, pluginApps, pluginSandboxed, pluginBridge, sessionRuns, sessionLines, requestSessionLines, widths, saveWidths, position, selectedName, setSelectedName, chosen, executionLens, landed, selected, docStage, artifact, content, busy, draftingStage, current, promptPath, promptText, tab, setTab, nextTab, panePick, setPanePick, paneStageOf, pointPane, followNext, lensHasWaves, tabIds, pluginTabs, firstTab, shownTab };
 }

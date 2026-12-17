@@ -12,7 +12,7 @@ let eesha: Eesha;
 
 test.beforeAll(async () => {
 
-    eesha = await startEesha({ features: { fakeRuntime: true, evals: true } });
+    eesha = await startEesha({ features: { fakeRuntime: true } });
 });
 
 test.afterAll(async () => {

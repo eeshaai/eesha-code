@@ -150,7 +150,7 @@ export function openTab(server: EeshaServer, tab: Tab, chatId: string | undefine
     if (chatId !== undefined)
         sweepEmpty(server, chatId);
 
-    send(server, tab, { type: "eesha.hello", view, theme: server.theme, fontSize: server.fontSize, evals: server.evals, version: packageVersion(), install: installKind(), ...(entry ? { chat: infoOf(server, entry) } : {}), ...(recentUpgrade(server) ? { upgraded: recentUpgrade(server) } : {}) });
+    send(server, tab, { type: "eesha.hello", view, theme: server.theme, fontSize: server.fontSize, version: packageVersion(), install: installKind(), ...(entry ? { chat: infoOf(server, entry) } : {}), ...(recentUpgrade(server) ? { upgraded: recentUpgrade(server) } : {}) });
 
     if (chatId !== undefined && !entry)
         send(server, tab, { type: "eesha.unknownChat", chatId });

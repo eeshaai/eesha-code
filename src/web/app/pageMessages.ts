@@ -31,7 +31,7 @@ export function usePageMessages(
     loadChats: () => Promise<void>) {
 
     const { chatId, setChatId, setChat, setUnknown, setMoved, setRunning, setPrompts, setShown, setMark, setSides } = session;
-    const { reloadOnHello, setEvalsOn, setVersion, setInstall } = update;
+    const { reloadOnHello, setVersion, setInstall } = update;
     const { tabs, setTabs, open, askedAgentDiffs, replaceTurnTab, setAgentDiffs } = editor;
     const { listOpen, panelState, setPanelState } = panels;
 
@@ -61,7 +61,6 @@ export function usePageMessages(
 
                     applyTheme(message.theme);
                     applyFontSize(message.fontSize);
-                    setEvalsOn(message.evals === true);
                     setVersion(message.version);
                     setInstall(message.install);
 

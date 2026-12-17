@@ -16,7 +16,7 @@ export function PageHeader() {
 
     const {
         settings, chats, chatsLoaded, aliases, workspaces, herePlace, chat, branch, setFolderWindow, removeFolder, setFinishingSession, setFinishing,
-        archiveWorkspace, setAliasFor, deleteMany, setSearching, evalsOn, setShortcuts
+        archiveWorkspace, setAliasFor, deleteMany, setSearching, setShortcuts
     } = useApp();
     const mod = modName(isMac());
 
@@ -50,19 +50,14 @@ export function PageHeader() {
             end={
                 <>
                     <HeaderButton label="Search sessions" title={`Search sessions (${mod}+K)`} aria-haspopup="dialog" icon="search" onClick={() => setSearching(true)} />
-                    {/* A More menu only when it holds two or more items; with one, that item is its own button. */}
-                    {evalsOn
-                        ? (
-                            <LibraryMenu
-                                ariaLabel="More"
-                                placement="bottom"
-                                items={[
-                                    { label: "Keyboard shortcuts", icon: "keyboard", end: `${mod}+/`, onSelect: () => setShortcuts(true) },
-                                    { label: "Evaluator", icon: "diff", href: evalAddress() }
-                                ]}
-                                trigger={<HeaderButton label="More" icon="more" />} />
-                        )
-                        : <HeaderButton label="Keyboard shortcuts" title={`Keyboard shortcuts (${mod}+/)`} aria-haspopup="dialog" icon="keyboard" onClick={() => setShortcuts(true)} />}
+                    <LibraryMenu
+                        ariaLabel="More"
+                        placement="bottom"
+                        items={[
+                            { label: "Keyboard shortcuts", icon: "keyboard", end: `${mod}+/`, onSelect: () => setShortcuts(true) },
+                            { label: "Evaluator", icon: "diff", href: evalAddress() }
+                        ]}
+                        trigger={<HeaderButton label="More" icon="more" />} />
                 </>
             } />
     );

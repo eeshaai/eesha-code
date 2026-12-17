@@ -5,13 +5,10 @@ import { bridge } from "../bridge";
 
 /*
  * What the server's hello says of Eesha Code itself - its version, how it
- * runs, the Evaluator flag - and the footer's upgrade and build.
+ * runs - and the footer's upgrade and build.
  */
 
 export function useUpdate(addToast: (text: string) => void) {
-
-    /** The Evaluator is on (the `evals` flag): the More menu links to it. */
-    const [evalsOn, setEvalsOn] = useState(false);
 
     /** The menus: the session ⌄ menu in the header row, and More in the top header. */
 
@@ -58,5 +55,5 @@ export function useUpdate(addToast: (text: string) => void) {
         reloadOnHello.current = true;
     }, [addToast]);
 
-    return { evalsOn, setEvalsOn, version, setVersion, updateOpen, setUpdateOpen, reloadOnHello, install, setInstall, building, buildAndRestart };
+    return { version, setVersion, updateOpen, setUpdateOpen, reloadOnHello, install, setInstall, building, buildAndRestart };
 }

@@ -23,7 +23,6 @@ export function ShownWorkspace({ workspace, chats, onStart, onNextItem, onNewSpe
     const last = here.last;
     const open = !workspace.archived;
 
-    // Schedules: only with the backgroundTasks flag on.
     const schedules = useSchedules(key);
     const [schedulesOpen, setSchedulesOpen] = useState(false);
 
@@ -43,7 +42,7 @@ export function ShownWorkspace({ workspace, chats, onStart, onNextItem, onNewSpe
         ...(open
             ? [{ key: "next", icon: "next-step" as const, title: "Next work item", note: "A new workspace on the same folders", onClick: () => onNextItem(workspace) }]
             : []),
-        ...(schedules?.on && (open || schedules.schedules.length)
+        ...(schedules && (open || schedules.schedules.length)
             ? [{ key: "schedules", icon: "hourglass" as const, title: "Schedules", note: schedulesNote(schedules.schedules, now), onClick: () => setSchedulesOpen(true) }]
             : [])
     ];

@@ -5,7 +5,7 @@ import { logger } from "../../core/logging/logger";
 /*
  * A notice from the computer itself, for when no Eesha Code tab is open
  * to show one: a wakeup's turn ended, or the agent asks something, and
- * the browser is closed. Only with the `backgroundTasks` feature flag on.
+ * the browser is closed.
  *
  * Windows: a toast, shown by Windows PowerShell (WinRT types load only in
  * Windows PowerShell 5.1, not in PowerShell 7) under PowerShell's own app

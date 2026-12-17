@@ -69,8 +69,8 @@ export const NO_FOLDER_NOTE = "This session has no folder on disk. Do not create
     + "You may still read the files given to you in a message.";
 
 /**
- * What a session is told about background work, with the
- * `backgroundTasks` flag on - see `server/background`. The AI decides
+ * What a session is told about background work - see
+ * `server/background`. The AI decides
  * for itself when a command goes to the background; this says when it
  * should. Only when waiting is not an option: a job's end comes back as
  * a new message, and on Copilot and Kiro each message costs the person

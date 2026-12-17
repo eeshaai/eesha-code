@@ -21,7 +21,7 @@ export function useRunState(props: SddViewProps) {
     const {
         specStages, documents, requestDocument, saveDocument, gate, decide, isRunning, title, startPhase, startTasks, runCommand,
         runWorkflow, workflows, queuedTasks, waitingTasks, markDone, openSession, taskSessions, openFile, logsByTask, taskStatuses,
-        stopPhase, sessionCost, docDiff, stopAfterCurrent, setStopAfterCurrent, nextSessionAt, runningCommands, stopCommand, nextSessionIn,
+        stopPhase, sessionCost, stopAfterCurrent, setStopAfterCurrent, nextSessionAt, runningCommands, stopCommand, nextSessionIn,
         setNextSessionIn, notes, saveNotes, baselines, requestBaseline, problems, notesToChat, pluginApps, pluginSandboxed, pluginBridge,
         sessionRuns, sessionLines, requestSessionLines, widths, saveWidths, position, selectedName, setSelectedName, chosen, executionLens,
         landed, selected, docStage, artifact, content, busy, draftingStage, current, promptPath, promptText, tab, setTab, nextTab,
@@ -57,7 +57,7 @@ export function useRunState(props: SddViewProps) {
         props, specStages, documents, requestDocument, saveDocument, gate, decide, isRunning, title,
         startPhase, startTasks, runCommand, runWorkflow, workflows, queuedTasks, waitingTasks,
         markDone, openSession, taskSessions, openFile, logsByTask, taskStatuses, stopPhase,
-        sessionCost, docDiff, stopAfterCurrent, setStopAfterCurrent, nextSessionAt, runningCommands, stopCommand,
+        sessionCost, stopAfterCurrent, setStopAfterCurrent, nextSessionAt, runningCommands, stopCommand,
         nextSessionIn, setNextSessionIn, notes, saveNotes,
         baselines, requestBaseline, notesToChat,
         problems, pluginApps, pluginSandboxed, pluginBridge,

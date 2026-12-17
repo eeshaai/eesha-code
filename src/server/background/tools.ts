@@ -7,11 +7,8 @@ import { jobOutput, listJobs, startJob, stopJob } from "./jobs";
  * The AI's background tools: the list it is given, one call, and the limits on how much it may start.
  */
 
-/** The tools, with the flag on. None with it off. */
+/** The tools. */
 export function tools(background: Background): BackgroundTool[] {
-
-    if (!background.deps.on())
-        return [];
 
     const shell = background.deps.shell();
 
@@ -80,9 +77,6 @@ export function tools(background: Background): BackgroundTool[] {
 
 /** One tool call from a chat's session. */
 export async function call(background: Background, name: string, args: unknown, caller: BackgroundCaller): Promise<{ text: string; isError?: boolean }> {
-
-    if (!background.deps.on())
-        return { text: "Background work is off in Eesha Code (the backgroundTasks feature flag).", isError: true };
 
     if (caller.unattended)
         return { text: "Refused: this session is a variant of an evaluation, which runs with nobody to answer it. It cannot set wakeups or start jobs.", isError: true };

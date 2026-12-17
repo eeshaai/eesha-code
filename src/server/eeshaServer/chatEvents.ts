@@ -75,9 +75,9 @@ export function notify(server: EeshaServer, chat: ChatController, notice: ChatNo
         server.toAll(message);
 
     // No tab open at all - the browser is closed - so nobody sees the
-    // page's notice. With background work on, a turn can start with
-    // nobody there: the computer says it instead.
-    if (server.backgroundFlag && !server.tabs.size && (notice.kind === "ended" || notice.kind === "asked"))
+    // page's notice. Background work can start a turn with nobody
+    // there: the computer says it instead.
+    if (!server.tabs.size && (notice.kind === "ended" || notice.kind === "asked"))
         desktopNotice(
             notice.kind === "asked" ? `Eesha Code: ${chat.title()} needs you` : `Eesha Code: ${chat.title()} ${notice.outcome === "failed" ? "failed" : "finished"}`,
             notice.kind === "asked" ? notice.text : "Open Eesha Code to see what it did.");

@@ -501,15 +501,6 @@ export type SddViewProps = Pick<TemplateRunViewProps,
          */
         sessionCost?: boolean;
 
-        /**
-         * The `docDiff` feature flag: whether the Doc tab offers "What
-         * changed", and the red-and-green view behind it. Off - the
-         * default, and what a surface that passes nothing gets - the
-         * document is read as it stands, and nothing marks what the last
-         * run changed.
-         */
-        docDiff?: boolean;
-
         /** The whole set, rewritten. There are few of them; a partial update would need a merge. */
         saveNotes(notes: ReviewNote[]): void;
 

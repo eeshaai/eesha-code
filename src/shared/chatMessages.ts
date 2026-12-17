@@ -235,8 +235,8 @@ export type ToChatHost =
 
 /**
  * One line of the strip above the message box: a wakeup of this chat
- * that is waiting, or a job of it that is running. Only with the
- * `backgroundTasks` feature flag on - see `server/background`.
+ * that is waiting, or a job of it that is running - see
+ * `server/background`.
  */
 export interface BackgroundItem {
 

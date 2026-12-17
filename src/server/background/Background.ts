@@ -15,8 +15,7 @@ export { dueTime, whenText, stampText, spanText, lastLines, withOldNews, wakeupT
 
 /*
  * Background work: a chat woken later, and commands that run on after
- * the turn that started them. Only with the `backgroundTasks` feature
- * flag on.
+ * the turn that started them.
  *
  * Three ways a chat or a workspace gets a message nobody typed just then:
  *
@@ -110,9 +109,6 @@ export interface BackgroundDeps {
     /** ~/.eesha/background.json */
     file: string;
 
-    /** The `backgroundTasks` feature flag. */
-    on(): boolean;
-
     /** `eesha.askBeforeWakeups` - see settings.ts. */
     askFirst(): boolean;
 
@@ -159,11 +155,11 @@ interface Running {
     bytes: number;
 
     /**
-     * Who or what stopped it: then its end wakes nobody. "flagOff": the
-     * feature flag was turned off. "wentBack": the chat went back to
-     * before the message it was started after. "deleted": its chat was.
+     * Who or what stopped it: then its end wakes nobody. "wentBack": the
+     * chat went back to before the message it was started after.
+     * "deleted": its chat was.
      */
-    stoppedBy?: "the AI" | "you" | "flagOff" | "wentBack" | "deleted";
+    stoppedBy?: "the AI" | "you" | "wentBack" | "deleted";
 }
 
 /** The line a stopped job leaves in its chat. Nothing: its chat was deleted. */
@@ -172,7 +168,6 @@ export function stoppedText(job: JobRecord, by: NonNullable<Running["stoppedBy"]
     switch (by) {
 
         case "deleted": return undefined;
-        case "flagOff": return `Background job "${job.name}" stopped after ${ran}: background work was turned off (the backgroundTasks feature flag).`;
         case "wentBack": return `Background job "${job.name}" stopped after ${ran}: it was started after the message you went back to.`;
         default: return `Background job "${job.name}" stopped by ${by} after ${ran}.`;
     }
@@ -235,19 +230,8 @@ export class Background {
         tick(this);
     }
 
-    /**
-     * The flag or the settings changed, or a chat's turn is over: what is
-     * due is looked at again. With the flag off, the jobs still running
-     * stop: nothing could show them or stop them any more.
-     */
+    /** A chat's turn is over: what is due is looked at again. */
     refresh(): void {
-
-        if (!this.deps.on())
-            for (const [id, running] of [...this.running]) {
-
-                running.stoppedBy = "flagOff";
-                this.runs.stop(id, running.runId);
-            }
 
         tick(this);
     }

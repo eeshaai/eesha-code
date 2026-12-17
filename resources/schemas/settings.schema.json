@@ -286,7 +286,7 @@
         "askBeforeWakeups": {
           "type": "boolean",
           "default": false,
-          "description": "Only with the backgroundTasks feature flag on. False: the AI sets a wakeup with no question asked; the chat shows a line, and the strip above the message box has Cancel. True: each wakeup the AI sets is asked first in the tab showing the chat, and refused when no tab shows it. Default: false."
+          "description": "False: the AI sets a wakeup with no question asked; the chat shows a line, and the strip above the message box has Cancel. True: each wakeup the AI sets is asked first in the tab showing the chat, and refused when no tab shows it. Default: false."
         },
         "runtimes": {
           "type": "object",
@@ -399,11 +399,6 @@
           "description": "Show what a session cost in money - dollars, or another currency an ACP agent names - in the usage card above the compose box, for the last turn, this session, this phase and this whole spec. Copilot's credits and premium requests are an allowance rather than a sum you are charged, so they show either way and this flag does not hide them. Off, a Claude session's card shows the context window and the tokens each model read and wrote, and no money. The figures are recorded either way, so turning this on shows the whole history back. Default: false.",
           "default": false
         },
-        "docDiff": {
-          "type": "boolean",
-          "description": "Offer a \"What changed\" button on a spec document. It shows the document as a before and after - what went away in red, what arrived in green, everything that stayed as it is - with only the words that differ picked out inside a paragraph that was reworded. The comparison is against a copy of the document taken just before that phase last ran, kept in your profile; git is not involved. Off, the button is not offered and nothing else marks what changed. Default: true.",
-          "default": true
-        },
         "steering": {
           "type": "boolean",
           "description": "Hand the project's steering files to AI chats: .md files anywhere in the chat's folders whose header has 'inclusion:'. 'always' files go on the first message of every new chat, 'fileMatch' files on an SDD implement wave whose Files: lines match the pattern, files with 'tags:' through a 'steering' tool the AI calls by tag, and 'manual' files when you type @name in a compose box. Off, no file is looked for and no chat gets the tool. Default: false.",
@@ -414,16 +409,6 @@
           "description": "Record only Copilot's credits for what a call charged, and leave out its premium requests. Copilot reports both whatever your plan is, so one of them is always a unit you are not billed in. Calls made while this is on lose the premium-request figure; older runs keep what they recorded. Default: true.",
           "default": true
         },
-        "evals": {
-          "type": "boolean",
-          "description": "Offer the Evaluator page. It sends one message to up to six variants - a runtime, a model and a little setup each - and shows their chats side by side, with a report of each one's time, cost and tool calls. Each variant works in its own copy of the folder under ~/.eesha/evals, and nobody is asked: every tool call inside the copy runs, and one outside it is refused. Off, the page's link is hidden and its requests are refused; evaluations already made stay on disk. Default: false.",
-          "default": false
-        },
-        "backgroundTasks": {
-          "type": "boolean",
-          "description": "Background work. The AI gets tools to wake its own chat later with a message it writes (a wakeup), and to run a command in the background that wakes the chat when the command ends (a job). A workspace page gets a Schedules card: on the days and at the time you set, a new session starts in the workspace with your message. Wakeups and schedules fire only while the Eesha Code server runs; one that was due while it was off fires once when it starts. Off, the AI gets none of these tools and nothing fires; what was saved stays in ~/.eesha/background.json. Default: false.",
-          "default": false
-        },
         "fakeRuntime": {
           "type": "boolean",
           "description": "Offer a fake runtime that calls no model and costs nothing. It writes sample drafts, asks one question and ticks tasks. For testing only. On, \"fake\" is added to the runtimes the pickers offer. Default: false.",
@@ -433,6 +418,18 @@
           "type": "boolean",
           "description": "Talk ACP v2 to ACP agents that speak it (claude-agent-acp does). v2 is a preview that the ACP SDK says can change in any release. Other agents, and reopened chats, stay on ACP v1. For testing only. Default: false.",
           "default": false
+        },
+        "docDiff": {
+          "type": "boolean",
+          "deprecationMessage": "Retired: the \"What changed\" button on a spec document is always offered now. Eesha Code reads this line as nothing - you can delete it."
+        },
+        "evals": {
+          "type": "boolean",
+          "deprecationMessage": "Retired: the Evaluator page is always on now. Eesha Code reads this line as nothing - you can delete it."
+        },
+        "backgroundTasks": {
+          "type": "boolean",
+          "deprecationMessage": "Retired: background work (wakeups, background jobs and schedules) is always on now. Eesha Code reads this line as nothing - you can delete it."
         },
         "phase2": {
           "type": "boolean",

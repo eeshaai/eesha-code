@@ -12,7 +12,7 @@ import { recordMade } from "../sessionMade";
 import { recentFolders } from "../sessions";
 import { readWorkspaces, renameHiddenMachine } from "../workspaces";
 import { serverSettingsFrom } from "../settings";
-import { addHook, addMachine, addRuntime, backgroundOn, changeSettings, editMachine, evalsOn, freePort, hooksInForce, type NewHook, type NewMachine, type NewRuntime, removeHook, removeMachine, removeRuntime, saveSettingsText, settingsView } from "../settingsPage";
+import { addHook, addMachine, addRuntime, changeSettings, editMachine, freePort, hooksInForce, type NewHook, type NewMachine, type NewRuntime, removeHook, removeMachine, removeRuntime, saveSettingsText, settingsView } from "../settingsPage";
 import { emptyTrash, removeOrphanScratch } from "../storage";
 import { buildFromSource, checkForUpdate, installKind, isVersion, noteRebuilt, startUpgradeHelper } from "../update";
 import type { EeshaServer } from "../EeshaServer";
@@ -436,25 +436,8 @@ export function settingsWritten(server: EeshaServer): void {
         server.toAll({ type: "eesha.fontSize", fontSize });
     }
 
-    // The Evaluator's link shows from the next page load.
-    void evalsOn().then(on => { server.evals = on; });
-
     // The hooks hold from the next tool call, in running sessions too.
     void hooksInForce().then(hooks => { server.hookList = hooks; });
-
-    // Background work: what is due is looked at again, and the strips
-    // on screen are drawn again - empty with the flag off.
-    void backgroundOn().then(on => {
-
-        server.backgroundFlag = on;
-        server.background.refresh();
-
-        for (const entry of server.chats)
-            if (entry.tab)
-                entry.controller.postBackground();
-
-        server.toAll({ type: "eesha.listChanged" });
-    });
 
     for (const entry of server.chats)
         if (entry.tab)

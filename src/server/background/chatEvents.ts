@@ -16,9 +16,6 @@ import { spanText, whenText } from "./texts";
 /** What the strip above a chat's message box shows: its AI wakeups waiting, then its jobs running. */
 export function items(background: Background, chatId: string): BackgroundItem[] {
 
-    if (!background.deps.on())
-        return [];
-
     const wakeups = background.state.wakeups
         .filter(one => one.chatId === chatId && one.from === "ai")
         .sort((left, right) => left.due - right.due)
@@ -33,9 +30,6 @@ export function items(background: Background, chatId: string): BackgroundItem[] 
 
 /** For the session list: when a chat's next wakeup is due, and how many jobs run in it. Nothing: neither. */
 export function later(background: Background, chatId: string): { next?: number; jobs: number } | undefined {
-
-    if (!background.deps.on())
-        return undefined;
 
     const dues = background.state.wakeups.filter(one => one.chatId === chatId && one.from === "ai").map(one => one.due);
     const jobs = background.state.jobs.filter(one => one.chatId === chatId).length;
@@ -130,12 +124,9 @@ export function personSent(background: Background, chatId: string): void {
  * is out in the chat: its jobs running and its AI wakeups waiting. So
  * the AI knows of them even after its conversation was compacted, and
  * can stop or cancel what the message makes useless. Nothing: none is
- * out, or the flag is off.
+ * out.
  */
 export function outLine(background: Background, chatId: string): string | undefined {
-
-    if (!background.deps.on())
-        return undefined;
 
     const now = background.now();
 

@@ -74,8 +74,7 @@ export interface ChatRow {
 
     /**
      * Background work waits in it: when its next wakeup is due (epoch
-     * ms), and how many jobs run in it. Only with the `backgroundTasks`
-     * feature flag on. The list's Waiting group shows it.
+     * ms), and how many jobs run in it. The list's Waiting group shows it.
      */
     later?: { next?: number; jobs: number };
 

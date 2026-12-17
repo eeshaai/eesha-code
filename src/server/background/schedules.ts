@@ -18,10 +18,10 @@ export function schedules(background: Background, workspace: string): Schedule[]
     return background.state.schedules.filter(one => one.workspace === workspace).map(one => ({ ...one, days: [...one.days] }));
 }
 
-/** When a schedule runs next. Nothing: it is off, or the flag is. */
+/** When a schedule runs next. Nothing: it is off. */
 export function nextOf(background: Background, schedule: Schedule): number | undefined {
 
-    return schedule.on && background.deps.on() ? nextRun(schedule, Math.max(background.now(), schedule.madeAt)) : undefined;
+    return schedule.on ? nextRun(schedule, Math.max(background.now(), schedule.madeAt)) : undefined;
 }
 
 /** Adds a schedule, or replaces the one with its id. Checked by the caller. */

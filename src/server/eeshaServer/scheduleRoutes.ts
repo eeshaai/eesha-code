@@ -33,15 +33,11 @@ export async function scheduleRoutes(server: EeshaServer, response: http.ServerR
             const key = typeof body.workspace === "string" ? body.workspace : "";
 
             return sendJson(response, 200, {
-                on: server.backgroundFlag,
                 schedules: server.background.schedules(key).map(one => scheduleView(one, server.background.nextOf(one)))
             });
         }
 
         case API.saveSchedule: {
-
-            if (!server.backgroundFlag)
-                return sendJson(response, 409, { problem: "Background work is off (the backgroundTasks feature flag)." });
 
             const workspace = typeof body.workspace === "string" ? workspaceByKey(server.store, body.workspace) : undefined;
 
@@ -68,9 +64,6 @@ export async function scheduleRoutes(server: EeshaServer, response: http.ServerR
                 : sendJson(response, 404, { problem: "That schedule is not here any more." });
 
         case API.runSchedule: {
-
-            if (!server.backgroundFlag)
-                return sendJson(response, 409, { problem: "Background work is off (the backgroundTasks feature flag)." });
 
             const ran = await server.background.runScheduleNow(typeof body.id === "string" ? body.id : "");
 

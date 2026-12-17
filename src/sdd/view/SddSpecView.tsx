@@ -103,14 +103,6 @@ export default function SddSpecView() {
     const [sessionCost, setSessionCost] = useState(false);
 
     /**
-     * The `docDiff` feature flag - whether the Doc tab offers "What
-     * changed". False until the host says otherwise, like every flag
-     * here, so the button never appears for a moment before the answer
-     * arrives and then vanishes.
-     */
-    const [docDiff, setDocDiff] = useState(false);
-
-    /**
      * Each document's previous version. `null` means the host has no
      * version on record; an absent key means the view has not asked yet.
      */
@@ -276,10 +268,8 @@ export default function SddSpecView() {
 
             // Off until the host says otherwise, so a card drawn before
             // this lands never shows money the reader has not asked for.
-            else if (message.type === "features") {
+            else if (message.type === "features")
                 setSessionCost(message.sessionCost);
-                setDocDiff(message.docDiff);
-            }
 
             else if (message.type === "notes")
                 setNotes(message.notes);
@@ -361,7 +351,6 @@ export default function SddSpecView() {
             openFile={path => host.postMessage({ type: "open", path })}
             notes={notes}
             sessionCost={sessionCost}
-            docDiff={docDiff}
 
             // Optimistic, then corrected: the host echoes what it wrote,
             // so a failed write shows as the note reverting.

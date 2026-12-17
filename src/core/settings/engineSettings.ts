@@ -189,15 +189,6 @@ export const FEATURE_FLAGS = {
     sessionCost: "Show what a session cost in money, not just in credits, in the usage card.",
 
     /**
-     * The "What changed" button on a spec document, and the red-and-green
-     * view behind it.
-     *
-     * On by default. Off, the button is not offered and the document is
-     * read as it stands.
-     */
-    docDiff: "Offer \"What changed\" on a spec document - the last run's changes in red and green.",
-
-    /**
      * Steering files: `.md` files whose header says `inclusion:`, handed
      * to AI chats - `always` on every new chat, `fileMatch` on an SDD
      * implement wave whose `Files:` lines match, tagged ones through the
@@ -222,17 +213,6 @@ export const FEATURE_FLAGS = {
     hideCopilotPremiumRequests: "Record only Copilot's credits, not its premium requests, for what a call charged.",
 
     /**
-     * The Evaluator page. It sends one message to up to six variants
-     * - a runtime, a model and a little setup each - and shows their
-     * chats side by side, with a report of each one's numbers. Each
-     * variant works in its own copy of the folder, with nobody asked.
-     *
-     * Off by default. Off, the page's link is hidden and its requests
-     * are refused. Evaluations already made stay on disk.
-     */
-    evals: "Offer the Evaluator page, which sends one message to up to six runtimes or models at once, each in its own copy of the folder, and shows their chats side by side with a report of time, cost and tool calls.",
-
-    /**
      * The fake runtime - see `FakeProvider`. It calls no model and costs
      * nothing: it writes sample drafts, asks one question, and ticks
      * the tasks handed to it. For tests and for trying SDD by hand.
@@ -241,19 +221,6 @@ export const FEATURE_FLAGS = {
      * offer.
      */
     fakeRuntime: "Offer a fake runtime that calls no model and costs nothing. It writes sample drafts, asks one question and ticks tasks. For testing only.",
-
-    /**
-     * Background work - see `server/background`. The AI gets tools to
-     * wake its own chat later (a wakeup) and to run a command in the
-     * background that wakes the chat when it ends (a job). A workspace
-     * gets repeating schedules: on the days and at the time set, a new
-     * session starts in it with the message set.
-     *
-     * Off by default. Off, the AI gets none of these tools, no wakeup
-     * or schedule fires, and the workspace page shows no Schedules card.
-     * What is saved stays in ~/.eesha/background.json.
-     */
-    backgroundTasks: "Let the AI wake its chat later or when a background command ends, and let a workspace run a message on a schedule.",
 
     /**
      * ACP v2 with an ACP agent that speaks it - see
@@ -278,7 +245,7 @@ export type FeatureFlags = { -readonly [Flag in keyof typeof FEATURE_FLAGS]: boo
  * work and the switch is kept only so somebody can go back. Everything
  * not named here is off until a profile says otherwise.
  */
-const FEATURES_ON_BY_DEFAULT: readonly (keyof FeatureFlags)[] = ["docDiff", "hideCopilotPremiumRequests"];
+const FEATURES_ON_BY_DEFAULT: readonly (keyof FeatureFlags)[] = ["hideCopilotPremiumRequests"];
 
 /**
  * What a file that declares no `features` means: every flag at its own
