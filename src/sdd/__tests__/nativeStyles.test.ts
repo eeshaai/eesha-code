@@ -65,6 +65,12 @@ describe("parsing a native style", () => {
         expect(pipeline(speckit, "feature").map(stage => stage.id)).toEqual(["specify", "plan", "tasks", "implement"]);
     });
 
+    it("has a bug fix kind for Kiro, which starts with bugfix.md", () => {
+
+        expect(pipeline(kiro, "bugfix").map(stage => stage.id)).toEqual(["bugfix", "design", "tasks", "implement"]);
+        expect(pipeline(kiro, "bugfix")[0].produces).toEqual(["bugfix.md"]);
+    });
+
     it("attaches no instruction file to any stage", () => {
 
         expect(kiro.stages.every(stage => stage.instructions === undefined)).toBe(true);
@@ -132,7 +138,7 @@ describe("a native phase's message", () => {
 
         const request = await assemble(input({ stageId: "requirements", contents: [], note: "Limit **failed** logins." }), empty);
 
-        expect(request.prompt).toMatch(/^Start a new spec called "rate-limits"\. Create the \.kiro\/specs\/rate-limits\/ directory/);
+        expect(request.prompt).toMatch(/^Start a new feature spec called "rate-limits"\. Create the \.kiro\/specs\/rate-limits\/ directory/);
         expect(request.prompt.trimEnd().endsWith("\n\nLimit **failed** logins.")).toBe(true);
     });
 
@@ -189,6 +195,90 @@ describe("a native phase's message", () => {
     });
 });
 
+describe("a Kiro bug fix", () => {
+
+    const bug = (over: Partial<PhaseInput>) => input({ specDir: ".kiro/specs/wrong-total", specType: "bugfix", ...over });
+
+    it("starts with the bug analysis, in Kiro's Bug Fix mode", async () => {
+
+        const request = await assemble(bug({ stageId: "bugfix", contents: [".config.kiro"], note: "The total ignores the discount." }), empty);
+
+        expect(request.prompt).toMatch(/^Start a new bugfix spec called "wrong-total"\./);
+        expect(request.prompt).toContain("Write only bugfix.md");
+        expect(request.prompt.trimEnd().endsWith("\n\nThe total ignores the discount.")).toBe(true);
+        expect(request.targets).toEqual([".kiro/specs/wrong-total/bugfix.md"]);
+        expect(request.refuseWrites).toEqual([".kiro/specs/wrong-total/design.md", ".kiro/specs/wrong-total/tasks.md"]);
+        expect(request.ai.args.agentMode).toBe("bug-fix");
+    });
+
+    it("writes its design from the bug analysis, which it may not change", async () => {
+
+        const request = await assemble(bug({ stageId: "design", contents: ["bugfix.md"] }), empty);
+
+        expect(request.prompt).toContain("The existing documents are: bugfix.md.");
+        expect(request.refuseWrites).toEqual([".kiro/specs/wrong-total/bugfix.md", ".kiro/specs/wrong-total/tasks.md"]);
+        expect(request.ai.args.agentMode).toBe("spec");
+    });
+});
+
+describe("a Kiro feature, design first", () => {
+
+    const first = (over: Partial<PhaseInput>) => input({ specType: "design-first", ...over });
+
+    it("starts with the design", async () => {
+
+        expect(pipeline(kiro, "design-first").map(stage => stage.label)).toEqual(["Design", "Requirements", "Tasks", "Implementation"]);
+
+        const request = await assemble(first({ stageId: "design-first", contents: [".config.kiro"] }), empty);
+
+        expect(request.prompt).toContain("with the design-first workflow");
+        expect(request.targets).toEqual([".kiro/specs/rate-limits/design.md"]);
+        expect(request.refuseWrites).toEqual([".kiro/specs/rate-limits/requirements.md", ".kiro/specs/rate-limits/tasks.md"]);
+        expect(request.ai.args.agentMode).toBe("spec");
+    });
+
+    it("writes the requirements from the design, and may change the design then", async () => {
+
+        const request = await assemble(first({ stageId: "requirements-from-design", contents: ["design.md"] }), empty);
+
+        expect(request.prompt).toContain("The existing documents are: design.md.");
+        expect(request.context).toEqual([".kiro/specs/rate-limits/design.md"]);
+        expect(request.refuseWrites).toEqual([".kiro/specs/rate-limits/tasks.md"]);
+    });
+
+    it("has nothing to revise in the requirements while only the design is there", async () => {
+
+        await expect(assemble(first({ stageId: "requirements-from-design", contents: ["design.md"], revise: true, note: "x" }), empty))
+            .rejects.toThrow(/nothing to revise/);
+    });
+});
+
+describe("a Kiro quick spec", () => {
+
+    const quick = (over: Partial<PhaseInput>) => input({ specType: "quick-spec", ...over });
+
+    it("writes all three documents in one phase, in Kiro's Quick Spec mode", async () => {
+
+        const request = await assemble(quick({ stageId: "quick-spec", contents: [".config.kiro"] }), empty);
+
+        expect(request.targets).toEqual(["requirements.md", "design.md", "tasks.md"].map(one => `.kiro/specs/rate-limits/${one}`));
+        expect(request.refuseWrites).toBeUndefined();
+        expect(request.ai.args.agentMode).toBe("quick-spec");
+    });
+
+    it("lets Kiro tick its boxes while implementing, and nothing else of the spec", async () => {
+
+        const request = await assemble(quick({
+            stageId: "implement",
+            contents: ["requirements.md", "design.md", "tasks.md"],
+            tasks: [{ id: "1.1", text: "Add the counter" }]
+        }), empty);
+
+        expect([...new Set(request.refuseWrites)].sort()).toEqual([".kiro/specs/rate-limits/design.md", ".kiro/specs/rate-limits/requirements.md"]);
+        expect(request.ai.args.agentMode).toBe("spec");
+    });
+});
+
 describe("the runtime a Kiro phase runs on", () => {
 
     it("is Kiro in Spec mode, whatever the compose box picked", async () => {
@@ -238,6 +328,81 @@ describe("finding native specs", () => {
 
         expect(found.map(one => [one.name, one.detection.style, one.state?.next?.id]))
             .toEqual([["just-made", "kiro", "requirements"], ["rate-limits", "kiro", "design"]]);
+    });
+
+    it("reads a Kiro spec's kind from its .config.kiro, or from its first document", async () => {
+
+        const configs: Record<string, string> = {
+            "just-made": '{ "specType": "bugfix" }',
+            "a-feature": '{ "specType": "feature" }',
+            "broken": "{ not json",
+            "newer": '{ "specType": "something-new" }'
+        };
+
+        const found = await discover(
+            { config, styles: [kiro], root: "/repo/.kiro/specs", label: ".kiro/specs", owner: "kiro" },
+            {
+                ...files({
+                    "a-feature": [".config.kiro", "requirements.md"],
+                    "broken": [".config.kiro", "bugfix.md"],
+                    "just-made": [".config.kiro"],
+                    "newer": [".config.kiro"],
+                    "no-config": ["bugfix.md"]
+                }),
+                read: async (name, file) => file === ".config.kiro" ? configs[name] : undefined
+            });
+
+        expect(found.map(one => [one.name, one.specType, one.state?.next?.id])).toEqual([
+            ["a-feature", "feature", "design"],
+            ["broken", "bugfix", "design"],
+            ["just-made", "bugfix", "bugfix"],
+            ["newer", "feature", "requirements"],
+            ["no-config", "bugfix", "design"]
+        ]);
+    });
+
+    it("reads design first and quick specs from the workflow in .config.kiro", async () => {
+
+        const config3 = (workflowType: string) => JSON.stringify({ specId: "1", workflowType, specType: "feature" });
+
+        const configs: Record<string, string> = {
+            "a-design": config3("design-first"),
+            "b-half": config3("design-first"),
+            "c-quick": config3("fast-task"),
+            "d-quick-half": config3("fast-task"),
+            "e-quick-done": config3("fast-task"),
+            "f-verify": config3("verify-first"),
+            "g-usual": config3("requirements-first")
+        };
+
+        const found = await discover(
+            { config, styles: [kiro], root: "/repo/.kiro/specs", label: ".kiro/specs", owner: "kiro" },
+            {
+                ...files({
+                    "a-design": [".config.kiro"],
+                    "b-half": [".config.kiro", "design.md"],
+                    "c-quick": [".config.kiro"],
+                    "d-quick-half": [".config.kiro", "requirements.md"],
+                    "e-quick-done": [".config.kiro", "requirements.md", "design.md", "tasks.md"],
+                    "f-verify": [".config.kiro", "requirements.md"],
+                    "g-usual": [".config.kiro", "requirements.md"],
+                    "h-no-config": ["design.md"],
+                    "i-no-config-bug": ["bugfix.md", "design.md"]
+                }),
+                read: async (name, file) => file === ".config.kiro" ? configs[name] : undefined
+            });
+
+        expect(found.map(one => [one.name, one.specType, one.state?.next?.id])).toEqual([
+            ["a-design", "design-first", "design-first"],
+            ["b-half", "design-first", "requirements-from-design"],
+            ["c-quick", "quick-spec", "quick-spec"],
+            ["d-quick-half", "quick-spec", "quick-spec"],
+            ["e-quick-done", "quick-spec", "implement"],
+            ["f-verify", "feature", "design"],
+            ["g-usual", "feature", "design"],
+            ["h-no-config", "design-first", "requirements-from-design"],
+            ["i-no-config-bug", "bugfix", "tasks"]
+        ]);
     });
 
     it("counts a Spec Kit folder only once it holds one of its documents", async () => {

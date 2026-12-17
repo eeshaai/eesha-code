@@ -42,9 +42,13 @@ export interface SpecSource {
     stop(place: SddPlace, spec: string): boolean;
 }
 
-/** A written document of a spec: the phase that writes it, and the file. */
+/** A written document of a spec: the name it is typed by, and the file. */
 interface SpecDocument {
 
+    /**
+     * The phase that writes it. For a Kiro spec the file's own name:
+     * `requirements`, also when the Quick spec phase wrote it.
+     */
     stage: string;
 
     label: string;
@@ -59,7 +63,11 @@ function documentsOf(spec: DiscoveredSpec): SpecDocument[] {
         const artifact = isTerminal(state.stage) ? undefined : state.stage.produces[0];
         const file = artifact ? path.join(spec.folder, artifact) : undefined;
 
-        return file && fs.existsSync(file) ? [{ stage: state.stage.id, label: state.stage.label, file }] : [];
+        return file && fs.existsSync(file) ? [{
+            stage: spec.detection.style === "kiro" ? path.basename(file, ".md") : state.stage.id,
+            label: state.stage.label,
+            file
+        }] : [];
     });
 }
 

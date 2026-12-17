@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-    anchorId, anchorsByLine, parseRefLabel, parseRefLink, requirementAnchors, requirementPreviews, resolveRef
+    anchorId, anchorsByLine, parseRefLabel, parseRefLink, requirementAnchors, requirementPreviews, resolveRef, stageFor
 } from "../specRefs";
 
 const REQUIREMENTS = [
@@ -582,5 +582,26 @@ describe("where a document may declare an id", () => {
 
         expect(requirementPreviews(REQUIREMENTS).map(one => one.id))
             .toEqual(["1", "1.1", "1.2", "2", "2.1"]);
+    });
+});
+
+describe("the stage a reference names", () => {
+
+    const quick = [
+        { name: "quick-spec", artifact: "D:\\repo\\.kiro\\specs\\x\\requirements.md" },
+        { name: "design", artifact: "/repo/.kiro/specs/x/design.md" },
+        { name: "implement" }
+    ];
+
+    it("is found by its document when no stage has that name", () => {
+
+        expect(stageFor(quick, "requirement")?.name).toBe("quick-spec");
+        expect(stageFor(quick, "design")?.name).toBe("design");
+        expect(stageFor(quick, "implement")).toBeUndefined();
+    });
+
+    it("is found by name first", () => {
+
+        expect(stageFor([{ name: "notes", artifact: "/x/design.md" }, { name: "design", artifact: "/x/plan.md" }], "design")?.name).toBe("design");
     });
 });

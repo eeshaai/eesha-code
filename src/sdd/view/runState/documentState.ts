@@ -1,7 +1,7 @@
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { diffBlocks } from "../../../view/diff/blockDiff";
 import { splitFrontmatter } from "../docBody";
-import { RequirementPreview, anchorsByLine, matchesTarget, parseRefLink, requirementAnchors, requirementPreviews, resolveRef } from "../specRefs";
+import { RequirementPreview, anchorsByLine, stageFor, parseRefLink, requirementAnchors, requirementPreviews, resolveRef } from "../specRefs";
 import { taskMarks } from "../taskMarks";
 import { parseTasks } from "../taskList";
 import { lensDocOf, Mark, sameMarks, samePath } from "../runViewHelpers";
@@ -548,7 +548,7 @@ export function useDocumentState(p: Pick<ReturnType<typeof useShownPhase>, "arti
 
         return taskMarks(body, docStage?.prefix, planText, target => "href" in target
             ? samePath(resolveRef(planArtifact, target.href), artifact)
-            : samePath(specStages.find(stage => stage.artifact !== undefined && matchesTarget(stage.name, target.noun))?.artifact, artifact));
+            : samePath(stageFor(specStages, target.noun)?.artifact, artifact));
 
     }, [artifact, planArtifact, planText, body, docStage?.prefix, specStages]);
 

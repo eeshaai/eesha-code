@@ -60,6 +60,12 @@ export interface RunEvent extends LogMeta {
     /** `end` only. */
     status?: string;
 
+    /**
+     * `start` only, in a spec's file: `text` is what the person typed for
+     * the phase's first draft, not a revise note. See `firstNote`.
+     */
+    first?: true;
+
     /** `start` only, in a spec's file: the phase chat the run is in - see `ChatSpecLink`. */
     chatId?: string;
 }

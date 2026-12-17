@@ -34,7 +34,11 @@ export async function nativeRequest(
 
     const stage = withSpec(found, input, undefined, style.id);
 
-    const exists = stage.produces.find(one => input.contents.includes(one));
+    // The phase's own document is the first it produces. Kiro's
+    // design-first Requirements also touches design.md, which is there
+    // before this phase has written anything.
+    const own = stage.produces[0];
+    const exists = input.contents.includes(own) ? own : undefined;
 
     if (input.revise && !exists)
         throw new Error(
@@ -52,7 +56,7 @@ export async function nativeRequest(
             if (input.contents.includes(file) && !documents.includes(file))
                 documents.push(file);
 
-    const reading = documents.filter(file => !stage.produces.includes(file));
+    const reading = documents.filter(file => file !== own);
 
     const template = input.revise ? stage.revise ?? NATIVE_REVISE : stage.command!;
 
@@ -83,11 +87,13 @@ ${note}` : rendered;
     const terminal = isTerminal(stage);
 
     // Every other phase's document. On the implement phase the plan is
-    // left writable: Kiro ticks its own boxes.
+    // left writable: Kiro ticks its own boxes. By file and not by phase,
+    // since two phases may write the same one (Kiro's Quick spec).
+    const writable = [...stage.produces, ...(terminal ? planStage?.produces ?? [] : [])];
+
     const refuse = stages
-        .filter(one => one.id !== stage.id && !(terminal && one.id === planStage?.id))
         .flatMap(one => one.produces)
-        .filter(file => !stage.produces.includes(file))
+        .filter(file => !writable.includes(file))
         .map(file => join(specDir, file));
 
     const context = reading.map(file => join(specDir, file));

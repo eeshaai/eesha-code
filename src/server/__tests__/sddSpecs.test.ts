@@ -34,7 +34,7 @@ const phase = vi.hoisted(() => ({
     end: undefined as undefined | ((outcome: { success: boolean; written: string[]; missing: string[] }) => void),
 
     /** What the last phase was started with - its request and the rest. */
-    input: undefined as undefined | { request: { prompt: string; stage: { id: string } } }
+    input: undefined as undefined | { request: { prompt: string; stage: { id: string }; ai: { args: Record<string, unknown> } } }
 }));
 
 vi.mock("../../sdd/phase/runPhase", async () => ({
@@ -277,6 +277,9 @@ describe("New spec", () => {
         const offers = await specs.offers(placeOf(workspace));
 
         expect(offers.native.map(one => one.id)).toEqual(["kiro", "speckit"]);
+        expect(offers.native[0]!.types.map(one => one.label)).toEqual(["Feature", "Bug fix", "Feature, design first", "Quick spec"]);
+        expect(offers.native[0]!.types[1]!.detail).toContain("starts Bug analysis");
+        expect(offers.native[1]!.types).toHaveLength(1);
         expect(offers.native[0]!.problem).toBeUndefined();
         expect(offers.native[0]!.root).toBe(path.join(main, ".kiro", "specs"));
         expect(offers.native[1]!.problem).toMatch(/specify init/);
@@ -286,7 +289,7 @@ describe("New spec", () => {
         expect((await specs.offers(placeOf(workspace))).native[1]!.problem).toBeUndefined();
     });
 
-    it("makes an empty Kiro spec, and starts Requirements with the description when the spec opens", async () => {
+    it("makes a Kiro spec with no document, and starts Requirements with the description when the spec opens", async () => {
 
         const key = workspaceKey(workspace);
 
@@ -296,7 +299,12 @@ describe("New spec", () => {
         expect(await specs.create({ workspace: key, styleId: "kiro", specTypeId: "", source: "manual", name: "rate-limits", text: "Limit failed logins." }))
             .toEqual({ name: "rate-limits" });
 
-        expect(fs.readdirSync(path.join(main, ".kiro", "specs", "rate-limits"))).toEqual([]);
+        // Only Kiro's own note of what kind of spec it is.
+        const folder = path.join(main, ".kiro", "specs", "rate-limits");
+
+        expect(fs.readdirSync(folder)).toEqual([".config.kiro"]);
+        expect(JSON.parse(fs.readFileSync(path.join(folder, ".config.kiro"), "utf8")))
+            .toEqual({ specId: expect.stringMatching(/^[0-9a-f-]{36}$/), workflowType: "requirements-first", specType: "feature" });
         expect((await specs.list(placeOf(workspace))).specs.map(one => [one.name, one.phase])).toEqual([["rate-limits", "requirements"]]);
 
         expect(await specs.open("tab-1", placeOf(workspace), "rate-limits")).toEqual({ ok: true });
@@ -306,8 +314,102 @@ describe("New spec", () => {
         await vi.waitFor(() => expect(phase.input).toBeDefined(), { timeout: 10_000 });
 
         expect(phase.input!.request.stage.id).toBe("requirements");
-        expect(phase.input!.request.prompt).toMatch(/^Start a new spec called "rate-limits"\./);
+        expect(phase.input!.request.prompt).toMatch(/^Start a new feature spec called "rate-limits"\./);
         expect(phase.input!.request.prompt).toContain("\n\nLimit failed logins.");
+
+        phaseEnds();
+        phase.input = undefined;
+    });
+
+    it("sends the description again when the first phase failed and is started again", async () => {
+
+        expect(await specs.create({ workspace: workspaceKey(workspace), styleId: "kiro", specTypeId: "quick-spec", source: "manual", name: "again", text: "Limit logins." }))
+            .toEqual({ name: "again" });
+
+        const started = async (): Promise<string> => {
+
+            await vi.waitFor(() => expect(phase.input).toBeDefined(), { timeout: 10_000 });
+
+            const { prompt } = phase.input!.request;
+
+            phase.input = undefined;
+
+            return prompt;
+        };
+
+        const failed = async () => {
+
+            phase.end?.({ success: false, written: [], missing: [] });
+
+            await vi.waitFor(() => expect([...specs.entries].every(one => !one.controller.busy)).toBe(true), { timeout: 10_000 });
+        };
+
+        const folder = path.join(main, ".kiro", "specs", "again");
+        const start = (note?: string) => specs.receive("tab-1", { type: "run", stageId: "quick-spec", ...(note ? { note } : {}) } as never);
+
+        await specs.open("tab-1", placeOf(workspace), "again");
+        expect(await started()).toContain("\n\nLimit logins.");
+        await failed();
+
+        // Twice, and with one of its three documents written.
+        fs.writeFileSync(path.join(folder, "requirements.md"), "# Requirements\n");
+        start();
+        expect(await started()).toContain("\n\nLimit logins.");
+        await failed();
+
+        // New text takes its place, from then on.
+        start("Limit sign-ups.");
+        const typed = await started();
+        expect(typed).toContain("\n\nLimit sign-ups.");
+        expect(typed).not.toContain("Limit logins.");
+        await failed();
+
+        start();
+        expect(await started()).toContain("\n\nLimit sign-ups.");
+        phaseEnds();
+    });
+
+    it("makes a Kiro bug fix, which starts with the bug analysis in Kiro's Bug Fix mode", async () => {
+
+        const ask = { workspace: workspaceKey(workspace), styleId: "kiro", source: "manual", name: "wrong-total", text: "The total ignores the discount." };
+
+        expect(await specs.create({ ...ask, specTypeId: "nonsense" })).toEqual({ problem: "Pick what kind of spec this is." });
+        expect(await specs.create({ ...ask, specTypeId: "bugfix" })).toEqual({ name: "wrong-total" });
+
+        expect((await specs.list(placeOf(workspace))).specs.map(one => [one.name, one.phase])).toEqual([["wrong-total", "bugfix"]]);
+
+        expect(await specs.open("tab-1", placeOf(workspace), "wrong-total")).toEqual({ ok: true });
+
+        await vi.waitFor(() => expect(phase.input).toBeDefined(), { timeout: 10_000 });
+
+        expect(phase.input!.request.stage.id).toBe("bugfix");
+        expect(phase.input!.request.prompt).toContain("\n\nThe total ignores the discount.");
+        expect(phase.input!.request.ai.args.agentMode).toBe("bug-fix");
+
+        phaseEnds();
+        phase.input = undefined;
+    });
+
+    it.each([
+        ["design-first", "design-first", "spec"],
+        ["quick-spec", "fast-task", "quick-spec"]
+    ])("makes a Kiro %s spec, with its workflow in Kiro's own file", async (kind, workflowType, mode) => {
+
+        const name = `a-${kind}`;
+
+        expect(await specs.create({ workspace: workspaceKey(workspace), styleId: "kiro", specTypeId: kind, source: "manual", name, text: "Limit logins." }))
+            .toEqual({ name });
+
+        expect(JSON.parse(fs.readFileSync(path.join(main, ".kiro", "specs", name, ".config.kiro"), "utf8")))
+            .toMatchObject({ workflowType, specType: "feature" });
+
+        expect(await specs.open("tab-1", placeOf(workspace), name)).toEqual({ ok: true });
+
+        await vi.waitFor(() => expect(phase.input).toBeDefined(), { timeout: 10_000 });
+
+        expect(phase.input!.request.stage.id).toBe(kind);
+        expect(phase.input!.request.prompt).toContain("\n\nLimit logins.");
+        expect(phase.input!.request.ai.args.agentMode).toBe(mode);
 
         phaseEnds();
         phase.input = undefined;

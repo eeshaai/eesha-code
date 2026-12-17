@@ -1,6 +1,6 @@
 import React from "react";
 import { Button, Checkbox, UiIcon } from "../../../view/ui";
-import { SpecRefLink as SpecRefLinkData, matchesTarget, parseRefLabel, parseRefLink, resolveRef } from "../specRefs";
+import { SpecRefLink as SpecRefLinkData, stageFor, parseRefLabel, parseRefLink, resolveRef } from "../specRefs";
 import { isTaskDone, pendingUnder, reposOf, SpecTask } from "../taskList";
 import { NEXT_TITLE, samePath, plainText, SpecRefLink } from "../runViewHelpers";
 import type { useBlockEditing } from "./blockEditing";
@@ -69,8 +69,7 @@ export function useCitationRenderers(p: Pick<ReturnType<typeof useBlockEditing>,
         if (!label)
             return plain;
 
-        const stage = specStages.find(candidate =>
-            candidate.artifact !== undefined && matchesTarget(candidate.name, label.target));
+        const stage = stageFor(specStages, label.target);
 
         // A noun naming no phase is left exactly as written. Plenty of
         // ordinary emphasis ends in a number - `**Wave 1**`, `**Task 2**`

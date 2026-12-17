@@ -1,12 +1,13 @@
 schema: 1
 id: kiro
 name: Kiro
-desc: Kiro's own spec process - requirements, design, tasks - with a new Kiro chat for each phase, in Kiro's Spec mode. Runs on Kiro only.
+desc: Kiro's own spec process, for a feature (requirements first, design first, or all documents in one go) or a bug fix, with a new Kiro chat for each phase. Runs on Kiro only.
 
 # Runs Kiro's own process, not Eesha's prompts: no Idea phase and no
 # instruction files. Each phase sends its `command:` below and nothing
 # else. The texts are the ones Kiro's own `/spec` command sends, with
 # one line added to each: write only this phase's document, then stop.
+# The first one also says which kind of spec it is.
 # A test on 2026-11-17 showed a "Continue" chat goes on to the next
 # document by itself without that line. The panel also refuses any
 # write to another phase's document, so Kiro is told no if it tries.
@@ -18,7 +19,7 @@ specsDir: .kiro/specs
 
 # Kiro's Spec mode only exists on Kiro, so these two win over the
 # runtime and mode picked in the compose box. The model you pick for
-# Kiro still applies.
+# Kiro still applies. Bug analysis and Quick spec have their own modes, below.
 ai:
   provider: kiro-cli
   agentMode: spec
@@ -30,14 +31,84 @@ specTypes:
   - id: feature
     label: Feature
     stages: [requirements, design, tasks, implement]
+  # New spec writes the picked kind into the spec's .config.kiro, the file
+  # Kiro reads the kind from, and a folder Kiro made is read by the same
+  # file. Eesha Code knows these four ids, so a copy of this style keeps them.
+  #
+  # Kiro has one more kind, Verify First. It is switched off in Kiro
+  # (3.11.1), so it is not here. A folder of that kind is read as a Feature.
+  - id: bugfix
+    label: Bug fix
+    stages: [bugfix, design, tasks, implement]
+  - id: design-first
+    label: Feature, design first
+    stages: [design-first, requirements-from-design, tasks, implement]
+  # The first phase writes all three documents. Design and Tasks are then
+  # done too, and are there to read and revise each document.
+  - id: quick-spec
+    label: Quick spec
+    stages: [quick-spec, design, tasks, implement]
 
 stages:
   - id: requirements
     label: Requirements
     command: >-
-      Start a new spec called "${{ spec.name }}". Create the ${{ spec.dir }}/ directory
+      Start a new feature spec called "${{ spec.name }}". Create the ${{ spec.dir }}/ directory
       and draft the initial requirements document. Write only requirements.md, then stop -
       do not write the design or the tasks.
+
+  # Kiro's Bug Fix mode: it asks about the bug when it has to, and never
+  # asks whether this is a feature or a bug. The later phases run in Spec
+  # mode, where Kiro reads the kind from .config.kiro.
+  - id: bugfix
+    label: Bug analysis
+    ai:
+      agentMode: bug-fix
+    command: >-
+      Start a new bugfix spec called "${{ spec.name }}". Create the ${{ spec.dir }}/ directory
+      and draft the bug analysis. Write only bugfix.md, then stop - do not write the design or
+      the tasks, and do not fix the bug yet.
+
+  - id: design-first
+    label: Design
+    produces: [design.md]
+    command: >-
+      Start a new feature spec called "${{ spec.name }}" with the design-first workflow: the
+      technical design comes before the requirements. Create the ${{ spec.dir }}/ directory and
+      draft the design document. Write only design.md, then stop - do not write the requirements
+      or the tasks.
+
+  # Kiro goes back to the design here, to note which requirement each part
+  # of it answers. So this phase may write design.md too.
+  - id: requirements-from-design
+    label: Requirements
+    produces: [requirements.md, design.md]
+    command: >-
+      Continue working on the "${{ spec.name }}" spec, which uses the design-first workflow. The
+      existing documents are: ${{ phase.existing }}. Write the requirements document,
+      requirements.md, from the design. Then change design.md only to say which requirements its
+      parts answer. Write nothing else, then stop - do not write tasks.md.
+    revise: >-
+      Update `requirements.md` of the "${{ spec.name }}" spec. Read it again as it is now - I may
+      have edited it by hand - and change it as asked below. Change design.md only where it names
+      requirements that changed. Do not write or change any other document of this spec, and stop
+      when it is done.
+
+  # Kiro's Quick Spec mode: it asks its questions once, then writes all
+  # three documents without stopping between them.
+  - id: quick-spec
+    label: Quick spec
+    produces: [requirements.md, design.md, tasks.md]
+    ai:
+      agentMode: quick-spec
+    command: >-
+      Create a quick spec called "${{ spec.name }}" in the ${{ spec.dir }}/ directory: requirements.md,
+      then design.md, then tasks.md. The existing documents are: ${{ phase.existing }}. Keep the
+      ones that exist and write the missing ones to match them. Then stop - do not start any task.
+    revise: >-
+      Update the "${{ spec.name }}" spec as asked below. Read requirements.md, design.md and
+      tasks.md again as they are now - I may have edited them by hand - and keep the three in
+      step with each other. Stop when it is done - do not start any task.
 
   - id: design
     label: Design

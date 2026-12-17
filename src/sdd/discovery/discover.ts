@@ -14,7 +14,7 @@ import { SpecFiles } from "./specFiles";
  * A native style's own folder is the exception, since Kiro and Spec Kit
  * write no Idea document. Under the Kiro style's `.kiro/specs` every
  * folder is a spec - Kiro keeps nothing else there, and a folder New
- * spec just made is empty until the first phase writes. Under Spec
+ * spec just made has no document until the first phase writes. Under Spec
  * Kit's `specs`, a folder is a spec once it holds one of the style's
  * documents (`spec.md`, ...), since `specs/` is a common name for other
  * things too.
@@ -27,6 +27,21 @@ import { SpecFiles } from "./specFiles";
  * A single enabled style is the one case with nothing to guess, and an
  * untagged folder gets it.
  */
+
+/** The file in a Kiro spec's folder that holds the kind of the spec: `{ specId, workflowType, specType }`. */
+export const KIRO_CONFIG = ".config.kiro";
+
+/**
+ * What `.config.kiro` says for each kind of spec the Kiro style offers,
+ * by the kind's id in the style. Kiro's own words: a feature is told
+ * apart by its workflow, and a bug fix by its `specType`.
+ */
+export const KIRO_KINDS: Readonly<Record<string, { workflowType: string; specType: string }>> = {
+    "feature": { workflowType: "requirements-first", specType: "feature" },
+    "bugfix": { workflowType: "requirements-first", specType: "bugfix" },
+    "design-first": { workflowType: "design-first", specType: "feature" },
+    "quick-spec": { workflowType: "fast-task", specType: "feature" }
+};
 
 export interface Detection {
 
@@ -268,6 +283,9 @@ async function readSpecType(
     files: SpecFiles
 ): Promise<string> {
 
+    if (style.native)
+        return nativeSpecType(name, style, present, files);
+
     const fallback = style.specTypes[0].id;
     const opening = ideaOf(style)?.produces[0];
 
@@ -278,6 +296,56 @@ async function readSpecType(
     const declared = text === undefined ? undefined : frontmatterField(text, "type");
 
     return declared && style.specTypes.some(specType => specType.id === declared) ? declared : fallback;
+}
+
+/**
+ * The spec type of a native style's folder, which has no opening
+ * document to say it. Kiro writes the kind into the spec's own
+ * `.config.kiro`, and so does New spec. Without that file, the type
+ * whose first document is in the folder: `bugfix.md` is a bug fix.
+ */
+async function nativeSpecType(
+    name: string,
+    style: Style,
+    present: Set<string>,
+    files: SpecFiles
+): Promise<string> {
+
+    if (style.native === "kiro" && present.has(KIRO_CONFIG)) {
+
+        const declared = kiroSpecTypes(await files.read(name, KIRO_CONFIG))
+            .find(id => style.specTypes.some(specType => specType.id === id));
+
+        if (declared)
+            return declared;
+    }
+
+    const started = style.specTypes.find(specType => style.stages
+        .find(stage => stage.id === specType.stages[0])?.produces.some(file => present.has(file)));
+
+    return (started ?? style.specTypes[0]).id;
+}
+
+/**
+ * The kinds a `.config.kiro` can be read as, best first: the one that
+ * matches both its fields, then its `specType` alone - for a workflow
+ * this version does not know. None when the file is missing or broken.
+ */
+function kiroSpecTypes(text: string | undefined): string[] {
+
+    try {
+
+        const config = JSON.parse(text ?? "");
+
+        const exact = Object.keys(KIRO_KINDS).find(id =>
+            KIRO_KINDS[id].workflowType === config?.workflowType && KIRO_KINDS[id].specType === config?.specType);
+
+        return [exact, config?.specType].filter((one): one is string => typeof one === "string");
+
+    } catch {
+
+        return [];
+    }
 }
 
 /** One field from a leading `---` block, if there is one, it parses, and the field is text. */

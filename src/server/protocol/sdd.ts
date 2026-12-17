@@ -252,8 +252,8 @@ export interface NativeOffer {
 
     label: string;
 
-    /** What Create does with it, in one line. */
-    detail: string;
+    /** The kinds of spec it makes, its usual one first. `detail` is what Create does with that kind, in one line. */
+    types: { id: string; label: string; detail: string }[];
 
     /** Where its specs go - the folder Create makes the spec in, or Spec Kit's own. */
     root: string;
@@ -280,6 +280,7 @@ export interface NewSpecAsk {
 
     styleId: string;
 
+    /** The kind of spec, by its id in the style. Kiro and Spec Kit: empty means the first kind. */
     specTypeId: string;
 
     source: string;

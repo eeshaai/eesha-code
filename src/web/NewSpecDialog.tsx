@@ -12,9 +12,9 @@ import type { SddPlace } from "./workspacePick";
  * this workspace's Eesha styles, with Kiro's own spec process, or with
  * Spec Kit's own commands.
  *
- * Kiro: a name and a description. Create makes the folder under
- * `.kiro/specs` and the spec opens with Requirements already started in
- * Kiro's Spec mode, sent the description.
+ * Kiro: the kind (a feature, a bug fix, ...), a name and a description.
+ * Create makes the folder under `.kiro/specs` and the spec opens with
+ * the kind's first phase already started in Kiro, sent the description.
  *
  * Spec Kit: a description only. Create opens a new chat with
  * `/speckit.specify` and the description in its box - you press Send.
@@ -105,6 +105,9 @@ export default function NewSpecDialog({ place, text: typed, onClose, onMade, onC
     const [how, setHow] = useState(EESHA);
 
     const [type, setType] = useState(0);
+
+    /** The kind picked for Kiro, as an index. */
+    const [nativeType, setNativeType] = useState(0);
     const [source, setSource] = useState("manual");
     const [text, setText] = useState(typed ?? "");
     const [files, setFiles] = useState<string[]>([]);
@@ -154,6 +157,7 @@ export default function NewSpecDialog({ place, text: typed, onClose, onMade, onC
 
     const picked = offers?.types[type];
     const native = offers?.native?.find(one => one.id === how);
+    const nativeKind = native?.types[nativeType];
     const root = native ? native.root : picked ? offers?.roots[picked.styleId] : undefined;
     const field = pointerField(source);
 
@@ -170,7 +174,7 @@ export default function NewSpecDialog({ place, text: typed, onClose, onMade, onC
             workspace: place.key,
             ...inFolder,
             styleId: native.id,
-            specTypeId: "",
+            specTypeId: nativeKind?.id ?? "",
             source: "manual",
             name: name.trim(),
             text: text.trim()
@@ -250,7 +254,7 @@ export default function NewSpecDialog({ place, text: typed, onClose, onMade, onC
                                             labelKey="label"
                                             valueKey="id"
                                             value={how}
-                                            onChange={id => { setHow(String(id)); setProblem(undefined); }} />
+                                            onChange={id => { setHow(String(id)); setNativeType(0); setProblem(undefined); }} />
                                     </label>
                                 )
                                 : null}
@@ -258,7 +262,24 @@ export default function NewSpecDialog({ place, text: typed, onClose, onMade, onC
                             {native
                                 ? (
                                     <>
-                                        <p className="eesha-ws-hint eesha-ws-hint--field">{native.detail}</p>
+                                        {native.types.length > 1
+                                            ? (
+                                                <label className="eesha-workspace-field">
+                                                    <span>Kind</span>
+                                                    <Select
+                                                        aria-label="Kind of spec"
+                                                        size="sm"
+                                                        sort={false}
+                                                        hideSearch
+                                                        items={native.types.map((one, index) => ({ id: index, label: one.label }))}
+                                                        labelKey="label"
+                                                        valueKey="id"
+                                                        value={nativeType}
+                                                        onChange={id => setNativeType(Number(id))} />
+                                                </label>
+                                            )
+                                            : null}
+                                        <p className="eesha-ws-hint eesha-ws-hint--field">{nativeKind?.detail}</p>
                                         {native.problem ? <p className="eesha-new-spec-problem">{native.problem}</p> : null}
 
                                         <label className="eesha-workspace-field eesha-workspace-field--top">

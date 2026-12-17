@@ -1,5 +1,6 @@
 import * as fs from "fs";
 import * as path from "path";
+import type { DiscoveredSpec } from "../../discovery/discover";
 import { isIdea, isTerminal } from "../../model/style";
 import { hasContent } from "../../../core/loader/hasContent";
 import { runPhase } from "../../phase/runPhase";
@@ -175,6 +176,28 @@ export function stopPhase(controller: SddController): void {
 }
 
 /**
+ * The text a phase's first draft was started with, for a Start pressed
+ * again before its document is there: the first try failed or was
+ * stopped. Without it the agent would not know what the spec is about -
+ * a Kiro spec's description is written down nowhere else. Text typed
+ * with the new start is used instead of it.
+ *
+ * Read from the spec's history file, so it is still there after Eesha
+ * Code was restarted.
+ */
+function firstNote(controller: SddController, spec: DiscoveredSpec, stageId: string): { note: string; first: true } | undefined {
+
+    if (!spec.state?.stages.find(one => one.stage.id === stageId)?.missing.length)
+        return undefined;
+
+    const note = controller.events.read()
+        .filter(event => event.kind === "start" && event.ownerId === stageId && event.first)
+        .at(-1)?.text?.trim();
+
+    return note ? { note, first: true } : undefined;
+}
+
+/**
  * Runs one phase - Start and Revise, from the buttons.
  *
  * Not the compose box. A typed message is always a turn on a
@@ -215,7 +238,9 @@ export async function launch(controller: SddController,
         // looking at - which answers nothing about what changed.
         await keepBaseline(controller, found, stageId);
 
-        const request = await phaseRequest(controller, found, stageId, start.revision);
+        const revision = start.revision ?? firstNote(controller, found.spec, stageId);
+
+        const request = await phaseRequest(controller, found, stageId, revision);
         const provider = providerOf(request.ai.args);
         const model = modelOf(request.ai.args);
 
@@ -254,9 +279,13 @@ export async function launch(controller: SddController,
 
         // The revise note rides on the record, so the sessions pane
         // can name this run by what the person asked for.
-        const note = start.revision?.note.trim();
+        const note = revision?.note.trim();
 
-        controller.events.control("start", stageId, { ...(note ? { text: note } : {}), chatId: chat.chatId });
+        controller.events.control("start", stageId, {
+            ...(note ? { text: note } : {}),
+            ...(note && revision?.first ? { first: true as const } : {}),
+            chatId: chat.chatId
+        });
 
         // The page goes to the chat the phase runs in.
         post(controller, { type: "phaseChat", stageId, chatId: chat.chatId });

@@ -1,6 +1,8 @@
+import { randomUUID } from "crypto";
 import * as fs from "fs";
 import * as path from "path";
 import { logger } from "../../core/logging/logger";
+import { KIRO_CONFIG, KIRO_KINDS } from "../discovery/discover";
 import { Style } from "../model/style";
 import { SddCore } from "../SddCore";
 
@@ -96,14 +98,27 @@ function nativeProblem(core: SddCore, style: Style): string | undefined {
 }
 
 /**
- * Makes a Kiro spec's folder, empty. The first phase writes into it -
- * Kiro's own start command creates the documents, not this.
+ * Makes a Kiro spec's folder with no document in it: Kiro's own start
+ * command writes those.
+ *
+ * The one file written is Kiro's `.config.kiro`, with the kind picked.
+ * Kiro reads it and does not ask for the kind again, and the
+ * spec shows the right phases before its first document is there.
  */
-export async function createNativeFolder(core: SddCore, style: Style, name: string): Promise<void> {
+export async function createNativeFolder(core: SddCore, style: Style, name: string, specTypeId: string): Promise<void> {
 
-    await fs.promises.mkdir(core.specPathOf(name, style), { recursive: true });
+    const folder = core.specPathOf(name, style);
 
-    logger.info(`New spec '${name}' (${style.id}) - made ${core.specDirOf(name, style)}.`);
+    await fs.promises.mkdir(folder, { recursive: true });
+
+    const config = {
+        specId: randomUUID(),
+        ...(KIRO_KINDS[specTypeId] ?? { workflowType: "requirements-first", specType: specTypeId })
+    };
+
+    await fs.promises.writeFile(path.join(folder, KIRO_CONFIG), `${JSON.stringify(config, null, 2)}\n`, "utf8");
+
+    logger.info(`New spec '${name}' (${style.id}/${specTypeId}) - made ${core.specDirOf(name, style)}.`);
 }
 
 /** How a source is named in the pick. */

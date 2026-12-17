@@ -4,6 +4,7 @@ import { Defaults, Sources } from "../../sdd/config/sddConfig";
 import { ejectedText, ejectPreview, ejectStyle, styleIds } from "../../sdd/panel/ejectStyle";
 import { createNativeFolder, createSpec, nativeOffers, pointerFor, sourceLabel, specNameProblem, specTypeOffers, takenSpecNames, type Pointer } from "../../sdd/panel/newSpec";
 import { WRITE_FROM, writeStyleMessage } from "../../sdd/panel/writeStyle";
+import { pipeline, type Stage, type Style } from "../../sdd/model/style";
 import { GRAMMAR_FILE } from "../../sdd/phase/grammar";
 import { STYLE_FILE } from "../../sdd/registry/StyleRegistry";
 import { SddCore } from "../../sdd/SddCore";
@@ -32,13 +33,23 @@ export async function offers(sddSpecs: SddSpecs, place: SddPlace): Promise<NewSp
         native: (await nativeOffers(core)).map(({ style, problem }) => ({
             id: style.id,
             label: style.name,
-            detail: style.native === "kiro"
-                ? "Makes the spec folder and starts Requirements in Kiro's Spec mode with your description. A new Kiro chat for each phase after."
-                : "Opens a chat with /speckit.specify and your description in the box. Press Send there - Spec Kit names the folder and the branch.",
+            types: style.specTypes.map(type => ({
+                id: type.id,
+                label: type.label,
+                detail: style.native === "kiro"
+                    ? `Makes the spec folder and starts ${firstPhase(style, type.id).label} in Kiro with your description. A new Kiro chat for each phase after.`
+                    : "Opens a chat with /speckit.specify and your description in the box. Press Send there - Spec Kit names the folder and the branch."
+            })),
             root: core.specRootOf(style),
             ...(problem ? { problem } : {})
         }))
     };
+}
+
+/** The phase a spec of this kind starts with. */
+function firstPhase(style: Style, specTypeId: string): Stage {
+
+    return pipeline(style, specTypeId)[0]!;
 }
 
 /**
@@ -92,7 +103,8 @@ export async function create(sddSpecs: SddSpecs, ask: Partial<NewSpecAsk>): Prom
 }
 
 /**
- * New spec for Kiro or Spec Kit. Kiro: the folder, and Requirements
+ * New spec for Kiro or Spec Kit. Kiro: the folder, and the first phase
+ * of the kind picked - Requirements, or Bug analysis for a bug fix -
  * started with the description once the spec's page opens. Spec
  * Kit: a chat with `/speckit.specify` and the description in the
  * box - its script picks the folder name and makes the branch.
@@ -114,18 +126,24 @@ export async function createNative(sddSpecs: SddSpecs,
     if (native.style.native === "speckit")
         return { chat: { folder: place.mainFolder, workspace: place.key, text: `/speckit.specify ${description}` } };
 
+    // No kind sent means the first one.
+    const specType = ask.specTypeId
+        ? native.style.specTypes.find(one => one.id === ask.specTypeId)
+        : native.style.specTypes[0];
+
+    if (!specType)
+        return { problem: "Pick what kind of spec this is." };
+
     const name = typeof ask.name === "string" ? ask.name.trim() : "";
     const problem = specNameProblem(name, await takenSpecNames(core));
 
     if (problem)
         return { problem };
 
-    await createNativeFolder(core, native.style, name);
+    await createNativeFolder(core, native.style, name, specType.id);
     await tagSpec(sddSpecs.server.store, place, name);
 
-    const first = native.style.specTypes[0].stages[0];
-
-    sddSpecs.pendingStarts.set(pendingKey(place, name), { stageId: first, note: description });
+    sddSpecs.pendingStarts.set(pendingKey(place, name), { stageId: firstPhase(native.style, specType.id).id, note: description });
 
     sddSpecs.server.toAll({ type: "eesha.specsChanged" });
 

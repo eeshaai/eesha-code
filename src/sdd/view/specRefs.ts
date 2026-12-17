@@ -175,6 +175,22 @@ export function matchesTarget(stage: string, target: string): boolean {
     return stage === target || stage === `${target}s` || `${stage}s` === target;
 }
 
+/**
+ * The stage a reference's noun names: by the stage's own name, else by
+ * its document's file name. In a Kiro quick spec, `requirements.md` is
+ * written by the phase `quick-spec`, and `Requirements: 1.1` still
+ * means that document.
+ */
+export function stageFor<T extends { name: string; artifact?: string }>(stages: T[], target: string): T | undefined {
+
+    const written = stages.filter(stage => stage.artifact !== undefined);
+
+    const document = (stage: T) => stage.artifact!.split(/[\\/]/).pop()!.replace(/\.md$/i, "").toLowerCase();
+
+    return written.find(stage => matchesTarget(stage.name, target))
+        ?? written.find(stage => matchesTarget(document(stage), target));
+}
+
 /** A place a reference can land: a requirement, or one of its acceptance criteria. */
 export interface RequirementAnchor {
 
