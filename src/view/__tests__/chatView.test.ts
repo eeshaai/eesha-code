@@ -95,6 +95,9 @@ describe("the Compact button's line", () => {
 
         expect(turnsFrom([entry({ category: COMPACTED_KIND, message: "Kiro compacted the conversation into a summary.", detail: "/s/sum.md", ok: true }, 0)]))
             .toEqual([{ id: "0", shape: "compacted", text: "Kiro compacted the conversation into a summary.", file: "/s/sum.md" }]);
+
+        expect(turnsFrom([entry({ category: COMPACTED_KIND, message: "Not compacted. Too little.", ok: false, offerSummary: true }, 0)]))
+            .toEqual([{ id: "0", shape: "compacted", text: "Not compacted. Too little.", offerSummary: true }]);
     });
 
     it("marks the meter's reading as from before the compact until a new one comes", () => {
@@ -105,6 +108,14 @@ describe("the Compact button's line", () => {
 
         expect(contextStale([reading, compacted])).toBe(true);
         expect(contextStale([reading, compacted, fresh])).toBe(false);
+    });
+
+    it("takes a reading the runtime sent while it compacted as the new one", () => {
+
+        const reading = entry({ category: "notice", message: "Context 26% used", context: { used: 26, size: 100 } }, 0);
+        const compacted = entry({ category: COMPACTED_KIND, message: "Freed 59% of the context.", ok: true, newReading: true }, 1);
+
+        expect(contextStale([reading, compacted])).toBe(false);
     });
 
     it("leaves the reading as it is when the compact did not happen", () => {

@@ -2,7 +2,7 @@ import * as fs from "fs";
 import * as path from "path";
 
 import { eventsRoot } from "../core/events/eventFile";
-import { currentEvents, parseEvents, RunEvent } from "../core/events/runEvents";
+import { currentEvents, parseEvents, RunEvent, UNSENT_KIND } from "../core/events/runEvents";
 import type { ChatSummary } from "../shared/chatMessages";
 
 /*
@@ -19,10 +19,15 @@ const TITLE_LIMIT = 80;
  * conversation (Kiro v3 writes one), else by the first thing the person
  * asked; dated by the last thing that happened. `undefined` for a file
  * with no message in it - a chat started and never used is not history.
+ *
+ * A chat whose first message never went, or went back into the message
+ * box, is listed by that message: the person typed it, and the list is
+ * the only way back to it.
  */
 export function summarizeChat(id: string, events: readonly RunEvent[]): Omit<ChatSummary, "current"> | undefined {
 
-    const prompt = events.find(event => event.kind === "prompt");
+    const prompt = events.find(event => event.kind === "prompt")
+        ?? events.find(event => event.kind === UNSENT_KIND || event.kind === "inBox");
 
     if (!prompt)
         return undefined;

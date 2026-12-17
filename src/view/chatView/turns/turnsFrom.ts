@@ -203,7 +203,7 @@ export function turnsFrom(entries: readonly LogEntry[], running?: boolean): Turn
         // The Compact button's outcome: a divider too.
         if (entry.category === COMPACTED_KIND) {
 
-            turns.push({ id: entry.id, shape: "compacted", text: cleanText(entry.message), ...(entry.detail ? { file: entry.detail } : {}) });
+            turns.push({ id: entry.id, shape: "compacted", text: cleanText(entry.message), ...(entry.detail ? { file: entry.detail } : {}), ...(entry.offerSummary ? { offerSummary: true } : {}) });
 
             continue;
         }

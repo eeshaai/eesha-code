@@ -56,13 +56,15 @@ export function contextPanel(context: ContextUsage, compact?: ContextCompact, on
                         size="sm"
                         disabled={compact.busy || compact.compacting || !full}
                         title={compact.compacting
-                            ? "The runtime is writing the summary"
+                            ? "The runtime is compacting the conversation"
                             : compact.busy
                                 ? "Wait for the turn to finish"
                                 : !full
                                     ? `Available once the context is over ${COMPACT_FROM_PERCENT}% full. On a short conversation the summary can be bigger than the conversation itself.`
-                                    : "Summarise the conversation so far and carry on from the summary. Uses a model call, so it costs credits."}
-                        onClick={compact.onCompact}>
+                                    : context.compactCutsFirst
+                                        ? "Cuts the output of old tool calls. That makes no model call, and every message stays. If it frees too little, you are asked before a summary is written. Kiro older than 3.11.1 writes the summary right away, which costs credits."
+                                        : "Summarise the conversation so far and carry on from the summary. Uses a model call, so it costs credits."}
+                        onClick={() => compact.onCompact()}>
                         {compact.compacting ? "Compacting..." : "Compact"}
                     </Button>
                 </div>
@@ -102,9 +104,11 @@ export interface ContextCompact {
 /**
  * Whether the newest context reading is from before the last compact
  * that worked: a runtime that sends no reading when it compacts leaves
- * the old one, and it must not pass for the current one.
+ * the old one, and it must not pass for the current one. Kiro sends the
+ * new reading before its compact ends, so the compact's own line comes
+ * after it and says so (`newReading`).
  */
-export function contextStale(entries: readonly { category: string; ok?: boolean; context?: ContextUsage }[]): boolean {
+export function contextStale(entries: readonly { category: string; ok?: boolean; newReading?: boolean; context?: ContextUsage }[]): boolean {
 
     for (let index = entries.length - 1; index >= 0; index--) {
 
@@ -114,7 +118,7 @@ export function contextStale(entries: readonly { category: string; ok?: boolean;
             return false;
 
         if (entry.category === COMPACTED_KIND && entry.ok !== false)
-            return true;
+            return !entry.newReading;
     }
 
     return false;

@@ -7,7 +7,7 @@ import { openInBrowser } from "../../../process/openInBrowser";
 import { lastAccount, rememberAccount } from "../../accountCache";
 import { AcpPermissionToolCall } from "../acpApproval";
 import type { PermissionGate } from "../../permissions";
-import { AgentEvent, AgentMessage, AgentSession, AgentSessionStatus, AskDesk, allowedNotice, AskRequest, PendingAsk, stoppedCommandText } from "../../AgentSession";
+import { AgentEvent, AgentMessage, AgentSession, AgentSessionStatus, AskDesk, allowedNotice, type AskHook, AskRequest, type CompactResult, PendingAsk, stoppedCommandText } from "../../AgentSession";
 import { AcpSubagents } from "../acpSubagents";
 import { AUTH_STATUS_UPDATE, authStatusAccount, authStatusNotice } from "../acpAuthStatus";
 import { AcpEventTranslator } from "./eventTranslator";
@@ -113,7 +113,9 @@ export class AcpAgentSession implements AgentSession {
         prompt: text => this.answerTo(text),
 
         // The address is never logged: it can be a sign-in link.
-        openLink: url => openInBrowser(url, error => logger.warning(`Could not open the browser: ${error.message}`))
+        openLink: url => openInBrowser(url, error => logger.warning(`Could not open the browser: ${error.message}`)),
+
+        cancel: () => this.ctx.notify(SESSION_CANCEL, { sessionId: this.id }).catch(() => undefined)
     };
 
     constructor(
@@ -402,14 +404,15 @@ export class AcpAgentSession implements AgentSession {
      * question read as `working` rather than `idle`.
      *
      * The event is named for what carried it - `elicitation/create` -
-     * so a log line says where the question came from.
+     * or, for a vendor's own question, that request's name - so a log
+     * line says where the question came from.
      */
-    public ask(request: AskRequest): PendingAsk {
+    public ask(request: AskRequest, name: string = ELICITATION_CREATE): PendingAsk {
 
         if (this.disposed)
             throw new Error("The ACP session has ended.");
 
-        return this.asks.ask(request, ELICITATION_CREATE);
+        return this.asks.ask(request, name);
     }
 
     public async respond(askId: string, answer: string): Promise<void> {
@@ -486,7 +489,7 @@ ${message.prompt}` };
      * `AgentSession.compact`. Refused here while a turn runs, and on a
      * runtime whose extensions cannot.
      */
-    public async compact(): Promise<{ ok: boolean; reason?: string }> {
+    public async compact(summarise?: boolean): Promise<CompactResult> {
 
         const compacting = this.compacting();
 
@@ -499,7 +502,7 @@ ${message.prompt}` };
         if (this.state === "working")
             return { ok: false, reason: "A turn is still running. Compact once it has finished." };
 
-        return compacting.compact(this.extensionView);
+        return compacting.compact(this.extensionView, summarise);
     }
 
     /**
@@ -542,10 +545,14 @@ ${message.prompt}` };
         return stopping.stopCommand(this.extensionView, callId, stoppedCommandText(reason));
     }
 
-    /** Answers one of the agent's own requests with an extension's handler - see `AcpExtension.requests`. */
-    public answerRequest(answer: AcpExtensionRequestHandler, params: unknown): Promise<unknown> {
+    /**
+     * Answers one of the agent's own requests with an extension's handler
+     * - see `AcpExtension.requests`. `ask`: how the handler puts a
+     * question to the person; left out when nobody is watching.
+     */
+    public answerRequest(answer: AcpExtensionRequestHandler, params: unknown, ask?: AskHook): Promise<unknown> {
 
-        return answer(params, this.extensionView);
+        return answer(params, ask ? { ...this.extensionView, ask } : this.extensionView);
     }
 
     /**
@@ -563,6 +570,9 @@ ${message.prompt}` };
      * {@link withCallInput}.
      */
     readonly callInputs = new Map<string, AcpPermissionToolCall>();
+
+    /** The calls in flight that are questions to the person - see `AcpExtension.isQuestion`. */
+    readonly questionCalls = new Set<string>();
 
     /** Permission requests waiting for their tool call to be read - see {@link withCallInput}. */
     readonly callWaiters = new Map<string, (() => void)[]>();

@@ -424,7 +424,8 @@ export async function createSession(provider: AcpProvider, config: AgentSessionC
                     if (!session)
                         throw new Error("Eesha Code's session is not open yet.");
 
-                    return session.answerRequest(answer, params);
+                    return session.answerRequest(answer, params,
+                        config.interactive === true ? request => session!.ask(request, method) : undefined);
                 });
 
         // The agent's sign-in changing - see `acpAuthStatus.ts`.

@@ -168,8 +168,10 @@ export type Turn =
      * A line across the thread where the Compact button compacted the
      * conversation, or says why it did not. `file`: the summary the
      * runtime wrote, opened by the Summary button under it.
+     * `offerSummary`: nothing was done, and a Summarise instead button
+     * goes under it.
      */
-    | { id: string; shape: "compacted"; agent?: string; text: string; file?: string }
+    | { id: string; shape: "compacted"; agent?: string; text: string; file?: string; offerSummary?: boolean }
 
     /**
      * The agent asking, and waiting. Open, it carries the answer box;

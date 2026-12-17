@@ -1,4 +1,4 @@
-import type { LogLine } from "../../core/models/run";
+import type { LogAttachment, LogLine } from "../../core/models/run";
 import { withLine } from "../templates/logEntry";
 
 /*
@@ -49,17 +49,28 @@ export function withHostLine(lines: readonly LogLine[], line: LogLine): LogLine[
     return withLine(next, line);
 }
 
-/** The "Sending…" line for `text`, now "Not sent" - the host's `unsent` message. */
-export function markUnsent(lines: readonly LogLine[], text: string): LogLine[] {
+/**
+ * The "Sending…" line for a message, now "Not sent" - the host's
+ * `unsent` message. With none drawn - the page was reloaded while it
+ * was sent, or it is an edited message after going back - the line is
+ * put where it was sent: above the error that says why.
+ */
+export function markUnsent(lines: readonly LogLine[], unsent: { text: string; at: number; attachments?: LogAttachment[] }): LogLine[] {
 
+    const { text, at, attachments } = unsent;
     const index = sendingLineOf(lines, text);
 
-    if (index < 0)
-        return [...lines];
+    if (index >= 0)
+        return lines.map((line, place) => place === index
+            ? { ...line, pending: "failed", ...(attachments ? { attachments } : {}) }
+            : line);
 
-    const next = [...lines];
+    const after = lines.findIndex(line => line.at >= at);
+    const place = after < 0 ? lines.length : after;
 
-    next[index] = { ...next[index], pending: "failed" };
-
-    return next;
+    return [
+        ...lines.slice(0, place),
+        { ...sendingLine(text), at, pending: "failed", ...(attachments ? { attachments } : {}) },
+        ...lines.slice(place)
+    ];
 }

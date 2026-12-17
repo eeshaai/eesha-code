@@ -67,6 +67,12 @@ export interface LogEntry {
 
     ok?: boolean;
 
+    /** On a `compacted` entry: the thread offers the runtime's summary under it - see `LogMeta.offerSummary`. */
+    offerSummary?: boolean;
+
+    /** On a `compacted` entry: the meter's reading is from after it - see `LogMeta.newReading`. */
+    newReading?: boolean;
+
     ms?: number;
 
     /** On a `tool.start` entry: false when the runtime sends no live output - see `LogMeta.liveOutput`. */
@@ -211,6 +217,8 @@ export function entryFromLine(line: LogLine, index: number, fallbackCategory: st
         args: line.args,
         returned: line.returned,
         ok: line.ok,
+        offerSummary: line.offerSummary,
+        newReading: line.newReading,
         ms: line.ms,
         liveOutput: line.liveOutput,
         linesCut: line.linesCut,

@@ -6,7 +6,7 @@ import * as path from "path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AgentSessions, AskDesk, type AgentSession } from "../../core/agent";
-import type { AgentEvent } from "../../core/agent/AgentSession";
+import type { AgentEvent, CompactResult } from "../../core/agent/AgentSession";
 import { keepCommandList } from "../../core/agent/commandListFile";
 import { AnswerBook, askCard, createPermissionGate, type GateCall } from "../../core/agent/permissions";
 import { createJail } from "../../core/agent/providers/pathJail";
@@ -947,14 +947,17 @@ describe("the Compact button", () => {
      * runs, then answers `result`. `gate`: compact waits for it, so a
      * test can look while it runs.
      */
-    function compactingSession(id: string, said: AgentEvent[], result: { ok: boolean; reason?: string }, gate?: Promise<void>) {
+    function compactingSession(id: string, said: AgentEvent[], result: CompactResult, gate?: Promise<void>) {
 
         const handlers = new Set<(event: AgentEvent) => void>();
+        const asked: (boolean | undefined)[] = [];
 
         const session: AgentSession = {
             ...liveSession(id).session,
             on: handler => { handlers.add(handler); return () => { handlers.delete(handler); }; },
-            compact: async () => {
+            compact: async summarise => {
+
+                asked.push(summarise);
 
                 for (const event of said)
                     for (const handler of [...handlers])
@@ -966,7 +969,7 @@ describe("the Compact button", () => {
             }
         };
 
-        return { session, listening: () => handlers.size };
+        return { session, asked, listening: () => handlers.size };
     }
 
     /** A chat whose first turn opened session `s1`, now held and idle. */
@@ -1014,6 +1017,7 @@ describe("the Compact button", () => {
 
         // The reading went out as a turn's would, so the meter moves.
         expect(posted.some(one => one.type === "log" && one.meta?.context?.used === 1)).toBe(true);
+        expect(line[0].meta?.newReading).toBe(true);
 
         // Stopped listening once it ended.
         expect(held.listening()).toBe(before);
@@ -1029,6 +1033,42 @@ describe("the Compact button", () => {
 
         expect(compactedLines(posted)[0].text)
             .toBe("Conversation compacted - the conversation so far is now a summary. The context meter updates with your next message.\n");
+        expect(compactedLines(posted)[0].meta?.newReading).toBeUndefined();
+    });
+
+    it("keeps the line that holds the summary when a bare one follows it", async () => {
+
+        const held = compactingSession("s1", [
+            { name: "summary", raw: {}, kind: "notice", text: "Kiro compacted the conversation into a summary.", compaction: { summary: "Short." } },
+            { name: "compaction_update", raw: {}, kind: "notice", text: "Conversation compacted.", compaction: {} }
+        ], { ok: true });
+
+        const { chat, posted } = await heldChat(held.session);
+
+        chat.receive({ type: "compact" });
+        await until(() => compactedLines(posted).length === 1);
+
+        const line = compactedLines(posted)[0];
+
+        expect(line.text).toContain("Kiro compacted the conversation into a summary.");
+        expect(fs.readFileSync(line.meta!.detail!, "utf8")).toBe("Short.");
+    });
+
+    it("offers the summary when room could not be made for free, and asks for it when chosen", async () => {
+
+        const held = compactingSession("s1", [], { ok: false, reason: "Too little.", offerSummary: true });
+        const { chat, posted } = await heldChat(held.session);
+
+        chat.receive({ type: "compact" });
+        await until(() => compactedLines(posted).length === 1);
+
+        expect(compactedLines(posted)[0].text).toBe("Not compacted. Too little.\n");
+        expect(compactedLines(posted)[0].meta?.offerSummary).toBe(true);
+
+        chat.receive({ type: "compact", summarise: true });
+        await until(() => compactedLines(posted).length === 2);
+
+        expect(held.asked).toEqual([false, true]);
     });
 
     it("says why when it did not compact", async () => {
@@ -2931,6 +2971,126 @@ describe("a turn that failed", () => {
 
         // The conversation is still the chat's, to carry on.
         expect(lastSession(kept, "chat")?.sessionId).toBe("s1");
+
+        // Still in the chat list, named by it. The next one that fails takes its place.
+        expect(listChats(workspace).find(chat => chat.id === "chat-1")?.title).toBe("one");
+
+        await failedTurn(on, "two", "Your connection was interrupted.");
+
+        expect(listChats(workspace).find(chat => chat.id === "chat-1")?.title).toBe("two");
+        expect(fileOf("chat-1").filter(event => event.kind === "inBox")).toHaveLength(1);
+        expect(drawnAgain(host)).toEqual([]);
+    });
+
+    it("keeps a chat in the list after going back to its first message", async () => {
+
+        const { host } = fakeHost();
+        const on = chatOn(host);
+
+        const first = nextTurn("s1");
+
+        on.send("one");
+        await until(() => first.call() !== undefined);
+        first.hooks()!.onOutput!("one\n", "stdout", { kind: "prompt" });
+        first.hooks()!.onOutput!("Done.\n", "stdout", { kind: "message" });
+        first.finish();
+        await until(() => on.posted.some(one => one.type === "busy" && !one.running));
+
+        on.chat.receive({ type: "goBack", prompt: { index: 0, text: "one" }, restoreFiles: false });
+        await until(() => on.posted.some(one => one.type === "refill"));
+
+        expect(drawnAgain(host)).toEqual([]);
+        expect(listChats(workspace).find(chat => chat.id === "chat-1")?.title).toBe("one");
+    });
+
+    /** A message whose runtime would not start: it never went, so it has no line of its own. */
+    async function neverStarted(on: ReturnType<typeof chatOn>, go: () => void) {
+
+        const unsent = () => on.posted.filter(one => one.type === "unsent").length;
+        const before = unsent();
+
+        const next = nextTurn("s1");
+
+        go();
+        await until(() => next.call() !== undefined);
+
+        next.hooks()!.onOutput!("The agent could not finish: ACP connection closed\n", "stderr", undefined);
+        next.finish(false);
+
+        await until(() => unsent() === before + 1);
+    }
+
+    /** What a page opened now is sent: each message and error, in order. */
+    function drawnAgain(host: ChatHost) {
+
+        const again = chatOn(host);
+
+        again.chat.replay();
+
+        return again.posted
+            .filter((one): one is Extract<ToChatView, { type: "log" }> => one.type === "log" && (one.meta?.kind === "prompt" || one.meta?.kind === "error"))
+            .map(one => [one.meta!.kind, one.text.split(".")[0].trim(), one.meta!.pending]);
+    }
+
+    it("keeps a message that never went, above its error, when the chat is drawn again", async () => {
+
+        const { host } = fakeHost();
+        const on = chatOn(host);
+
+        await neverStarted(on, () => on.send("one"));
+
+        expect(drawnAgain(host)).toEqual([["prompt", "one", "failed"], ["error", "The message did not go through", undefined]]);
+
+        // The next message fails too, and goes back into the box.
+        await failedTurn(on, "two", "Access denied.");
+
+        expect(drawnAgain(host)).toEqual([["prompt", "one", "failed"], ["error", "The message did not go through", undefined]]);
+    });
+
+    it("counts a message that never went as no message of the conversation", async () => {
+
+        const { host } = fakeHost();
+        const on = chatOn(host);
+
+        await neverStarted(on, () => on.send("one"));
+
+        // It is in the chat list all the same: the list is the way back to it.
+        expect(listChats(workspace).find(chat => chat.id === "chat-1")?.title).toBe("one");
+
+        expect(on.chat.promptCount()).toBe(0);
+        expect(on.chat.exportText()).toBeUndefined();
+    });
+
+    it("keeps an edited message that never went after going back", async () => {
+
+        const { host } = fakeHost();
+        const on = chatOn(host);
+
+        const first = nextTurn("s1");
+
+        on.send("one");
+        await until(() => first.call() !== undefined);
+        first.hooks()!.onOutput!("one\n", "stdout", { kind: "prompt" });
+        first.hooks()!.onOutput!("Done.\n", "stdout", { kind: "message" });
+        first.finish();
+        await until(() => on.posted.some(one => one.type === "busy" && !one.running));
+
+        await neverStarted(on, () => on.chat.receive({ type: "goBack", prompt: { index: 0, text: "one" }, restoreFiles: false, text: "one, edited" }));
+
+        expect(drawnAgain(host)).toEqual([["prompt", "one, edited", "failed"], ["error", "The message did not go through", undefined]]);
+    });
+
+    it("keeps the files of a message that never went, for Retry", async () => {
+
+        const { host } = fakeHost();
+        const on = chatOn(host);
+
+        await neverStarted(on, () => on.send("look", { files: [{ kind: "upload", name: "shot.png", contentBase64: Buffer.from("hi").toString("base64") }] }));
+
+        const told = on.posted.find((one): one is Extract<ToChatView, { type: "unsent" }> => one.type === "unsent")!;
+
+        expect(told.attachments?.map(file => file.name)).toEqual(["shot.png"]);
+        expect(fileOf("chat-1").find(event => event.kind === "unsent")?.attachments).toEqual(told.attachments);
     });
 
     it("keeps a message the agent did something with, and says the failure once", async () => {

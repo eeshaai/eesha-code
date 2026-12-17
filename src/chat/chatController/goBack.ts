@@ -15,7 +15,8 @@ import { newChatId } from "../chatRules";
 import { changedBetween, contentAt, snapshot } from "../turnSnapshot";
 import { APPLIED_PREFIX, BEFORE_GOING_BACK, CARRY_PREFIX, OWNER, PICK_PREFIX, TITLES_KEY, TOOLSET_PREFIX, type ChatController } from "../ChatController";
 import { ownFile, watchedRoots } from "./fileChanges";
-import { send } from "./sending";
+import { sendAndSettle } from "./sending";
+import { withInBox } from "./takeBack";
 
 /*
  * Going back to an earlier message: finding it, cutting the plan, and putting files back.
@@ -308,7 +309,7 @@ export async function goBack(controller: ChatController, ref: PromptRef, restore
         }
         : { kind: "rewound", ownerId: OWNER, at };
 
-    if (!controller.events.rewrite([...kept, mark]))
+    if (!controller.events.rewrite([...withInBox(kept, line), mark]))
         return controller.fail(`Could not go back: this session's file could not be written. It is unchanged, and '${copyTitle}' is a copy of it.`);
 
     // A new conversation with earlier messages: they go with the next
@@ -352,7 +353,7 @@ export async function goBack(controller: ChatController, ref: PromptRef, restore
     const files = (line.attachments ?? []).map(file => ({ path: file.path, ...(file.name ? { name: file.name } : {}) }));
 
     if (edited !== undefined)
-        return send(controller, edited, files.map(file => ({ kind: "path" as const, ...file })));
+        return sendAndSettle(controller, edited, files.map(file => ({ kind: "path" as const, ...file })));
 
     controller.post({ type: "refill", text: (line.text ?? "").replace(/\r/g, "").replace(/\n+$/, ""), files });
 }

@@ -1,5 +1,5 @@
 import type { Spend } from "../../models/run";
-import type { AgentEvent } from "../AgentSession";
+import type { AgentEvent, AskHook, CompactResult } from "../AgentSession";
 import type { LiveOutputPiece } from "../liveOutput";
 import type { AcpPermissionToolCall } from "./acpApproval";
 import type { AcpPromptResponse, AcpUsage } from "./AcpProvider";
@@ -127,8 +127,18 @@ export interface AcpExtension {
      * v3's `_kiro/session/compact`). Resolves with whether it worked and,
      * when not, why. A session whose runtime has an extension with this
      * offers the Compact button - see `AgentSession.compact`.
+     *
+     * @param summarise The person was told that making room without a
+     *                  model call is not enough, and chose a summary.
      */
-    compact?(session: AcpExtensionSession): Promise<{ ok: boolean; reason?: string }>;
+    compact?(session: AcpExtensionSession, summarise?: boolean): Promise<CompactResult>;
+
+    /**
+     * {@link compact} first cuts old tool output, without a model call,
+     * and asks the person before it uses one (Kiro v3). Only changes what
+     * the Compact button says it does.
+     */
+    readonly compactCutsFirst?: boolean;
 
     /**
      * Whether this session's agent still has the request {@link compact}
@@ -163,6 +173,14 @@ export interface AcpExtension {
      * the agent took it and, when not, why.
      */
     steer?(session: AcpExtensionSession, text: string): Promise<{ ok: boolean; reason?: string }>;
+
+    /**
+     * Whether a `tool_call` is the agent asking the person something, by
+     * a request this extension answers with {@link AcpExtensionSession.ask}
+     * (Kiro v3's `user_input`). The question is drawn as a question, so
+     * the call gets no tool row.
+     */
+    isQuestion?(update: unknown): boolean;
 
     /**
      * The agent's modes that run tools without asking (Copilot CLI's
@@ -377,6 +395,20 @@ export interface AcpExtensionSession extends AcpExtensionTurn {
      * could be started. Left out, nothing can be opened.
      */
     openLink?(url: string): boolean;
+
+    /**
+     * Sends ACP's `session/cancel`, which stops what the agent is doing in
+     * this session. Never rejects. Left out, nothing can be stopped.
+     */
+    cancel?(): Promise<void>;
+
+    /**
+     * Puts a question to the person and waits for the answer. The answer
+     * rejects when the turn is stopped or the session ends. Only on a
+     * request of the agent's own ({@link AcpExtension.requests}); left out
+     * when nobody is watching the session.
+     */
+    ask?: AskHook;
 }
 
 /** Every extension this build has, by the id `ai.acpAgents.<id>.extensions` names it with. */

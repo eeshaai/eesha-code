@@ -12,7 +12,7 @@ import {
 import { ACP_EXTENSIONS } from "../acpExtensions";
 import { AGENT_CAPABILITIES } from "../acpNotes";
 import { claudeCliExtension } from "../claudeCliAcpExtension";
-import { KIRO_V3_COMPACT, KIRO_V3_MCP_RESET, KIRO_V3_OPEN_URL, kiroV3Extension } from "../kiroV3AcpExtension";
+import { KIRO_V3_COMPACT, KIRO_V3_MCP_RESET, KIRO_V3_OPEN_URL, KIRO_V3_QUESTION, kiroV3Extension } from "../kiroV3AcpExtension";
 import {
     COPILOT_AGENT, COPILOT_AUTOPILOT, COPILOT_PATH_REQUEST, copilotCliExtension, copilotPathRequest
 } from "../copilotCliAcpExtension";
@@ -467,6 +467,25 @@ describe("AcpAgentSession with Kiro v3", () => {
 
         await expect(g.s.answerRequest(kiroV3Extension.requests![KIRO_V3_OPEN_URL], { url: "https://login.test/a", serverName: "github" }))
             .rejects.toThrow("clicked Sign in");
+    });
+
+    it("draws Kiro's question as a question only, with no tool row beside it", async () => {
+
+        const g = guardedSession([kiroV3Extension], [], "kiro-cli");
+
+        const call = (fields: Record<string, unknown>) => g.push({ kind: "session_update", update: fields } as unknown as AcpSessionMessage);
+
+        call({ sessionUpdate: "tool_call", toolCallId: "q", title: "**Which one?**", kind: "other", status: "pending", _meta: { kiro: { toolId: "user_input", userInputOptions: [] } } });
+        await tick();
+
+        void g.s.answerRequest(kiroV3Extension.requests![KIRO_V3_QUESTION], { question: "**Which one?**", options: [] }, request => g.s.ask(request, KIRO_V3_QUESTION));
+        await tick();
+
+        call({ sessionUpdate: "tool_call_update", toolCallId: "q", status: "completed" });
+        call({ sessionUpdate: "tool_call", toolCallId: "r", title: "Read a.ts", kind: "read", status: "pending", _meta: { kiro: { toolId: "read_file" } } });
+        await tick();
+
+        expect(g.events.map(event => event.kind)).toEqual(["ask", "tool.start"]);
     });
 
     it("says a runtime without the sign-in cannot start one", async () => {

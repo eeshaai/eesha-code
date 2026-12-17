@@ -99,7 +99,7 @@ export function useDocHeader(p: Pick<ReturnType<typeof useDocRenderers>, "planSt
                         <Button
                             size="sm"
                             title={implementing
-                                ? "Stop - no further wave starts; the chat already open stays yours to close"
+                                ? "Stop the agent now and start no further wave. Resume in its chat carries on from there"
                                 : "Stop the drafting agent - the phase ends without its document"}
                             onClick={() => stopPhase()}>
                             Stop

@@ -4,7 +4,7 @@ import type { Spend } from "../../../models/run";
 import { LiveOutput } from "../../liveOutput";
 import { ACP_EXTENSIONS } from "../acpExtensions";
 import { AGENT_CAPABILITIES } from "../acpNotes";
-import { KIRO_V3_INFO, KIRO_V3_MCP_GOVERNANCE, KIRO_V3_MCP_RESET, KIRO_V3_MCP_STATUS, KIRO_V3_MODE_NOT_FOUND, KIRO_V3_OPEN_URL, KIRO_V3_RATE_LIMIT, KIRO_V3_SYSTEM_NOTIFY, KIRO_V3_USAGE, askKiroV3Usage, kiroV3Extension, compactKiroV3, KIRO_V3_COMPACT, kiroV3FallbackText, kiroV3GovernanceText, kiroV3Lists, kiroV3McpList, kiroV3McpText, kiroV3ModeNotFoundText, kiroV3QueuedText, kiroV3RateLimitText, kiroV3SystemText, kiroV3TurnApproval, openKiroV3SignInPage, readKiroV3Info, KIRO_V3_SHELL_OUTPUT, readKiroV3ShellOutput, readKiroV3McpGovernance, readKiroV3McpStatus, signInKiroV3Mcp, withoutSignInLinks } from "../kiroV3AcpExtension";
+import { KIRO_V3_INFO, KIRO_V3_MCP_GOVERNANCE, KIRO_V3_MCP_RESET, KIRO_V3_MCP_STATUS, KIRO_V3_MODE_NOT_FOUND, KIRO_V3_OPEN_URL, KIRO_V3_RATE_LIMIT, KIRO_V3_SYSTEM_NOTIFY, KIRO_V3_USAGE, askKiroV3Usage, kiroV3Extension, compactKiroV3, KIRO_V3_COMPACT, KIRO_V3_COMPACT_SELECT, answerCompactSelect, planCompactCut, readCompactAsk, kiroV3FallbackText, kiroV3GovernanceText, kiroV3Lists, kiroV3McpList, kiroV3McpText, kiroV3ModeNotFoundText, kiroV3QueuedText, kiroV3RateLimitText, kiroV3SystemText, kiroV3TurnApproval, openKiroV3SignInPage, readKiroV3Info, KIRO_V3_SHELL_OUTPUT, readKiroV3ShellOutput, readKiroV3McpGovernance, readKiroV3McpStatus, signInKiroV3Mcp, withoutSignInLinks } from "../kiroV3AcpExtension";
 
 /*
  * Kiro's v3 engine (KAS 0.66.8), in the shapes observed: its credits
@@ -89,6 +89,44 @@ describe("readKiroV3Info", () => {
         }), turn());
 
         expect(event).toMatchObject({ text: "Kiro compacted the conversation into a summary (Kiro cut the summary short)." });
+    });
+
+    /* As kiro-cli 3.11.1 sent it, live, after our cut. The "summary" is our own note to the agent. */
+    const cutDone = (compaction: Record<string, unknown>, text = "The output of older tool calls was cut to make room.") => info({
+        summarization: { status: "success", summary: { conversationSummary: text, truncated: false } },
+        kind: "summarization_completed",
+        conversationSummary: text,
+        truncated: false,
+        compaction: { compactionId: "c1", trigger: "manual", ...compaction }
+    });
+
+    it("says how much a cut of old tool output freed, and that it made no model call", () => {
+
+        expect(readKiroV3Info(cutDone({ decidedBy: "client", tokensBefore: 100_000, tokensAfter: 62_000, itemsDropped: 2, itemsTruncated: 15 }), turn())).toMatchObject({
+            kind: "notice",
+            text: "Freed 38% of the context by cutting the output of 17 tool calls. No model call was made, and every message is still there.",
+            compaction: {}
+        });
+    });
+
+    it("leaves the share out when Kiro's counts give none, and never shows our note as a summary", () => {
+
+        const event = readKiroV3Info(cutDone({ decidedBy: "client", tokensBefore: 31_856, tokensAfter: 0, itemsDropped: 1, itemsTruncated: 0 }), turn());
+
+        expect(event).toMatchObject({ text: "Made room by cutting the output of 1 tool call. No model call was made, and every message is still there." });
+        expect((event as { compaction?: unknown }).compaction).toEqual({});
+    });
+
+    it("says so when Kiro did not take the cut and paid for a summary", () => {
+
+        expect(readKiroV3Info(cutDone({ decidedBy: "kas", fallbackReason: "too_small" }, "## Overview"), turn())).toMatchObject({
+            text: "Kiro compacted the conversation into a summary. It did not accept cutting old tool output (too_small), so this used a model call.",
+            compaction: { summary: "## Overview" }
+        });
+
+        // "declined" is our own answer, when the person chose the summary.
+        expect(readKiroV3Info(cutDone({ decidedBy: "kas", fallbackReason: "declined" }, "## Overview"), turn()))
+            .toMatchObject({ text: "Kiro compacted the conversation into a summary." });
     });
 
     it("gives no compaction mark for a status other than success", () => {
@@ -545,7 +583,7 @@ describe("MCP sign-in", () => {
     it("is offered by the kiro-v3 extension, which tells Kiro it takes the page request", () => {
 
         expect(kiroV3Extension.signInMcp).toBeDefined();
-        expect(Object.keys(kiroV3Extension.requests ?? {})).toEqual([KIRO_V3_OPEN_URL]);
+        expect(Object.keys(kiroV3Extension.requests ?? {})).toContain(KIRO_V3_OPEN_URL);
         expect(kiroV3Extension.clientMeta).toMatchObject({ kiro: { openExternalUrl: true } });
     });
 });
@@ -771,7 +809,7 @@ describe("compactKiroV3", () => {
     it("says why when Kiro declines or fails", async () => {
 
         expect(await compactKiroV3(turn(async () => ({ success: false }))))
-            .toMatchObject({ ok: false, reason: expect.stringContaining("busy with a turn") });
+            .toMatchObject({ ok: false, reason: expect.stringContaining("gave no reason") });
 
         expect(await compactKiroV3(turn(async () => { throw new Error("session_not_found"); })))
             .toEqual({ ok: false, reason: "Kiro could not compact: session_not_found" });
@@ -780,6 +818,158 @@ describe("compactKiroV3", () => {
     it("is what the kiro-v3 extension compacts with", () => {
 
         expect(kiroV3Extension.compact).toBeDefined();
+    });
+});
+
+/* `_kiro/compaction/select`, in the shape kiro-cli 3.11.1 sent it, live. */
+describe("Kiro's question before it compacts", () => {
+
+    const tool = (id: string, name: string, input: unknown, resultTokens: number, inputTokens = 20) =>
+        ({ id, kind: "tool", tool: name, input: JSON.stringify(input).slice(0, 2000), tokens: inputTokens + resultTokens, resultTokens, head: "..." });
+
+    const message = (id: string, role: string) => ({ id, kind: "message", role, tokens: 5000, head: "..." });
+
+    /** `old` calls, then ten small ones that are never cut. */
+    const ask = (old: unknown[], currentTokens = 100_000, more: Record<string, unknown> = {}) => ({
+        sessionId: "S2",
+        compactionId: "c1",
+        trigger: "manual",
+        budget: { currentTokens, ceilingTokens: 700_000, summaryMaxTokens: 50_000 },
+        goal: ["..."],
+        items: [message("m1", "user"), ...old, message("m2", "assistant"), ...Array.from({ length: 10 }, (_, at) => tool(`new${at}`, "read_file", { path: "new.ts" }, 9000))],
+        pinned: ["m1", "new9"],
+        ...more
+    });
+
+    const plan = (params: unknown) => planCompactCut(readCompactAsk(params)!);
+
+    /** A session that records a cancel, and whose compact ends when the test says. */
+    const asked = () => {
+
+        let end: (result: unknown) => void = () => undefined;
+
+        const compacted = new Promise<unknown>(resolve => { end = resolve; });
+        const cancels: number[] = [];
+
+        return { cancels, end: (result: unknown) => end(result), session: { ...turn(() => compacted), cancel: async () => { cancels.push(1); } } };
+    };
+
+    it("tells Kiro it wants to be asked, and answers the question", () => {
+
+        expect(kiroV3Extension.clientMeta).toMatchObject({ kiro: { compactionSelect: { timeoutMs: 15_000 } } });
+        expect(kiroV3Extension.requests?.[KIRO_V3_COMPACT_SELECT]).toBeDefined();
+        expect(kiroV3Extension.compactCutsFirst).toBe(true);
+    });
+
+    it("shortens old reads and commands, and leaves messages and the newest ten calls alone", () => {
+
+        const cut = plan(ask([tool("a", "read_file", { path: "a.ts" }, 30_000), tool("b", "execute_pwsh", { command: "npm test" }, 20_000)]));
+
+        expect(cut.decisions).toEqual([{ id: "a", action: "truncate" }, { id: "b", action: "truncate" }]);
+        expect(cut.enough).toBe(true);
+        expect(cut.percent).toBe(49);
+    });
+
+    it("drops an old file write and names the file in the note, since Kiro drops the path too", () => {
+
+        const cut = plan(ask([
+            tool("a", "fs_write", { path: "D:\\shop\\a.ts", text: "x".repeat(5000) }, 20, 20_000),
+            tool("b", "str_replace", { path: "D:\\shop\\a.ts", oldStr: "x", newStr: "y" }, 20, 20_000),
+            tool("c", "tool_call", { tool_id: "fs_append", arguments: { path: "b.ts", text: "z" } }, 20, 900)
+        ]));
+
+        expect(cut.decisions.map(one => one.action)).toEqual(["drop", "drop", "drop"]);
+        expect(cut.note).toContain("Files written or edited by the calls that were removed: D:\\shop\\a.ts, b.ts.");
+    });
+
+    it("never drops a write whose path was cut off Kiro's list", () => {
+
+        const cut = plan(ask([tool("a", "str_replace", { newStr: "x".repeat(5000), oldStr: "y", path: "a.ts" }, 20, 20_000)]));
+
+        expect(cut.decisions).toEqual([]);
+        expect(cut.enough).toBe(false);
+    });
+
+    it("leaves alone what Kiro does not let go, and what is already short", () => {
+
+        const cut = plan(ask([tool("sub", "invoke_sub_agent", {}, 50_000), tool("short", "read_file", { path: "a.ts" }, 90)], 100_000, { pinned: ["sub"] }));
+
+        expect(cut.decisions).toEqual([]);
+    });
+
+    it("is not enough under 30%, or when it leaves more than Kiro's ceiling", () => {
+
+        expect(plan(ask([tool("a", "read_file", { path: "a.ts" }, 29_000)])).enough).toBe(false);
+        expect(plan(ask([tool("a", "read_file", { path: "a.ts" }, 31_000)])).enough).toBe(true);
+        expect(plan(ask([tool("a", "read_file", { path: "a.ts" }, 31_000)], 100_000, { budget: { currentTokens: 100_000, ceilingTokens: 60_000 } })).enough).toBe(false);
+    });
+
+    it("sends the cut without asking Kiro for a summary", async () => {
+
+        expect(await answerCompactSelect(ask([tool("a", "read_file", { path: "a.ts" }, 50_000)]), turn())).toEqual({
+            mode: "select",
+            kasSummary: false,
+            decisions: [{ id: "a", action: "truncate" }],
+            note: "The output of older tool calls was cut to make room. No message was removed. Read a file again before you rely on what it contains."
+        });
+    });
+
+    it("stops a compact the person asked for when the cut is too small, and offers the summary", async () => {
+
+        const { session, cancels, end } = asked();
+        const result = compactKiroV3(session);
+
+        let answered = false;
+        const answer = answerCompactSelect(ask([tool("a", "read_file", { path: "a.ts" }, 12_500)]), session).then(one => { answered = true; return one; });
+
+        await new Promise(resolve => setTimeout(resolve, 5));
+
+        // "decline" makes Kiro write its summary, so it waits for the stop.
+        expect(cancels).toHaveLength(1);
+        expect(answered).toBe(false);
+
+        end({ success: false });
+
+        expect(await result).toEqual({
+            ok: false,
+            reason: "Cutting old tool output would free only about 12% of the context, which is too little. No model call was made.",
+            offerSummary: true
+        });
+        expect(await answer).toEqual({ mode: "decline" });
+    });
+
+    it("lets Kiro write its summary when the person chose it, however much a cut would free", async () => {
+
+        const { session, cancels, end } = asked();
+        const result = compactKiroV3(session, true);
+
+        expect(await answerCompactSelect(ask([tool("a", "read_file", { path: "a.ts" }, 50_000)]), session)).toEqual({ mode: "decline" });
+
+        end({ success: true });
+
+        expect(await result).toEqual({ ok: true });
+        expect(cancels).toHaveLength(0);
+    });
+
+    it("lets Kiro write its summary when it compacts by itself and the cut is too small", async () => {
+
+        const { session, cancels } = asked();
+
+        expect(await answerCompactSelect(ask([], 100_000, { trigger: "auto" }), session)).toEqual({ mode: "decline" });
+        expect(await answerCompactSelect({ something: "else" }, session)).toEqual({ mode: "decline" });
+        expect(cancels).toHaveLength(0);
+    });
+
+    it("forgets a compact once it ended", async () => {
+
+        const { session, cancels, end } = asked();
+        const result = compactKiroV3(session);
+
+        end({ success: true });
+        await result;
+
+        expect(await answerCompactSelect(ask([]), session)).toEqual({ mode: "decline" });
+        expect(cancels).toHaveLength(0);
     });
 });
 /*
@@ -793,7 +983,7 @@ describe("Kiro v3 command output while it runs", () => {
 
     it("tells Kiro it takes the output while a command runs", () => {
 
-        expect(kiroV3Extension.clientMeta).toEqual({ kiro: { openExternalUrl: true, streamingShellContent: true } });
+        expect(kiroV3Extension.clientMeta).toMatchObject({ kiro: { streamingShellContent: true } });
     });
 
     it("says it reads live output, so Kiro's commands get no 'not supported' note", () => {

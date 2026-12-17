@@ -15,7 +15,7 @@ import { ToolRow } from "./ToolRow";
  * kept stable (see `ChatView`), a streamed chunk re-draws only the row
  * that is being written, not the whole conversation above it.
  */
-export const TurnRow = memo(function TurnRow({ turn, named, stamped, askLive, canAnswer, onRerun, onGoBack, side, sideWorking, onSide, onOpenFile, onRetry, retryAgain, onStopCall, onOpenToolText, onWatch, watched }: {
+export const TurnRow = memo(function TurnRow({ turn, named, stamped, askLive, canAnswer, onRerun, onGoBack, side, sideWorking, onSide, onOpenFile, onRetry, retryAgain, onStopCall, onOpenToolText, onWatch, watched, onSummarise }: {
     turn: Turn;
 
     /** Whether to show which sub-agent spoke - it changed from the row before. */
@@ -61,6 +61,9 @@ export const TurnRow = memo(function TurnRow({ turn, named, stamped, askLive, ca
 
     /** The call id of the command the drawer shows now, while it is open on it. */
     watched?: string;
+
+    /** The Summarise instead button. Given only to a compact that freed too little, while it is the thread's last row and nothing runs. */
+    onSummarise?(): void;
 }) {
 
     // Where the chat moved runtime: a line across, and the saved
@@ -77,6 +80,11 @@ export const TurnRow = memo(function TurnRow({ turn, named, stamped, askLive, ca
                 {turn.file && onOpenFile && (
                     <div className="ee-chat-acts">
                         <Button type="button" size="sm" variant="secondary" fill="outline" title={turn.file} onClick={() => onOpenFile(turn.file!)}>Summary</Button>
+                    </div>
+                )}
+                {turn.offerSummary && onSummarise && (
+                    <div className="ee-chat-acts">
+                        <Button type="button" size="sm" variant="secondary" fill="outline" title="Kiro writes a summary of the conversation and carries on from it. Uses model calls, so it costs credits." onClick={onSummarise}>Summarise instead (costs credits)</Button>
                     </div>
                 )}
             </>

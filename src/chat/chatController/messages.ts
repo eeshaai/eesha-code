@@ -38,7 +38,7 @@ export async function onMessage(controller: ChatController, message: ToChatHost)
             return controller.newChat();
 
         case "compact":
-            return compact(controller);
+            return compact(controller, message.summarise === true);
 
         case "signInMcp":
             return signInMcp(controller, message.server);

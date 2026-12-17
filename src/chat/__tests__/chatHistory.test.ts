@@ -57,6 +57,23 @@ describe("summarizeChat", () => {
         expect(summarizeChat("c1", events)?.title).toBe("Create Probe.txt With Single Word");
     });
 
+    // Out of the list, nobody could get back to it, and its text in the
+    // message box was forgotten with it.
+    it("lists a chat whose first message never went, or went back into the message box", () => {
+
+        const file = (kind: string): RunEvent[] => [
+            { kind: "open", at: 1, runId: "chat:c1" },
+            { kind, at: 2, ownerId: "chat", text: "first question\n" },
+            { kind: "error", at: 3, ownerId: "chat", text: "The message did not go through.\n" }
+        ];
+
+        for (const kind of ["unsent", "inBox"])
+            expect(summarizeChat("c1", file(kind))).toEqual({ id: "c1", title: "first question", at: 3 });
+
+        // A message that went names it from then on.
+        expect(summarizeChat("c1", [...file("inBox"), { kind: "prompt", at: 4, ownerId: "chat", text: "asked again" }])?.title).toBe("asked again");
+    });
+
     it("leaves out a chat nobody wrote in", () => {
 
         expect(summarizeChat("c2", [{ kind: "open", at: 1, runId: "chat:c2" }])).toBeUndefined();

@@ -235,8 +235,11 @@ export interface ChatViewProps {
      * the context meter's panel. Shown only when the newest context
      * reading says its session can (`ContextUsage.compactable`), and
      * disabled while a turn runs. Absent, no button.
+     *
+     * `summarise`: the Summarise instead button, under a compact that
+     * could not make room without a model call.
      */
-    onCompact?(): void;
+    onCompact?(summarise?: boolean): void;
 
     /**
      * The Compact button's work is running: the button says

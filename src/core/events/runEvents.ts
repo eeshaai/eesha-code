@@ -25,8 +25,20 @@ export const EVENTS_VERSION = 1;
  * conversation to carry on from there: the lines before it stay on
  * screen, but the next message starts a new conversation. See
  * `ChatController.goBack`.
+ *
+ * `inBox` stands where a chat's only message was, after it went back
+ * into the message box: the chat stays in the chat list, named by the
+ * message's text. See `chatHistory.summarizeChat`.
  */
-export type ControlKind = "open" | "start" | "session" | "end" | "restart" | "cleared" | "rewound";
+export type ControlKind = "open" | "start" | "session" | "end" | "restart" | "cleared" | "rewound" | "inBox";
+
+/**
+ * A message the person sent that never went - the runtime would not
+ * start, say. A kind of its own, not `prompt`: the agent never got it,
+ * so nothing that reads the conversation may count it as a message.
+ * {@link lineFrom} gives the thread the line it draws as "Not sent".
+ */
+export const UNSENT_KIND = "unsent";
 
 export interface RunEvent extends LogMeta {
 
@@ -171,7 +183,8 @@ export function lineFrom(event: RunEvent, fallbackOwner = ""): LogLine | undefin
         at,
         stream: stream ?? "stdout",
         text: text ?? "",
-        ...meta
+        ...meta,
+        ...(meta.kind === UNSENT_KIND ? { kind: "prompt", pending: "failed" as const } : {})
     };
 }
 
@@ -378,7 +391,8 @@ export function isControl(event: RunEvent): boolean {
         || event.kind === "end"
         || event.kind === "restart"
         || event.kind === "cleared"
-        || event.kind === "rewound";
+        || event.kind === "rewound"
+        || event.kind === "inBox";
 }
 
 /**

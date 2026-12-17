@@ -86,8 +86,8 @@ export default function ChatView({
     // view's state), and a fresh callback would re-draw every row.
     // These read the newest ones at call time instead.
     const onSide = sides?.onPick;
-    const latest = useRef({ onRerun, onGoBack, onOpenFile, onSend, onOpenToolText, onWatch, onSide });
-    latest.current = { onRerun, onGoBack, onOpenFile, onSend, onOpenToolText, onWatch, onSide };
+    const latest = useRef({ onRerun, onGoBack, onOpenFile, onSend, onOpenToolText, onWatch, onSide, onCompact });
+    latest.current = { onRerun, onGoBack, onOpenFile, onSend, onOpenToolText, onWatch, onSide, onCompact };
 
     // The messages a side chat can start from - only where there are side chats.
     const withSides = sides !== undefined;
@@ -106,6 +106,7 @@ export default function ChatView({
     const rerun = useCallback((prompt: string) => latest.current.onRerun?.(prompt), []);
     const goBack = useCallback((turnId: string, text: string, edited?: string) => latest.current.onGoBack?.(turnId, text, edited), []);
     const openFile = useCallback((path: string) => latest.current.onOpenFile?.(path), []);
+    const summarise = useCallback(() => latest.current.onCompact?.(true), []);
     const openToolText = useCallback((callId: string, ask: ToolTextAsk, subject: string) => latest.current.onOpenToolText?.(callId, ask, subject), []);
 
     // The command shown in the drawer's Run tab, by its call id.
@@ -652,7 +653,11 @@ export default function ChatView({
                 onStopCall={turn.shape === "tools" && onStopCommand && running === true ? askStop : undefined}
                 onOpenToolText={turn.shape === "tools" && onOpenToolText ? openToolText : undefined}
                 onWatch={turn.shape === "tools" && runHost && running === true ? watch : undefined}
-                watched={turn.shape === "tools" ? shownRun : undefined} />
+                watched={turn.shape === "tools" ? shownRun : undefined}
+
+                // Only under the newest line: once something follows it,
+                // how full the window is has moved on.
+                onSummarise={turn.shape === "compacted" && at === rows.length - 1 && onCompact && running !== true && !compacting ? summarise : undefined} />
         );
     };
 

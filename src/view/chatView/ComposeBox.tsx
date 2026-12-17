@@ -402,14 +402,16 @@ export function DraftSync({ draft, onDraftChange }: { draft?: string; onDraftCha
     // Typing, or a send emptying the box: goes up to the caller.
     useEffect(() => {
 
-        if (!onDraftChange || state.text === synced.current)
-            return;
-
+        // Before anything else: a send empties the box again, back to what
+        // the caller has, and the sent text must not go up after it.
         if (pending.current) {
 
             clearTimeout(pending.current.timer);
             pending.current = undefined;
         }
+
+        if (!onDraftChange || state.text === synced.current)
+            return;
 
         const value = state.text;
 

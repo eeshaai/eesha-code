@@ -1,13 +1,14 @@
 import * as path from "path";
 
 import { EnvService } from "../../core/env/envService";
-import { currentEvents, lastSession } from "../../core/events/runEvents";
+import { currentEvents, lastSession, UNSENT_KIND } from "../../core/events/runEvents";
 import { logger } from "../../core/logging/logger";
 import { goBackPrompt } from "../../sdd/phase/handover";
 import type { PluginHost } from "../../core/plugins/PluginHost";
 import { type CallResult, runCall, type SessionCall, type SessionHost } from "../../sdd/phase/runPhase";
 import type { SentToolSelection } from "../../shared/chatMessages";
 import type { SentFile } from "../../shared/composeFiles";
+import type { LogAttachment } from "../../core/models/run";
 import { type PhaseOwner, TURN_FAILED } from "../chatHost";
 import { resolveSentFiles } from "../sentFiles";
 import { typedMessageIn, withSentFiles } from "../typedMessage";
@@ -75,22 +76,59 @@ export async function withPathLines(controller: ChatController, message: string)
  * a message that never went (no folder, still starting, a failed
  * send, a runtime that would not start) would say "Sending…" for
  * good. Every way it fails ends the same way: no prompt line.
+ *
+ * The message is also kept in the chat's file (see {@link keepUnsent}),
+ * so it is still there when the thread is drawn again.
  */
 export async function sendAndSettle(controller: ChatController, text: string, files: SentFile[] | undefined, tools?: SentToolSelection): Promise<void> {
 
     const before = controller.promptsPosted;
+    const at = Date.now();
+    const sent: { attachments?: LogAttachment[] } = {};
 
     try {
 
-        await send(controller, text, files, tools);
+        await send(controller, text, files, tools, false, undefined, sent);
 
     } finally {
 
-        if (controller.promptsPosted === before)
-            controller.post({ type: "unsent", text });
-        else
+        if (controller.promptsPosted === before) {
+
+            const attachments = sent.attachments?.length ? { attachments: sent.attachments } : {};
+
+            keepUnsent(controller, { text: `${text}\n`, at, ...attachments });
+
+            controller.post({ type: "unsent", text, at, ...attachments });
+
+        } else
             controller.host.typedIn?.();
     }
+}
+
+/**
+ * Writes a message that never went into the chat's file, where it was
+ * sent: above the error that says why, as the thread shows it.
+ *
+ * Not for a chat that is over: its file may be deleted already.
+ */
+function keepUnsent(controller: ChatController, message: { text: string; at: number; attachments?: LogAttachment[] }): void {
+
+    if (controller.closed)
+        return;
+
+    const line = { kind: UNSENT_KIND, ownerId: OWNER, stream: "stdout" as const, ...message };
+    const events = controller.events.read();
+
+    // Not above the file's own first line.
+    const after = events.findIndex(event => event.kind !== "open" && event.at >= message.at);
+
+    if (after < 0)
+        controller.events.log(line);
+    else
+        controller.events.rewrite([...events.slice(0, after), line, ...events.slice(after)]);
+
+    // A new chat is listed from now on, named by this message.
+    controller.host.renamed();
 }
 
 /**
@@ -105,15 +143,16 @@ export async function send(controller: ChatController,
         files: SentFile[] | undefined,
         tools?: SentToolSelection,
         fresh = false,
-        automatic?: { line: string; file?: string }): Promise<void> {
+        automatic?: { line: string; file?: string },
+        went?: { attachments?: LogAttachment[] }): Promise<void> {
 
     const workspace = controller.workspace;
 
     if (!workspace)
         return controller.note("Open a folder first - the session works in the workspace.");
 
-    // The runtime is busy writing its summary. The message goes back
-    // into the box (see `sendAndSettle`).
+    // The runtime is busy writing its summary. The message stays in the
+    // thread as "Not sent" (see `sendAndSettle`).
     if (controller.compacting)
         return controller.note("Compacting the conversation - send your message once it is done.");
 
@@ -122,6 +161,10 @@ export async function send(controller: ChatController,
     const sent = automatic
         ? { attachments: [], folders: [] as string[], note: undefined }
         : await resolveSentFiles([...files ?? []], workspace, path.join(controller.host.scratchFolder(workspace), "attachments"), true);
+
+    // Its files, for a message that never goes - see `sendAndSettle`.
+    if (went)
+        went.attachments = sent.attachments;
 
     // ">" paths (connectors): one line each goes to the
     // agent under the message. The thread shows the message as typed.

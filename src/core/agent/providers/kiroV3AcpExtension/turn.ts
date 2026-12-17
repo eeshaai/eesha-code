@@ -280,14 +280,34 @@ export function readKiroV3Info(update: unknown, turn: AcpExtensionTurn): AgentEv
     };
 }
 
+/** The line for a compact that only cut old tool output. The share is left out when Kiro's counts do not give one. */
+function kiroV3CutText(compaction: unknown): string {
+
+    const { tokensBefore, tokensAfter, itemsDropped, itemsTruncated } = compaction as Record<string, unknown>;
+    const count = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
+
+    const before = count(tokensBefore);
+    const after = count(tokensAfter);
+    const calls = count(itemsDropped) + count(itemsTruncated);
+    const share = after && before > after ? Math.round((1 - after / before) * 100) : 0;
+
+    return `${share ? `Freed ${share}% of the context` : "Made room"} by cutting the output of ${calls || "older"} tool call${calls === 1 ? "" : "s"}. `
+        + "No model call was made, and every message is still there.";
+}
+
 /**
  * Kiro's word that a compaction finished: `summarization_completed`,
  * with `summarization.status` and the summary it wrote. Seen live on
  * kiro-cli 3.10.2, sent just before `_kiro/session/compact` answers:
  * `{ kind, summarization: { status: "success", summary: {
  * conversationSummary, truncated } }, conversationSummary, truncated }`.
- * It gives no token counts. A status other than "success" is said as
- * it is, with no compaction mark, so our own "Not compacted" line stays.
+ * A status other than "success" is said as it is, with no compaction
+ * mark, so our own "Not compacted" line stays.
+ *
+ * Since 3.11.1 a `compaction` beside them says who decided. `decidedBy`
+ * "client": our cut was used, and the "summary" is only our note to the
+ * agent (see `answerCompactSelect`). A `fallbackReason` other than
+ * "declined": Kiro did not take our cut and wrote its summary.
  *
  * Exported for tests.
  */
@@ -299,6 +319,13 @@ export function readKiroV3Summary(kiro: Record<string, unknown>, update: unknown
     if (status !== "success")
         return { name: KIRO_V3_INFO, raw: update, kind: "notice", text: `Kiro's compaction ended with status "${status || "unknown"}".` };
 
+    const compaction = (kiro.compaction ?? {}) as { decidedBy?: unknown; fallbackReason?: unknown };
+
+    if (compaction.decidedBy === "client")
+        return { name: KIRO_V3_INFO, raw: update, kind: "notice", text: kiroV3CutText(kiro.compaction), compaction: {} };
+
+    const refused = typeof compaction.fallbackReason === "string" && compaction.fallbackReason !== "declined";
+
     const summary = [summarization.summary?.conversationSummary, kiro.conversationSummary].find(one => typeof one === "string" && one.trim()) as string | undefined;
     const truncated = summarization.summary?.truncated === true || kiro.truncated === true;
 
@@ -306,7 +333,8 @@ export function readKiroV3Summary(kiro: Record<string, unknown>, update: unknown
         name: KIRO_V3_INFO,
         raw: update,
         kind: "notice",
-        text: `Kiro compacted the conversation into a summary${truncated ? " (Kiro cut the summary short)" : ""}.`,
+        text: `Kiro compacted the conversation into a summary${truncated ? " (Kiro cut the summary short)" : ""}.`
+            + (refused ? ` It did not accept cutting old tool output (${String(compaction.fallbackReason)}), so this used a model call.` : ""),
         compaction: summary ? { summary } : {}
     };
 }

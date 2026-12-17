@@ -1,5 +1,5 @@
 import type { SavedAnswer } from "../core/models/permissionCard";
-import type { LogMeta, RuntimeCommand, TurnChanges } from "../core/models/run";
+import type { LogAttachment, LogMeta, RuntimeCommand, TurnChanges } from "../core/models/run";
 import type { FileMatch, PathMatch, SentFile } from "./composeFiles";
 import type { AiChoiceMessage, StageAi } from "./runMessages";
 import type { PickedLines } from "../view/diff/partApply";
@@ -136,8 +136,12 @@ export type ToChatHost =
     | { type: "cancel" }
     | { type: "newChat" }
 
-    /** The Compact button in the context meter - shrink this chat's context. */
-    | { type: "compact" }
+    /**
+     * The Compact button in the context meter - shrink this chat's context.
+     * `summarise`: the "Summarise instead" button under a compact that
+     * could not make room without a model call.
+     */
+    | { type: "compact"; summarise?: boolean }
 
     /** Sign in on an MCP server's row in the Session panel - start that server's sign-in again. */
     | { type: "signInMcp"; server: string }
@@ -289,9 +293,12 @@ export type ToChatView =
      * posted for it. The view drew it as "Sending…" when it was sent;
      * this turns that line into "Not sent". `text` is the message as
      * typed, so the right line is marked when two were sent close
-     * together. The host says why in its own notice or error line.
+     * together. `at`: when it was sent, for a view that drew no such
+     * line - a page reloaded meanwhile, an edited message. `attachments`:
+     * its files, for Retry. The host says why in its own notice or error
+     * line, and keeps the message in the chat's file.
      */
-    | { type: "unsent"; text: string }
+    | { type: "unsent"; text: string; at: number; attachments?: LogAttachment[] }
 
     /** A new chat - the thread is emptied. */
     | { type: "clearLog" }
@@ -394,5 +401,6 @@ export type ToChatView =
  * The log kind of the line the Compact button leaves in the thread: the
  * runtime's own words when it sent some, and `ok` false when it did not
  * compact. `detail`: the summary's file, when the runtime sent one.
+ * `offerSummary`: the line has a "Summarise instead" button.
  */
 export const COMPACTED_KIND = "compacted";

@@ -242,18 +242,26 @@ export async function pump(session: AcpAgentSession): Promise<void> {
             for (const event of session.translator.settle(finished))
                 publish(session, event);
 
+        // A question to the person is drawn as one, not as a tool row.
+        const callId = asText(message.update.toolCallId);
+
+        if (message.update.sessionUpdate === "tool_call" && callId && session.extensions.some(extension => extension.isQuestion?.(message.update)))
+            session.questionCalls.add(callId);
+
+        const question = session.questionCalls.has(callId);
+
         const translated = session.translator.translate(message.update, speaker);
         const event = translated?.kind === "tool.start"
             ? withToolName(withLiveOutput(translated, message.update, session.extensions), message.update as AcpPermissionToolCall, session.extensions)
             : translated;
 
-        if (event)
+        if (event && !question)
             publish(session, event);
 
         // The person's afterTool hooks, with all the call's own
         // updates said about it. ACP reports every finished call,
         // reads too - not only the ones it asked about.
-        if (event?.kind === "tool.end" && event.callId && seenBefore) {
+        if (event?.kind === "tool.end" && event.callId && seenBefore && !question) {
 
             const known = session.callInputs.get(event.callId);
 
@@ -265,8 +273,11 @@ export async function pump(session: AcpAgentSession): Promise<void> {
         const status = asText((message.update as { status?: unknown }).status);
 
         if (message.update.sessionUpdate === "tool_call_update"
-            && (status === "completed" || status === "failed" || status === "cancelled"))
-            session.callInputs.delete(asText(message.update.toolCallId));
+            && (status === "completed" || status === "failed" || status === "cancelled")) {
+
+            session.callInputs.delete(callId);
+            session.questionCalls.delete(callId);
+        }
     }
 }
 
@@ -274,8 +285,10 @@ export function publish(session: AcpAgentSession, event: AgentEvent): void {
 
     // A context reading from a session that can compact says so, which
     // is what puts the Compact button in the meter.
-    if (event.kind === "notice" && event.context && session.compacting())
-        event = { ...event, context: { ...event.context, compactable: true } };
+    const compacting = event.kind === "notice" && event.context ? session.compacting() : undefined;
+
+    if (compacting && event.kind === "notice" && event.context)
+        event = { ...event, context: { ...event.context, compactable: true, ...(compacting.compactCutsFirst ? { compactCutsFirst: true } : {}) } };
 
     // Account usage is stamped with the runtime that reported it and
     // kept for the next session - see `accountCache.ts`.

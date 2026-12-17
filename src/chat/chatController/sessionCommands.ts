@@ -1,7 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 
-import { describeEvent } from "../../core/agent/AgentSession";
+import { describeEvent, type CompactResult } from "../../core/agent/AgentSession";
 import { lineMeta } from "../../core/agent/aiV1/turn";
 import { stamp } from "../../core/events/eventFile";
 import { lastSession } from "../../core/events/runEvents";
@@ -14,13 +14,15 @@ import { OWNER, type ChatController } from "../ChatController";
  */
 
 /**
- * The Compact button in the context meter: the open conversation
- * summarises itself and carries on from the summary. Only the session
+ * The Compact button in the context meter: the open conversation makes
+ * room in its context and carries on - with a summary of itself, or, on
+ * Kiro, by cutting old tool output. `summarise`: the person was told the
+ * cut is not enough and chose the summary. Only the session
  * this program still holds can - after a reload there is nothing open
  * to compact until the next message reopens it. The outcome goes into
  * the thread either way.
  */
-export async function compact(controller: ChatController): Promise<void> {
+export async function compact(controller: ChatController, summarise = false): Promise<void> {
 
     if (controller.busy)
         return controller.note("A turn is still running. Compact once it has finished.");
@@ -44,13 +46,15 @@ export async function compact(controller: ChatController): Promise<void> {
     // No turn is running, so nothing else hears the session now. What it
     // says while it compacts goes into the chat the same way a turn's
     // events do: its new context reading moves the meter, and its own
-    // "compacted" line is kept for the thread.
+    // "compacted" line is kept for the thread. Kiro 3.11.1 sends two: its
+    // own with the summary, then ACP's bare "compacted", which must not
+    // take its place.
     let said: { text: string; summary?: string } | undefined;
     let reading = false;
 
     const stop = session.on(event => {
 
-        if (event.kind === "notice" && event.compaction)
+        if (event.kind === "notice" && event.compaction && (!said || event.compaction.summary))
             said = { text: event.text, ...(event.compaction.summary ? { summary: event.compaction.summary } : {}) };
 
         if (event.kind === "notice" && event.context)
@@ -62,11 +66,11 @@ export async function compact(controller: ChatController): Promise<void> {
             controller.post({ type: "log", text: line.text.endsWith("\n") ? line.text : `${line.text}\n`, stream: line.stream, meta: lineMeta(line) });
     });
 
-    let result: { ok: boolean; reason?: string };
+    let result: CompactResult;
 
     try {
 
-        result = await session.compact();
+        result = await session.compact(summarise);
 
     } catch (error) {
 
@@ -89,7 +93,7 @@ export async function compact(controller: ChatController): Promise<void> {
             ? `${said?.text ?? "Conversation compacted - the conversation so far is now a summary."}${reading ? "" : " The context meter updates with your next message."}\n`
             : `Not compacted. ${result.reason ?? ""}`.trim() + "\n",
         stream: "system",
-        meta: { kind: COMPACTED_KIND, ok: result.ok, ...(file ? { detail: file } : {}) }
+        meta: { kind: COMPACTED_KIND, ok: result.ok, ...(file ? { detail: file } : {}), ...(result.offerSummary ? { offerSummary: true } : {}), ...(reading ? { newReading: true } : {}) }
     });
 }
 

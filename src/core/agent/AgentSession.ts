@@ -524,6 +524,21 @@ export interface AgentSessionConfig {
     registerSecret?(value: string): void;
 }
 
+/** How a compact ended - see {@link AgentSession.compact}. */
+export interface CompactResult {
+
+    ok: boolean;
+
+    /** Why it did not work, in words for the person. */
+    reason?: string;
+
+    /**
+     * Room could not be made without a model call, so nothing was done.
+     * The person can have the runtime write a summary instead.
+     */
+    offerSummary?: boolean;
+}
+
 export interface AgentSession {
 
     /**
@@ -605,14 +620,19 @@ export interface AgentSession {
 
     /**
      * Shrinks the conversation's context - the runtime writes a summary of
-     * it and carries on from that (Kiro v3's compact). Costs a model call.
+     * it and carries on from that, which costs a model call. Kiro v3 first
+     * tries to make room by cutting old tool output, which costs nothing.
      * Only between turns: a runtime refuses while one is running.
      *
      * Resolves with whether it worked and, when it did not, why - in
      * words for the person, never thrown. Optional because only some
      * runtimes can.
+     *
+     * @param summarise Go straight to the summary - the person's answer to
+     *                  {@link CompactResult.offerSummary}. A runtime that
+     *                  always writes one ignores it.
      */
-    compact?(): Promise<{ ok: boolean; reason?: string }>;
+    compact?(summarise?: boolean): Promise<CompactResult>;
 
     /**
      * Starts one MCP server's sign-in again (Kiro v3) - the Sign in

@@ -46,15 +46,24 @@ describe("the message drawn as Sending… before the host logs it", () => {
 
     it("turns into Not sent when the host says it never went - only the one with that text", () => {
 
-        const lines = markUnsent([sending("one\n"), sending("two\n")], "two");
+        const lines = markUnsent([sending("one\n"), sending("two\n")], { text: "two", at: 5 });
 
         expect(lines.map(one => one.pending)).toEqual(["sending", "failed"]);
     });
 
-    it("changes nothing on Not sent when no line is sending", () => {
+    it("gets its files when it turns into Not sent, so Retry sends them too", () => {
 
-        const before = [line("hello\n", { kind: "prompt" })];
+        const attachments = [{ path: "C:/shot.png", name: "shot.png" }];
 
-        expect(markUnsent(before, "hello")).toEqual(before);
+        expect(markUnsent([sending("one\n")], { text: "one", at: 5, attachments })[0]).toMatchObject({ pending: "failed", attachments });
+    });
+
+    it("is put above the error that came after it when the page drew no Sending line", () => {
+
+        const lines = markUnsent(
+            [line("earlier\n", { kind: "prompt", at: 1 }), line("It failed.\n", { kind: "error", at: 9 })],
+            { text: "hello", at: 5 });
+
+        expect(lines.map(one => [one.text, one.pending])).toEqual([["earlier\n", undefined], ["hello\n", "failed"], ["It failed.\n", undefined]]);
     });
 });

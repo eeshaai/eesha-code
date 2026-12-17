@@ -229,6 +229,9 @@ export interface ContextUsage {
      * meter. Set by the session, which is the one that knows.
      */
     compactable?: boolean;
+
+    /** Its compact cuts old tool output first, without a model call, and asks before it uses one - what the button's tooltip says. */
+    compactCutsFirst?: boolean;
 }
 
 /**
@@ -421,7 +424,8 @@ export interface LogMeta {
      * On a `prompt` line the view drew itself the moment Send was
      * pressed, before the host logged the real one: `sending` until the
      * real line replaces it, `failed` when the host said it never went.
-     * Never written by the host and never stored.
+     * Never stored: the chat's file holds a message that never went as
+     * a line of its own kind - see `UNSENT_KIND`.
      */
     pending?: "sending" | "failed";
 
@@ -466,6 +470,16 @@ export interface LogMeta {
 
     /** The vendor's own verdict on a finished call. */
     ok?: boolean;
+
+    /**
+     * On a `compacted` line with `ok` false: room could not be made
+     * without a model call, and the runtime can write a summary instead -
+     * the thread offers that under the line.
+     */
+    offerSummary?: boolean;
+
+    /** On a `compacted` line: the runtime sent a new context reading while it compacted, so the meter's reading is from after it. */
+    newReading?: boolean;
 
     /** How long a finished call took, in milliseconds. */
     ms?: number;

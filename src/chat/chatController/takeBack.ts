@@ -1,3 +1,4 @@
+import type { RunEvent } from "../../core/events/runEvents";
 import { OWNER, type ChatController } from "../ChatController";
 
 /*
@@ -12,6 +13,21 @@ import { OWNER, type ChatController } from "../ChatController";
  * did not only fail.
  */
 const DID_WORK = new Set(["prompt", "answer", "message", "delta", "reasoning", "tool.start", "tool.output", "tool.end", "ask", "files.changed", "background"]);
+
+/**
+ * The lines before a message that went back into the box. With no
+ * message left in them, a line stands for it at their end: without it
+ * the chat would leave the chat list, and the text in the box would go
+ * with it. An older such line goes - one is enough.
+ */
+export function withInBox(before: readonly RunEvent[], line: RunEvent): RunEvent[] {
+
+    const kept = before.filter(event => event.kind !== "inBox");
+
+    return kept.some(event => event.kind === "prompt" && event.ownerId === OWNER)
+        ? kept
+        : [...kept, { kind: "inBox", ownerId: OWNER, at: line.at, text: line.text ?? "" }];
+}
 
 /**
  * A typed message whose turn failed before the agent did anything with
@@ -45,8 +61,10 @@ export function takeBack(controller: ChatController, said: string): boolean {
     if (events.slice(position + 1).some(event => event.ownerId === OWNER && DID_WORK.has(event.kind ?? "")))
         return false;
 
-    const kept = events.filter((event, index) =>
-        index !== position && !(index > position && event.ownerId === OWNER && event.kind === "error"));
+    const kept = [
+        ...withInBox(events.slice(0, position), line),
+        ...events.slice(position + 1).filter(event => !(event.ownerId === OWNER && event.kind === "error"))
+    ];
 
     if (!controller.events.rewrite(kept))
         return false;

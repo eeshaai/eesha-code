@@ -1,10 +1,14 @@
 import type { AcpPermissionToolCall } from "./acpApproval";
 import type { AcpExtension, AcpExtensionSession, AcpExtensionTurn, AcpSessionSetup } from "./acpExtensions";
 import { AGENT_CAPABILITIES } from "./acpNotes";
+import { answerCompactSelect, compactKiroV3 } from "./kiroV3AcpExtension/compact";
+import { answerKiroV3Question, isKiroV3Question } from "./kiroV3AcpExtension/question";
 import { askKiroV3Usage, readKiroV3Info, readKiroV3ShellOutput, steerKiroV3, stopKiroV3Command } from "./kiroV3AcpExtension/turn";
 import { heldMcpGovernance, heldMcpStatus, openKiroV3SignInPage, readKiroV3McpGovernance, readKiroV3McpStatus, signInKiroV3Mcp } from "./kiroV3AcpExtension/mcp";
 import { heldWarnings, kiroMetaOf, kiroV3AgentFileErrorText, kiroV3ModeNotFoundText, kiroV3RateLimitText, kiroV3SystemText, textOf, warning } from "./kiroV3AcpExtension/notices";
 
+export { answerCompactSelect, compactKiroV3, planCompactCut, readCompactAsk } from "./kiroV3AcpExtension/compact";
+export { answerKiroV3Question, isKiroV3Question } from "./kiroV3AcpExtension/question";
 export { readKiroV3McpStatus, withoutSignInLinks, signInKiroV3Mcp, openKiroV3SignInPage, readKiroV3McpGovernance, kiroV3GovernanceText, kiroV3McpText, kiroV3McpList } from "./kiroV3AcpExtension/mcp";
 export { kiroV3SystemText, kiroV3RateLimitText, kiroV3ModeNotFoundText, kiroV3AgentFileErrorText } from "./kiroV3AcpExtension/notices";
 export { steerKiroV3, stopKiroV3Command, readKiroV3Steering, kiroV3FallbackText, kiroV3QueuedText, readKiroV3Info, askKiroV3Usage, readKiroV3ShellOutput } from "./kiroV3AcpExtension/turn";
@@ -81,6 +85,21 @@ export const KIRO_V3_JOB_MOVE = "_kiro/job/moveToBackground";
 
 export const KIRO_V3_JOB_CANCEL = "_kiro/job/cancel";
 
+/**
+ * Kiro's question before it compacts, by hand or by itself: the
+ * conversation as a list, and the client picks what to cut. Kiro sends it
+ * only to a client that says `compactionSelect` on `initialize`
+ * (kiro-cli 3.11.1, seen live). An older Kiro never asks and writes its
+ * summary. See {@link answerCompactSelect}.
+ */
+export const KIRO_V3_COMPACT_SELECT = "_kiro/compaction/select";
+
+/** How long Kiro waits for the answer. When it compacts by itself it waits less: 15 seconds at most, 3 when the window is almost full. */
+export const KIRO_V3_SELECT_WAIT_MS = 15_000;
+
+/** A question from Kiro to the person - see {@link answerKiroV3Question}. */
+export const KIRO_V3_QUESTION = "_kiro/userInput";
+
 /** Session notes this file keeps - see `AcpExtensionTurn.note`. */
 export const HELD = "kiro.v3.held";
 export const PARTS = "kiro.v3.parts";
@@ -116,14 +135,22 @@ export const kiroV3Extension: AcpExtension = {
     // Kiro sends `_kiro/openExternalUrl` only to a client that says it
     // takes it - see {@link openKiroV3SignInPage}. And a command's output
     // while it runs only to a client that says `streamingShellContent` -
-    // see {@link readKiroV3ShellOutput}.
-    clientMeta: { kiro: { openExternalUrl: true, streamingShellContent: true } },
+    // see {@link readKiroV3ShellOutput}. And before it compacts, Kiro asks
+    // what to cut only a client that says `compactionSelect` - see
+    // {@link answerCompactSelect}. And its questions come as questions
+    // only to a client that says `userInput` - see
+    // {@link answerKiroV3Question}.
+    clientMeta: { kiro: { openExternalUrl: true, streamingShellContent: true, userInput: true, compactionSelect: { timeoutMs: KIRO_V3_SELECT_WAIT_MS } } },
 
     liveOutput: true,
 
     requests: {
-        [KIRO_V3_OPEN_URL]: (params, session) => openKiroV3SignInPage(params, session)
+        [KIRO_V3_OPEN_URL]: (params, session) => openKiroV3SignInPage(params, session),
+        [KIRO_V3_COMPACT_SELECT]: (params, session) => answerCompactSelect(params, session),
+        [KIRO_V3_QUESTION]: (params, session) => answerKiroV3Question(params, session)
     },
+
+    isQuestion: update => isKiroV3Question(update),
 
     signInMcp: (session, server) => signInKiroV3Mcp(session, server),
 
@@ -158,7 +185,9 @@ export const kiroV3Extension: AcpExtension = {
 
     permissionAnswer: params => kiroV3TurnApproval(params),
 
-    compact: session => compactKiroV3(session),
+    compact: (session, summarise) => compactKiroV3(session, summarise),
+
+    compactCutsFirst: true,
 
     canCompact: session => kiroV3Lists(session, KIRO_V3_COMPACT),
 
@@ -313,32 +342,6 @@ export function kiroV3Lists(session: AcpExtensionTurn, method: string): boolean 
     const listed = kiroMetaOf(session.noted(AGENT_CAPABILITIES))?.extensionMethods;
 
     return !Array.isArray(listed) || listed.includes(method);
-}
-
-/**
- * `_kiro/session/compact` - Kiro writes a summary of the conversation
- * and carries on from it. Read from KAS 2.24.1's own code: params are
- * `{ sessionId }`, the answer `{ success }`. It says `success: false`
- * without a reason when a turn is running, when a compact is already
- * going, or while a message is still being saved; `success: true` also
- * covers "nothing to compact yet".
- *
- * Exported for tests.
- */
-export async function compactKiroV3(session: AcpExtensionSession): Promise<{ ok: boolean; reason?: string }> {
-
-    try {
-
-        const result = await session.request(KIRO_V3_COMPACT, { sessionId: session.sessionId }) as { success?: unknown } | undefined;
-
-        return result?.success === true
-            ? { ok: true }
-            : { ok: false, reason: "Kiro did not compact - it is busy with a turn or already compacting. Try again once it is idle." };
-
-    } catch (error) {
-
-        return { ok: false, reason: `Kiro could not compact: ${error instanceof Error ? error.message : String(error)}` };
-    }
 }
 
 /**

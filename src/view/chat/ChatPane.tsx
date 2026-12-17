@@ -390,7 +390,7 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
             }
 
             else if (message.type === "unsent")
-                setLines(current => markUnsent(current, message.text));
+                setLines(current => markUnsent(current, message));
 
             else if (message.type === "busy") {
 
@@ -634,7 +634,7 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
                         post({ type: "goBackCheck", prompt: { index, text }, ...(edited !== undefined ? { text: edited } : {}) });
                 }}
                 onStop={() => post({ type: "cancel" })}
-                onCompact={variant || aside ? undefined : () => post({ type: "compact" })}
+                onCompact={variant || aside ? undefined : summarise => post({ type: "compact", ...(summarise ? { summarise } : {}) })}
                 compacting={compacting}
                 onStopCommand={(callId, reason) => post({ type: "stopCommand", callId, ...(reason ? { reason } : {}) })}
                 onOpenToolText={onOpenToolText}
