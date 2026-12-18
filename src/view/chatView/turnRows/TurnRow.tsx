@@ -3,6 +3,7 @@ import { Button, ChatAnswered, ChatHandoverLine, ChatProse, ChatRetry, ChatToolR
 import { type ToolTextAsk, failureLine, toolSummary } from "../../chat/toolKinds";
 import Markdown from "../../Markdown";
 import { OpenFileContext } from "../../markdown/FileLinks";
+import { LiveMarkdown } from "../../markdown/LiveMarkdown";
 import { pathLabel } from "../../text/changedFiles";
 import { thinkingSummary } from "../../text/plainLine";
 import type { SideMark } from "../sideMarks";
@@ -179,7 +180,10 @@ export const TurnRow = memo(function TurnRow({ turn, named, stamped, askLive, ca
                                     renderText={text => (
                                         // Web links open in a new tab; file paths and file links open the file.
                                         <OpenFileContext.Provider value={{ open: onOpenFile }}>
-                                            <Markdown>{text}</Markdown>
+                                            {turn.live
+                                                // Still being written: redraws at most every 100 ms.
+                                                ? <LiveMarkdown>{text}</LiveMarkdown>
+                                                : <Markdown>{text}</Markdown>}
                                         </OpenFileContext.Provider>
                                     )}
                                     onRerun={onRerun}
