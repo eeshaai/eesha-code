@@ -2,7 +2,7 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import manifest from "../plugin.json";
 import { createExecute } from "../index";
 import { AgentProvider, AgentProviders } from "../../AgentProvider";
@@ -585,13 +585,69 @@ describe("when things go wrong", () => {
         expect(result.message).toBe("Cancelled before the agent finished.");
     });
 
-    it("gives the runtime a signal that is already aborted if the run was stopped first", async () => {
+    it("sends nothing, and closes the new session, when the run was stopped first", async () => {
 
-        const { fake, seen } = runtime();
+        const { fake, seen, ended } = runtime();
 
-        await agent(fake).execute({ prompt: "Go." }, context({ cancelled: true }).ctx);
+        const result = await agent(fake).execute({ prompt: "Go." }, context({ cancelled: true }).ctx);
 
-        expect(seen[0].signal?.aborted).toBe(true);
+        expect(result.message).toBe("Cancelled before the agent finished.");
+        expect(seen).toHaveLength(0);
+        await vi.waitFor(() => expect(ended).toEqual(["dispose"]));
+    });
+
+    it("does not wait for a new session to start once Stop is pressed", async () => {
+
+        const { fake, seen, ended } = runtime();
+        const handlers: (() => void)[] = [];
+
+        let ready: () => void = () => undefined;
+        let starting = false;
+
+        const slow: AgentProvider = {
+            createSession: async config => {
+
+                starting = true;
+                await new Promise<void>(resolve => { ready = resolve; });
+
+                return fake.createSession(config);
+            }
+        };
+
+        const { ctx } = context({ onCancel: handler => { handlers.push(handler); } });
+        const running = agent(slow).execute({ prompt: "Go." }, ctx);
+
+        await vi.waitFor(() => expect(starting).toBe(true));
+
+        (ctx as { cancelled: boolean }).cancelled = true;
+        handlers.forEach(handler => handler());
+
+        // Ends though the session is still not ready.
+        expect((await running).message).toBe("Cancelled before the agent finished.");
+
+        ready();
+        await vi.waitFor(() => expect(ended).toEqual(["dispose"]));
+        expect(seen).toHaveLength(0);
+    });
+
+    it("sends nothing to a reopened session when Stop came while it was opening", async () => {
+
+        const { fake, seen } = runtime({ sessionId: "old-1" });
+        const { ctx } = context();
+
+        const reopening: AgentProvider = {
+            createSession: async config => {
+
+                (ctx as { cancelled: boolean }).cancelled = true;
+
+                return Object.assign(await fake.createSession(config), { resumed: true });
+            }
+        };
+
+        const result = await agent(reopening).execute({ prompt: "Go.", continueSession: "old-1", keep: true }, ctx);
+
+        expect(result.message).toBe("Cancelled before the agent finished.");
+        expect(seen).toHaveLength(0);
     });
 
     // Proves the chain from session config back to the host's masker

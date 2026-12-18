@@ -522,6 +522,7 @@ export async function runTurn(controller: ChatController, steps: {
 
     controller.busy = true;
     controller.cancelRequested = false;
+    controller.stopAt = undefined;
     controller.toolsRan = false;
     controller.doing = undefined;
     controller.turnSince = Date.now();
@@ -535,6 +536,10 @@ export async function runTurn(controller: ChatController, steps: {
     let before: { root: string; tree: string }[] = [];
     let succeeded = false;
 
+    // Ends the waits before the agent is called: on a large repository
+    // they take minutes, and Stop did nothing until they were over.
+    const stopped = new Promise<void>(resolve => { controller.stops.add(resolve); });
+
     try {
 
         // The last turn's files are listed first: what this turn
@@ -542,13 +547,35 @@ export async function runTurn(controller: ChatController, steps: {
         if (controller.settling)
             controller.setDoing("listing the last turn's changed files");
 
-        await controller.settled();
+        await Promise.race([controller.settled(), stopped]);
+
+        if (controller.cancelRequested)
+            return;
 
         controller.setDoing("taking a snapshot of your files");
 
         const snapping = Date.now();
+        const taking = snapshotsBefore(controller);
+        const taken = await Promise.race([taking, stopped]);
 
-        before = await snapshotsBefore(controller);
+        if (!taken || controller.cancelRequested) {
+
+            // Git is still working on it. The next turn waits for it, so
+            // two snapshots never run at once.
+            const left = taking.then(() => undefined, () => undefined);
+
+            controller.settling = left;
+
+            void left.then(() => {
+
+                if (controller.settling === left)
+                    controller.settling = undefined;
+            });
+
+            return;
+        }
+
+        before = taken;
 
         // It runs before the message is sent, so its time shows nowhere
         // else: on a large repository it is most of the wait.
@@ -741,6 +768,14 @@ export async function endTurn(controller: ChatController, before: readonly { roo
     // Read now: a message that waited for this turn's end starts the
     // next turn below, and that one clears the flag.
     const stopped = controller.cancelRequested;
+
+    if (stopped && controller.stopAt !== undefined) {
+
+        const took = `The turn ended ${seconds(Date.now() - controller.stopAt)} after Stop.`;
+
+        controller.post({ type: "log", stream: "system", text: `${took}\n` });
+        logger.info(`Chat ${controller.chatId}: ${took}`);
+    }
 
     // The turn is over: "Working" goes off now, so Retry shows and a
     // new message starts a turn of its own. Not after the files are

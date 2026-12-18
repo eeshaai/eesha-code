@@ -13,6 +13,44 @@ import { collect, errorDetail, prepare, sendAndWaitWithRetries } from "./turn";
  * Running the ai@1 plugin, built with its dependencies so a test can drive all of it.
  */
 
+/** Why a call ended when Stop came before its message was sent. Never shown: a stopped call says "Cancelled". */
+const STOPPED_BEFORE_SEND = "Stopped before the message was sent.";
+
+/**
+ * The new session, or a throw as soon as `signal` aborts. A session that
+ * is ready after that is closed, so its process does not stay behind.
+ */
+async function unlessStopped(starting: Promise<AgentSession>, signal: AbortSignal): Promise<AgentSession> {
+
+    let onAbort: () => void = () => undefined;
+
+    const stopped = new Promise<never>((_resolve, reject) => {
+
+        onAbort = () => reject(new Error(STOPPED_BEFORE_SEND));
+
+        if (signal.aborted)
+            onAbort();
+        else
+            signal.addEventListener("abort", onAbort, { once: true });
+    });
+
+    try {
+
+        return await Promise.race([stopped, starting]);
+
+    } catch (error) {
+
+        if (signal.aborted)
+            void starting.then(late => late.dispose()).catch(() => undefined);
+
+        throw error;
+
+    } finally {
+
+        signal.removeEventListener("abort", onAbort);
+    }
+}
+
 /**
  * Built with its dependencies, so a test can drive the whole plugin
  * against a fake provider.
@@ -171,7 +209,7 @@ export function createExecute(deps: AgentPluginDeps) {
             const tagged = taggedEntries(found.files)
                 .filter(entry => !steering.some(one => one.path === entry.path));
 
-            session = continuing ?? await provider.createSession({
+            const started = continuing ?? provider.createSession({
                 workingDirectory: ctx.cwd,
                 env: ctx.env,
                 model: args.model,
@@ -233,6 +271,14 @@ export function createExecute(deps: AgentPluginDeps) {
                 // registered, so a credential an agent echoes comes back as `***`.
                 registerSecret: value => ctx.registerSecret?.(value)
             });
+
+            // Stop does not wait for a new session to start: nothing was
+            // sent to it, so it is closed when it is ready. A reopened
+            // conversation is waited for: the next message may reopen it,
+            // and two processes must not hold the same one.
+            session = started instanceof Promise && !args.continueSession
+                ? await unlessStopped(started, aborter.signal)
+                : await started;
 
             // Reported before the first turn, so a surface can offer to
             // open the conversation while the agent is still in it.
@@ -345,6 +391,11 @@ export function createExecute(deps: AgentPluginDeps) {
             // Attachments go on the line too, since they are not in the
             // text. `shown` replaces the text on a verbatim send - see
             // its doc.
+            // Stop was pressed while the session was being made ready: the
+            // runtime had no turn to stop then, so the message must not go.
+            if (ctx.cancelled)
+                throw new Error(STOPPED_BEFORE_SEND);
+
             ctx.log(args.verbatim && typeof args.shown === "string" ? args.shown : message.prompt, "stdout", {
                 kind: "prompt",
                 ...(message.attachments?.length ? { attachments: message.attachments } : {})

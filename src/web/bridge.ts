@@ -29,6 +29,9 @@ const RETRY_FIRST_MS = 500;
 
 const RETRY_MAX_MS = 5000;
 
+/** How long Stop waits for the server's answer before the page says there is none. */
+export const STOP_ANSWER_MS = 5000;
+
 /**
  * A column's frame whose messages come on this page's stream (see
  * API.join). Its functions belong to the frame; they are called from here.
@@ -109,6 +112,9 @@ class Bridge {
     /** Chat messages go one at a time, so the server reads them in the order they were sent. */
     private sending: Promise<unknown> = Promise.resolve();
 
+    /** The Stop on its way to the server. While there is one, another Stop is ignored. */
+    private stopping?: object;
+
     private readonly listeners = new Set<PageListener>();
 
     private readonly chatListeners = new Set<ChatListener>();
@@ -161,6 +167,7 @@ class Bridge {
         this.open = false;
         this.hellos = 0;
         this.waiting = [];
+        this.stopping = undefined;
         this.state = undefined;
     }
 
@@ -384,16 +391,69 @@ class Bridge {
     /** A message from the chat view, for the chat on the server. */
     toChat(message: unknown): void {
 
-        if (!this.open) {
+        const stop = (message as { type?: unknown } | undefined)?.type === "cancel";
 
-            this.waiting.push(message);
+        if (stop && (this.stopping || this.waiting.some(one => (one as { type?: unknown } | undefined)?.type === "cancel"))) {
+
+            console.info("Eesha Code: Stop ignored - an earlier Stop is still on its way to the server.");
 
             return;
         }
 
+        if (!this.open) {
+
+            this.waiting.push(message);
+
+            if (stop)
+                this.note("This page is not connected to the server. Stop is sent when it connects again.");
+
+            return;
+        }
+
+        // Not in the line below: one request that never ends would hold
+        // every Stop behind it.
+        if (stop)
+            return void this.sendStop(message);
+
         this.sending = this.sending
             .then(() => this.request(API.chat, { view: this.view, message }))
             .catch(() => undefined);
+    }
+
+    /** Sends Stop at once. When it does not arrive the page says so: the turn goes on, and nothing else would show why. */
+    private async sendStop(message: unknown): Promise<void> {
+
+        const mine = this.stopping = {};
+
+        // This one no longer counts as on its way, so the next Stop is sent.
+        const done = () => {
+
+            if (this.stopping === mine)
+                this.stopping = undefined;
+        };
+
+        const late = setTimeout(() => {
+
+            done();
+            this.note(`The server has not answered Stop after ${STOP_ANSWER_MS / 1000} seconds. Close other Eesha Code tabs or reload this page, then press Stop again.`);
+        }, STOP_ANSWER_MS);
+
+        try {
+
+            const { problem } = await this.request(API.chat, { view: this.view, message });
+
+            if (problem)
+                this.note(`Stop did not reach the session. ${problem}`);
+
+        } catch (error) {
+
+            this.note(`Stop did not reach the server. ${(error as Error).message}`);
+
+        } finally {
+
+            clearTimeout(late);
+            done();
+        }
     }
 
     /** A Git or Files request's body: this page's id, and with no session the workspace it shows. */

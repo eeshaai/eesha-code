@@ -137,6 +137,9 @@ export class ChatController {
 
     cancelRequested = false;
 
+    /** When Stop was first pressed in this turn, so the log can say how long the turn took to end. */
+    stopAt?: number;
+
     /** What stops the turn in flight - the plugin's cancel and any process kill. */
     readonly stops = new Set<() => void>();
 
@@ -581,15 +584,30 @@ export class ChatController {
     /** Stop: the cooperative flag first, then every registered stop. Public so the server can end the chat. */
     stop(): void {
 
-        if (!this.busy)
+        if (!this.busy) {
+
+            logger.info(`Chat ${this.chatId}: Stop received, but no turn is running.`);
+
             return;
+        }
+
+        // The first Stop is still ending the turn: one more adds nothing.
+        if (this.cancelRequested) {
+
+            logger.info(`Chat ${this.chatId}: Stop received again and ignored - the turn is already stopping.`);
+
+            return;
+        }
+
+        logger.info(`Chat ${this.chatId}: Stop received${this.doing ? ` while ${this.doing}` : ""}.`);
+
+        this.stopAt = Date.now();
 
         // Written once per turn, now and not when the turn ends: on
         // `eesha stop` the server exits soon after this, and the turn's
         // end may never be written. Without this line the chat read as
         // "Finished" after the server came back.
-        if (!this.cancelRequested)
-            this.post({ type: "log", stream: "system", text: "Stopped.\n", meta: { kind: TURN_STOPPED } });
+        this.post({ type: "log", stream: "system", text: "Stopped.\n", meta: { kind: TURN_STOPPED } });
 
         this.cancelRequested = true;
 
@@ -598,10 +616,14 @@ export class ChatController {
 
                 stop();
 
-            } catch {
+            } catch (error) {
 
                 // One stop throwing must not keep the others from firing.
+                logger.warning(`Chat ${this.chatId}: a step of Stop failed. ${(error as Error).message}`);
             }
+
+        // The status line shows that Stop arrived, until the turn ends.
+        this.setDoing("stopping");
     }
 
     /**

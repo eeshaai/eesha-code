@@ -63,7 +63,17 @@ export async function sendAndWaitWithRetries(
                 + `(retry ${attempt} of ${TRANSIENT_RETRIES}): ${text}`,
                 "system");
 
-            await new Promise(resolve => setTimeout(resolve, wait));
+            // Stop ends the pause at once.
+            await new Promise<void>(resolve => {
+
+                const timer = setTimeout(resolve, wait);
+
+                ctx.onCancel(() => {
+
+                    clearTimeout(timer);
+                    resolve();
+                });
+            });
 
             if (ctx.cancelled)
                 throw error;

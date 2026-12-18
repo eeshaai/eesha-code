@@ -630,20 +630,45 @@ describe("the chat's send path", () => {
     it("stops a running turn: the cancel flag first, then every registered stop", async () => {
 
         const { host } = fakeHost();
-        const { chat, send } = chatOn(host);
+        const { chat, send, posted, logs } = chatOn(host);
 
         const turn = nextTurn("s1");
 
         send("one");
         await until(() => turn.call() !== undefined);
 
+        // The second one is ignored: the turn is already stopping.
+        chat.receive({ type: "cancel" });
         chat.receive({ type: "cancel" });
         await settle();
 
         expect(turn.hooks()!.isCancelled!()).toBe(true);
         expect(turn.killed).toHaveBeenCalledTimes(1);
+        expect(logs().filter(line => line === "Stopped.\n")).toHaveLength(1);
+        expect(posted.filter(one => one.type === "busy").at(-1)).toMatchObject({ running: true, doing: "stopping" });
 
         turn.finish(false);
+        await until(() => logs().some(line => /^The turn ended \d+\.\ds after Stop\.\n$/.test(line)));
+    });
+
+    it("stops before the agent is called when Stop comes while the last turn's files are still listed", async () => {
+
+        const { host } = fakeHost();
+        const { chat, send, posted } = chatOn(host);
+
+        const calls = runSessionMock.mock.calls.length;
+
+        // Never ends by itself: only Stop can end this wait.
+        chat.settling = new Promise<void>(() => undefined);
+
+        send("one");
+        await until(() => chat.busy);
+
+        chat.receive({ type: "cancel" });
+        await until(() => !chat.busy);
+
+        expect(runSessionMock.mock.calls.length).toBe(calls);
+        expect(posted.some(one => one.type === "unsent")).toBe(true);
     });
 
     it("hands an answer to the session that asked", async () => {

@@ -312,7 +312,10 @@ export class AcpAgentSession implements AgentSession {
 
         publish(this, { name: SESSION_CANCEL, raw: { reason }, kind: "notice", text: `Sent session/cancel: ${reason}.` });
 
-        await this.ctx.notify(SESSION_CANCEL, { sessionId: this.id }).catch(() => undefined);
+        await this.ctx.notify(SESSION_CANCEL, { sessionId: this.id }).catch((error: unknown) => publish(this, {
+            name: SESSION_CANCEL, raw: error, kind: "notice",
+            text: `session/cancel did not reach the agent: ${error instanceof Error ? error.message : String(error)}`
+        }));
 
         this.giveUpAfter(graceMs);
     }
