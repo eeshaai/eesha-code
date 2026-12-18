@@ -35,8 +35,12 @@ export function useActions(
      * `style`: Write a style with AI's chat - `files` go in its box as
      * file chips before the text, and the chat is kept as the one that
      * writes that style.
+     *
+     * `replace`: the new session takes the place of this address in the
+     * tab's history, with no Back entry to it - for `/new`, so Back does
+     * not start yet another session.
      */
-    const newChat = useCallback(async (folder?: string, text = "", pick?: StartPickBody, workspace?: string, send = false, style?: { files: readonly string[]; style: StyleChat }) => {
+    const newChat = useCallback(async (folder?: string, text = "", pick?: StartPickBody, workspace?: string, send = false, style?: { files: readonly string[]; style: StyleChat }, replace = false) => {
 
         let answer: { chatId?: string; workspace?: string; problem?: string };
 
@@ -72,7 +76,7 @@ export function useActions(
         // Its address names its workspace at once, and the new page shows that workspace, not the place picked last.
         rememberMadeChat(answer.chatId, answer.workspace);
 
-        goTo(chatAddress(answer.chatId));
+        goTo(chatAddress(answer.chatId), replace);
 
     }, [addToast]);
 

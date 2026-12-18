@@ -40,6 +40,14 @@ describe("names in an address", () => {
         expect(parts.get(folderKey("D:\\set"))).toBe("settings-2");
     });
 
+    it("never names a workspace new: /new starts a session", () => {
+
+        const parts = workspaceParts([{ name: "New", folders: ["D:\\new"], created: 1 }]);
+
+        expect(parts.get(folderKey("D:\\new"))).toBe("new-2");
+        expect(resolveAddress("/new", "", [], [{ name: "New", folders: ["D:\\new"], created: 1 }])).toBeUndefined();
+    });
+
     it("names a session by its name, a phase chat by its phase, and ends both with the last part of the id", () => {
 
         expect(chatToken(FIX.chatId)).toBe("k3x9q2");

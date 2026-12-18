@@ -12,6 +12,10 @@
  *                        workspace's main folder
  *   /no-workspace/<session>
  *                        a session in no workspace
+ *   /new                 starts a new session in No workspace and moves
+ *                        to it. `?workspace=<key>`: in that workspace
+ *                        instead. Made for a bookmark and for the "+" in
+ *                        the header (app/newAddress.ts).
  *   /settings/<section>  Settings: general, connectors, memory, runtimes,
  *                        hooks, features, storage. Plain /settings is
  *                        General. Features opens only with `?showFF`
@@ -252,8 +256,31 @@ export const WORKSPACE_PATH = "/workspace";
 /** The Evaluator's path. One evaluation is `/eval/<name>`, which the server sends the page for too. */
 export const EVAL_PATH = "/eval";
 
+/** The address that starts a new session - see the list at the top. */
+export const NEW_PATH = "/new";
+
 /** Every path the server sends the page for. */
-export const PAGE_PATHS: readonly string[] = ["/", ...SETTINGS_PATHS, SDD_PATH, WORKSPACE_PATH, EVAL_PATH, EXPLORER_PATH];
+export const PAGE_PATHS: readonly string[] = ["/", ...SETTINGS_PATHS, SDD_PATH, WORKSPACE_PATH, EVAL_PATH, EXPLORER_PATH, NEW_PATH];
+
+/** The address that starts a new session: in No workspace, or in the workspace with this key. */
+export function newSessionAddress(workspace?: string): string {
+
+    return workspace ? `${NEW_PATH}?${new URLSearchParams({ workspace })}` : NEW_PATH;
+}
+
+/**
+ * What a `/new` address asks for. Nothing: not that address. `workspace`
+ * is absent for No workspace.
+ */
+export function newSessionOfAddress(pathname: string, search: string): { workspace?: string } | undefined {
+
+    if (pathname.replace(/\/+$/, "") !== NEW_PATH)
+        return undefined;
+
+    const workspace = new URLSearchParams(search).get("workspace") || undefined;
+
+    return workspace ? { workspace } : {};
+}
 
 /**
  * What one evaluation's page shows, said in its address:
@@ -495,7 +522,7 @@ function loadsItself(pathname: string): boolean {
 
     const path = pathname.replace(/\/+$/, "") || "/";
 
-    return evalOfAddress(path) !== undefined || path === SDD_PATH || path === EXPLORER_PATH;
+    return evalOfAddress(path) !== undefined || path === SDD_PATH || path === EXPLORER_PATH || path === NEW_PATH;
 }
 
 /**

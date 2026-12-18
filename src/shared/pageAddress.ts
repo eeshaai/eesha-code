@@ -13,7 +13,7 @@ import { type ChatRow, type Workspace, workspaceKey } from "../server/protocol";
  *    spaces and signs: "12 Login page" is `12-login-page`. When two
  *    workspaces get one name, the older one keeps it and the next gets
  *    `-2`, then `-3`. A name the page uses for itself (settings, eval,
- *    workspace, sdd and the like) gets `-2` too.
+ *    workspace, sdd, new and the like) gets `-2` too.
  * 2. <session> is the session's name the same way, then "-" and the last
  *    part of its id: `fix-login-k3x9q2`. A phase chat is named by its
  *    phase: `design-k3x9q2`. Only the last part finds the session, so an
@@ -29,7 +29,7 @@ import { type ChatRow, type Workspace, workspaceKey } from "../server/protocol";
 export const NO_WORKSPACE_PART = "no-workspace";
 
 /** First parts that are never a workspace's: the page's own paths and the server's. */
-const TAKEN = new Set(["settings", "sdd", "workspace", "eval", "explorer", "events", "assets", "api", "control", NO_WORKSPACE_PART]);
+const TAKEN = new Set(["settings", "sdd", "workspace", "eval", "explorer", "new", "events", "assets", "api", "control", NO_WORKSPACE_PART]);
 
 /** Whether an address's first part is one the page or the server uses itself - never a workspace. */
 export function isOwnPart(part: string): boolean {

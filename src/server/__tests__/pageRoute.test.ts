@@ -4,7 +4,7 @@ import "./homeGuard";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { folderKey } from "../protocol";
-import { chatAddress, columnAddress, columnOfAddress, EVAL_PATH, evalAddress, evalOfAddress, evalShownOfAddress, goTo, onPageMove, onSettingsMove, PAGE_PATHS, pageOfPath, routeOf, SDD_PATH, sddAddress, sddOfAddress, setAddressBook, sideAddress, SETTINGS_PATHS, SETTINGS_SECTIONS, settingsAddress, showsFeatures, WORKSPACE_PATH, workspaceAddress, workspaceOfAddress } from "../../web/pageRoute";
+import { chatAddress, columnAddress, columnOfAddress, EVAL_PATH, evalAddress, evalOfAddress, evalShownOfAddress, goTo, NEW_PATH, newSessionAddress, newSessionOfAddress, onPageMove, onSettingsMove, PAGE_PATHS, pageOfPath, routeOf, SDD_PATH, sddAddress, sddOfAddress, setAddressBook, sideAddress, SETTINGS_PATHS, SETTINGS_SECTIONS, settingsAddress, showsFeatures, WORKSPACE_PATH, workspaceAddress, workspaceOfAddress } from "../../web/pageRoute";
 
 describe("the Settings addresses", () => {
 
@@ -80,6 +80,37 @@ describe("the session addresses", () => {
 
         expect(PAGE_PATHS).toEqual(expect.arrayContaining(["/", "/settings/runtimes", SDD_PATH]));
         expect(new Set(PAGE_PATHS).size).toBe(PAGE_PATHS.length);
+    });
+});
+
+describe("the /new address", () => {
+
+    it("starts in No workspace with no query, and in a workspace by its key", () => {
+
+        expect(newSessionAddress()).toBe("/new");
+        expect(newSessionAddress("d:/app::b")).toBe("/new?workspace=d%3A%2Fapp%3A%3Ab");
+    });
+
+    it("reads back what it wrote", () => {
+
+        const written = new URL(newSessionAddress("d:/app::b"), "http://127.0.0.1");
+
+        expect(newSessionOfAddress(written.pathname, written.search)).toEqual({ workspace: "d:/app::b" });
+        expect(newSessionOfAddress("/new", "")).toEqual({});
+        expect(newSessionOfAddress("/new/", "?workspace=")).toEqual({});
+    });
+
+    it("is not /new on any other path", () => {
+
+        expect(newSessionOfAddress("/", "?workspace=k")).toBeUndefined();
+        expect(newSessionOfAddress("/new/x", "")).toBeUndefined();
+        expect(newSessionOfAddress("/news", "")).toBeUndefined();
+    });
+
+    it("gets the page from the server, and always loads it", () => {
+
+        expect(PAGE_PATHS).toContain(NEW_PATH);
+        expect(routeOf("/new", "http://127.0.0.1/")).toBeUndefined();
     });
 });
 

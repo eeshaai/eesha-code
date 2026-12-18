@@ -2,14 +2,15 @@ import React from "react";
 
 import { AppHeader, HeaderButton, LibraryMenu } from "../../view/ui";
 import EeshaLogo from "../EeshaLogo";
+import NewSessionButton from "../NewSessionButton";
 import { evalAddress } from "../pageRoute";
 import { isMac, modName } from "../shortcuts";
 import WorkspacePicker from "../WorkspacePicker";
 import { useApp } from "./context";
 
 /*
- * The header at the top of the page: the name, the workspace, Search,
- * More.
+ * The header at the top of the page: the name, the workspace, "+" (a new
+ * session in a new tab), Search, More.
  */
 
 export function PageHeader() {
@@ -26,7 +27,8 @@ export function PageHeader() {
         <AppHeader
             start={!settings && chatsLoaded
                 ? (
-                    // After the name, by its style (frame.scss): the header's order is the name, then the workspace.
+                    // After the name, by their style (frame.scss): the header's order is the name, the workspace, then "+".
+                    <>
                     <WorkspacePicker
                         chats={chats}
                         aliases={aliases}
@@ -41,6 +43,8 @@ export function PageHeader() {
                         onArchiveWorkspace={(key, archived) => void archiveWorkspace(key, archived)}
                         onAlias={(folder, key) => setAliasFor({ folder, ...(key ? { key } : {}) })}
                         onDeleteMany={(ids, where) => void deleteMany(ids, where)} />
+                    <NewSessionButton chats={chats} workspaces={workspaces} place={herePlace} />
+                    </>
                 )
                 : undefined}
             name="Eesha Code"

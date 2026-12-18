@@ -8,6 +8,7 @@ import { useFirstMessage } from "./app/firstMessage";
 import { usePageKeys } from "./app/keys";
 import { NavPanel } from "./app/NavPanel";
 import { Overlays } from "./app/Overlays";
+import { useNewAddress } from "./app/newAddress";
 import { usePageAddress } from "./app/pageAddress";
 import { PageFooterBar } from "./app/PageFooterBar";
 import { PageHeader } from "./app/PageHeader";
@@ -78,6 +79,7 @@ export function useAppState() {
     useFirstMessage(session.chat, session.chatId);
     usePageTitle(session.chat, session.mark, session.setMark, address.workspacePage, sddWorkspace?.name);
     useTabIcon(tabState(lists.chats.some(row => row.chatId === session.chatId && row.waiting !== undefined), session.running, session.mark));
+    useNewAddress(lists.chatsLoaded, lists.workspaces, actions.newChat, addToast);
 
     const place = usePlace({
         chat: session.chat,

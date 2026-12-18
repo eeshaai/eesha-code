@@ -115,7 +115,8 @@ export const PAGE_PATHS: ReadonlySet<string> = new Set([
     "/sdd",
     "/workspace",
     "/eval",
-    "/explorer"
+    "/explorer",
+    "/new"
 ]);
 
 /** One evaluation's page: `/eval/<name>`. The name is checked by the page's own request, not here. */

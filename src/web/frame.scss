@@ -790,6 +790,24 @@
     }
 }
 
+// The "+" and its arrow after the picker (NewSessionButton.tsx): two
+// header buttons in one box, with a line between them.
+.eesha-header-new {
+    order: 1;
+    display: flex;
+    align-items: center;
+    flex: 0 0 auto;
+    margin-left: 4px;
+    border: 1px solid var(--color-border-bar);
+    border-radius: 4px;
+}
+
+.eesha-header-new__line {
+    align-self: stretch;
+    width: 1px;
+    background: var(--color-border-bar);
+}
+
 .ee-app-header > .ee-app-header__space,
 .ee-app-header > .ee-app-header__end {
     order: 2;
