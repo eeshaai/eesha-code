@@ -6,6 +6,7 @@ import { logger } from "../../core/logging/logger";
 import { loadEngineSettings } from "../../core/settings/engineSettings";
 import { aiChoiceMessage } from "../../chat/aiChoice";
 import { PICK_PREFIX, TITLES_KEY } from "../../chat/ChatController";
+import { forgetChat } from "../../chat/chatKeys";
 import { listChats, searchChats } from "../../chat/chatHistory";
 import { defaultRuntimeOf, startRuntime } from "../../chat/chatRules";
 import { serverAiEnv } from "../ServerChatHost";
@@ -583,8 +584,7 @@ export function sweepEmpty(server: EeshaServer, keep: string): void {
         dropSaved(chatId);
 
         // A session made from a folder with defaults has a pick saved.
-        if (server.store.get(PICK_PREFIX + chatId) !== undefined)
-            void server.store.update(PICK_PREFIX + chatId, undefined);
+        void forgetChat(server.store, chatId);
     }
 }
 

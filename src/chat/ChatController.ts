@@ -36,25 +36,10 @@ import { onMessage } from "./chatController/messages";
 /** Whose lines they are, inside a chat's events file. One chat per file, so one owner. */
 export const OWNER = "chat";
 
-/** A chat's own runtime and model - see {@link ChatController.pickOf}. */
-export const PICK_PREFIX = "chat.pick:";
-
-/** A chat's own Tools and MCP servers pick - see `chatToolset.ts`. */
-export const TOOLSET_PREFIX = "chat.toolset:";
-
-/** The pick the chat's conversation was last opened with, as `toolsetKey` writes it. */
-export const APPLIED_PREFIX = "chat.applied:";
+export { APPLIED_PREFIX, CARRY_PREFIX, PICK_PREFIX, TOOLSET_PREFIX } from "./chatKeys";
 
 /** Names given to chats by hand - see {@link ChatController.renameChat}. */
 export const TITLES_KEY = "chat.titles";
-
-/**
- * The file a chat's next message carries, after going back on a runtime
- * whose conversation could not be cut - see {@link ChatController.goBack}.
- * `{ path, lines }`, the path full: the working folder can still change
- * before that message.
- */
-export const CARRY_PREFIX = "chat.carry:";
 
 /** What the copy of a chat that went back is called. */
 export const BEFORE_GOING_BACK = " (before going back)";

@@ -4,7 +4,7 @@ import { logger } from "../../../logging/logger";
 import { AnswerScope, LEVEL_NAMES, PermissionCard, PermissionLevel, RememberChoice, SavedAnswer, SCOPE_NAMES, readAnswer } from "../../../models/permissionCard";
 import type { PathJail } from "../../providers/pathJail";
 import { samePath } from "../answers";
-import { cdTarget, cleanCommand, commandChoices, commandMatches, pathsNamedIn } from "../command";
+import { cdTarget, cleanCommand, commandChoices, commandMatches, onlyReads, pathsNamedIn } from "../command";
 import { folderChoices, protectedReason, secretPlaceReason } from "../protectedPaths";
 import { ANY_FILE, WEB_SEARCH, agentName, fileMatches, isUnder, relativeShown, siteOf, slashes, urlMatches, type GateAnswer, type GateCall, type GateDecision, type GateOptions, type PermissionGate } from "../gate";
 
@@ -34,6 +34,11 @@ export function createPermissionGate(options: GateOptions): PermissionGate {
     const insideChat = (absolute: string, jail: PathJail): boolean =>
         jail.allows(absolute, true) || inAdded(absolute);
 
+    /** Whether the call only reads a folder the session was given to read - see `GateOptions.readable`. */
+    const mayRead = (call: GateCall, absolute: string): boolean =>
+        (options.readable ?? []).some(folder => isUnder(absolute, folder))
+        && (call.what === "command" ? onlyReads(call.command ?? "") : call.what === "read" && call.writes === false);
+
     /** The first path the call names outside the chat's folders, resolved. */
     const outside = (call: GateCall, jail: PathJail): string | undefined => {
 
@@ -44,7 +49,7 @@ export function createPermissionGate(options: GateOptions): PermissionGate {
 
             const escape = jail.escape({ paths: [asked] }, undefined, call.writes !== false);
 
-            if (escape && !inAdded(escape.resolved))
+            if (escape && !inAdded(escape.resolved) && !mayRead(call, escape.resolved))
                 return escape.resolved;
         }
 
@@ -67,7 +72,7 @@ export function createPermissionGate(options: GateOptions): PermissionGate {
             const resolved = path.resolve(named);
 
             // The chat's own scratch folder and worktree sit under the profile folder.
-            if (jail.allows(resolved, false) || inAdded(resolved))
+            if (jail.allows(resolved, false) || inAdded(resolved) || mayRead(call, resolved))
                 continue;
 
             const reason = secretPlaceReason(resolved, home);

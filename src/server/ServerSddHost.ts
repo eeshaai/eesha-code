@@ -21,7 +21,7 @@ import { serverAiEnv } from "./ServerChatHost";
 import { CommandRuns, findShells, type Shell } from "./commands";
 import type { Connectors } from "./connectors/Connectors";
 import { CONNECTORS_SERVER_NAME, connectorsServer } from "./connectors/mcpBridge";
-import { memoryEnv } from "./memory/claudeMemory";
+import { claudeMemoryFolders, memoryEnv } from "./memory/claudeMemory";
 import type { Memory } from "./memory/Memory";
 import { isInside, searchFolders } from "./folders";
 import type { PromptRequest } from "./protocol";
@@ -247,6 +247,7 @@ export function serverSddHost(
                             provider,
                             chatId: chat,
                             workingFolder: workingDirectory,
+                            readable: claudeMemoryFolders(provider, server.memory.choices(), workingDirectory),
                             addFolder: () => events.note("A spec works in its workspace's folders - change them in the workspace."),
                             // The person's tool hooks, read on every call - see ServerChatHost.sessionToolHooks.
                             ...(server.hooks

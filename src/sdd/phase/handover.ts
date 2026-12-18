@@ -149,6 +149,12 @@ function threadOf(events: readonly RunEvent[], ownerId: string, withOutputs = fa
 
     const blocks: string[] = [];
 
+    /** Where each call's line is in `blocks`, by the call's id. */
+    const callLines = new Map<string, number>();
+
+    const callLine = (event: { tool?: string; detail?: string }): string =>
+        `- tool: ${event.tool ?? "?"}${event.detail ? ` ${clip(event.detail, 200)}` : ""}`;
+
     // The agent's answer often arrives as several `message` records;
     // they are one block, not one heading each.
     let agent: string[] = [];
@@ -192,8 +198,23 @@ function threadOf(events: readonly RunEvent[], ownerId: string, withOutputs = fa
 
             case "tool.start":
                 flushAgent();
-                blocks.push(`- tool: ${event.tool ?? "?"}${event.detail ? ` ${clip(event.detail, 200)}` : ""}`);
+                blocks.push(callLine(event));
+
+                if (event.callId)
+                    callLines.set(event.callId, blocks.length - 1);
+
                 break;
+
+            // What the call was given, said after it started.
+            case "tool.update": {
+
+                const at = callLines.get(event.callId ?? "");
+
+                if (at !== undefined)
+                    blocks[at] = callLine(event);
+
+                break;
+            }
 
             // What came back, under the call's own line - only in the
             // file. `detail` is the output; `text` is only "Read done".

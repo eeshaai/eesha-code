@@ -17,7 +17,7 @@ import type { BackgroundAction, BackgroundItem, ChatSpecLink, MadeItem } from ".
 import type { FileMatch, PathMatch } from "../shared/composeFiles";
 import { type Connectors } from "./connectors/Connectors";
 import { foundOnly } from "./doctor";
-import { CLAUDE_MEMORY_ACTION, CLAUDE_MEMORY_HELD, CLAUDE_MEMORY_QUESTION, claudeWaits, memoryEnv } from "./memory/claudeMemory";
+import { CLAUDE_MEMORY_ACTION, CLAUDE_MEMORY_HELD, CLAUDE_MEMORY_QUESTION, claudeMemoryFolders, claudeWaits, memoryEnv } from "./memory/claudeMemory";
 import { saveMemoryChoices } from "./memory/config";
 import { type Memory, type SessionPlace } from "./memory/Memory";
 import type { Skills } from "./skills/Skills";
@@ -485,6 +485,7 @@ export class ServerChatHost implements ChatHost {
             workingFolder: workingDirectory,
             book: this.server.answers,
             addFolder: folder => this.addFolderFromCard(folder),
+            readable: claudeMemoryFolders(provider, this.server.memory.choices(), workingDirectory),
             ...sessionToolHooks(this, provider, workingDirectory)
         });
     }

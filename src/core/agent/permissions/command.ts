@@ -620,3 +620,50 @@ export function pathsNamedIn(command: string, home: string, isWindows: boolean =
 
     return [...found];
 }
+
+/** Programs that only print what they read, when {@link onlyReads} finds no flag that writes. */
+const READERS = new Set([
+    "cat", "cd", "echo", "grep", "head", "ls", "pwd", "sed", "tail", "wc",
+    "dir", "gc", "gci", "get-childitem", "get-content", "select-string", "set-location", "type"
+]);
+
+/**
+ * Whether a shell command can only read, going by its text. Strict: a
+ * command this cannot be sure of counts as one that writes.
+ *
+ * `..` is turned down too. After a `cd` it reaches files no full path
+ * in the text names, which {@link pathsNamedIn} would not see.
+ */
+export function onlyReads(command: string): boolean {
+
+    const cleaned = cleanCommand(command.replace(/\d?>\s*(?:\/dev\/null|\$null)(?![\w/])|2>&1/gi, " "));
+
+    if (cleaned.onceOnly || !cleaned.parts.length || /[<>`{}]|\$\(|\.\./.test(cleaned.text))
+        return false;
+
+    return cleaned.parts.every(part => {
+
+        const program = /^\S+/.exec(part)?.[0].toLowerCase() ?? "";
+
+        if (!READERS.has(program))
+            return false;
+
+        return program !== "sed" || sedPrints(part);
+    });
+}
+
+/**
+ * Whether a `sed` only picks lines to print: `sed -n '1,40p' file`.
+ * Any other sed command is turned down: `-i` edits the file, `w` writes
+ * one and `e` runs a program.
+ */
+function sedPrints(part: string): boolean {
+
+    const asked = /^sed((?:\s+-[nEr]+)*)\s+(?:'([^']*)'|"([^"]*)")(.*)$/is.exec(part);
+
+    if (!asked || /\s-/.test(asked[4]))
+        return false;
+
+    // Without the `/patterns/`, only line numbers and print, delete and quit are left.
+    return /^[\d\s,;$!~+pdq]*$/.test((asked[2] ?? asked[3]).replace(/\/(?:\\.|[^/\\])*\//g, ""));
+}

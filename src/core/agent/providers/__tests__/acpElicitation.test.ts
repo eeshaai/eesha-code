@@ -131,6 +131,93 @@ describe("askElicitation", () => {
         expect(answered).toEqual({ action: "accept", content: { tags: ["a", "something else"] } });
     });
 
+    it("shows the title and the question itself, when a field has both", async () => {
+
+        const { hook, asked } = scripted(["a", "b"]);
+
+        await askElicitation(
+            form({
+                question_0: { type: "string", title: "Scope", description: "What should it cover?" },
+                question_1: { type: "string", title: "Host", description: "Where should it run?" }
+            }, "Please answer the following questions."),
+            hook);
+
+        expect(asked.map(request => request.prompt)).toEqual([
+            "Please answer the following questions.\nScope\nWhat should it cover?",
+            "Host\nWhere should it run?"
+        ]);
+    });
+
+    /*
+     * claude-cli sends every question with choices as two fields: the
+     * choices, and an optional "Other" text box. They are one question.
+     */
+    describe("claude-cli's \"Other\" box", () => {
+
+        const other = { type: "string", title: "Other", description: "Type your own answer (optional)." };
+
+        const single = {
+            question_0: { type: "string", title: "Database", oneOf: [{ const: "pg", title: "Postgres" }, { const: "sqlite", title: "SQLite" }] },
+            question_0_custom: other
+        };
+
+        const several = {
+            question_0: { type: "array", title: "Databases", items: { anyOf: [{ const: "pg", title: "Postgres" }, { const: "sqlite", title: "SQLite" }] } },
+            question_0_custom: other
+        };
+
+        it("is not asked as a question of its own", async () => {
+
+            const { hook, asked } = scripted(["Postgres", "SQLite"]);
+
+            const answered = await askElicitation(
+                form({ ...single, question_1: single.question_0, question_1_custom: other }),
+                hook);
+
+            expect(asked.map(request => request.prompt)).toEqual(["Which database?\nDatabase", "Database"]);
+            expect(answered).toEqual({ action: "accept", content: { question_0: "pg", question_1: "sqlite" } });
+        });
+
+        it("carries an answer that was typed instead of picked", async () => {
+
+            expect(await askElicitation(form(single), scripted(["MySQL, the old one"]).hook))
+                .toEqual({ action: "accept", content: { question_0_custom: "MySQL, the old one" } });
+        });
+
+        it("leaves a blank answer blank", async () => {
+
+            expect(await askElicitation(form(single), scripted([""]).hook))
+                .toEqual({ action: "accept", content: { question_0: "" } });
+        });
+
+        it("carries the typed part of a pick-several answer, beside the picks", async () => {
+
+            expect(await askElicitation(form(several), scripted(["Postgres, Redis, not Memcached"]).hook))
+                .toEqual({ action: "accept", content: { question_0: ["pg"], question_0_custom: "Redis, not Memcached" } });
+        });
+
+        it("is still asked when the field before it has no choices", async () => {
+
+            const { hook, asked } = scripted(["a", "b"]);
+
+            await askElicitation(form({ question_0: { type: "string" }, question_0_custom: other }), hook);
+
+            expect(asked).toHaveLength(2);
+        });
+
+        it("does not swallow a similar field in another server's form", async () => {
+
+            const { hook, asked } = scripted(["Postgres", "fast"]);
+
+            const answered = await askElicitation(
+                form({ db: single.question_0, db_custom: { type: "string", title: "Notes" } }),
+                hook);
+
+            expect(asked).toHaveLength(2);
+            expect(answered).toEqual({ action: "accept", content: { db: "pg", db_custom: "fast" } });
+        });
+    });
+
     it("declines a form with a field it cannot draw, before asking anything", async () => {
 
         const { hook, asked } = scripted(["never asked", "never asked"]);

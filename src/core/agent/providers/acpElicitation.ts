@@ -17,7 +17,9 @@
  * ACP says a client that does not understand a mode or type MUST NOT
  * render it as a known control.
  *
- * A form is answered field by field, in schema order.
+ * A form is answered field by field, in schema order. The one exception
+ * is claude-cli's "Other" box, which is part of the question it follows -
+ * see {@link customKeyOf}.
  */
 
 import { AskOption } from "../../models/run";
@@ -143,7 +145,7 @@ export async function askElicitation(
             return { action: "cancel" };
         }
 
-        content[field.key] = valueOf(answer, field);
+        Object.assign(content, contentOf(answer, field));
     }
 
     return { action: "accept", content };
@@ -173,6 +175,9 @@ interface Field {
 
     key: string;
 
+    /** Where an answer the person typed goes, when the form has a separate box for it. */
+    customKey?: string;
+
     /** True for an `array` field - the answer goes back as a list. */
     multi: boolean;
 
@@ -197,7 +202,13 @@ function readFields(request: AcpElicitationRequest): Field[] | undefined {
 
     const fields: Field[] = [];
 
+    const customKeys = new Set(Object.keys(properties).map(key => customKeyOf(key, properties)));
+
     for (const [key, property] of Object.entries(properties)) {
+
+        // Not a question of its own: the card already has a box to type in.
+        if (customKeys.has(key))
+            continue;
 
         const type = property.type ?? "";
 
@@ -216,15 +227,22 @@ function readFields(request: AcpElicitationRequest): Field[] | undefined {
         if (multi && !values.size)
             return undefined;
 
-        const label = (property.title ?? "").trim()
-            || (property.description ?? "").trim()
+        // Both, when there are both: for two or more questions claude-cli
+        // sends a short title and puts the question itself in the description.
+        const label = [property.title, property.description]
+            .map(part => (part ?? "").trim())
+            .filter(Boolean)
+            .join("\n")
             || key;
 
         // The agent's own sentence, once, above the first field.
         const prompt = fields.length === 0 && message ? `${message}\n${label}` : label;
 
+        const customKey = customKeyOf(key, properties);
+
         fields.push({
             key,
+            ...(customKey ? { customKey } : {}),
             multi,
             values,
             request: {
@@ -237,6 +255,28 @@ function readFields(request: AcpElicitationRequest): Field[] | undefined {
     }
 
     return fields;
+}
+
+/**
+ * The key of the "Other" box that belongs to a question, if it has one.
+ *
+ * claude-cli sends each question with choices as two fields:
+ * `question_0` holds the choices, and `question_0_custom` is an optional
+ * text box titled "Other". Only those exact names are matched, so a form
+ * from an MCP server is never changed by this.
+ */
+function customKeyOf(key: string, properties: Record<string, AcpPropertySchema>): string | undefined {
+
+    const customKey = `${key}_custom`;
+
+    const custom = properties[customKey];
+
+    const isPair = /^question_\d+$/.test(key)
+        && custom?.type === "string"
+        && !choicesOf(custom, false).size
+        && choicesOf(properties[key], properties[key].type === "array").size > 0;
+
+    return isPair ? customKey : undefined;
 }
 
 /**
@@ -295,6 +335,34 @@ function optionsOf(property: AcpPropertySchema, multi: boolean, values: Map<stri
         label,
         ...(described.has(value) ? { description: described.get(value)! } : {})
     }));
+}
+
+/**
+ * What one answer adds to the reply. Picked choices go under the field's
+ * own key. Words the person typed go under the "Other" box's key when the
+ * form has one, and under the field's own key when it does not.
+ */
+function contentOf(answer: string, field: Field): Record<string, AcpContentValue> {
+
+    const text = answer.trim();
+
+    if (!field.customKey || !text)
+        return { [field.key]: valueOf(answer, field) };
+
+    if (!field.multi)
+        return field.values.has(text)
+            ? { [field.key]: valueOf(answer, field) }
+            : { [field.customKey]: text };
+
+    const parts = text.split(",").map(part => part.trim()).filter(Boolean);
+
+    const typed = parts.filter(part => !field.values.has(part));
+
+    return {
+        [field.key]: parts.filter(part => field.values.has(part)).map(part => field.values.get(part)!),
+        // Joined again, so typed words with a comma in them stay one answer.
+        ...(typed.length ? { [field.customKey]: typed.join(", ") } : {})
+    };
 }
 
 /**

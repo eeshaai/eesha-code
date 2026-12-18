@@ -159,6 +159,17 @@ function turnReport(turn: Turn, running: boolean, now: number): EvalTurnReport {
 
                 break;
 
+            // What the call was given, said after it started.
+            case "tool.update": {
+
+                const from = started.get(event.callId ?? "");
+
+                if (from && event.callId)
+                    started.set(event.callId, { ...from, tool: event.tool ?? from.tool, detail: event.detail ?? from.detail });
+
+                break;
+            }
+
             case "tool.end": {
 
                 const key = event.callId ?? event.tool ?? "";

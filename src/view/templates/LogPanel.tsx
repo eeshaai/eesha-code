@@ -72,7 +72,7 @@ function continues(category: string): boolean {
  * plugin name and therefore process output.
  */
 const KNOWN_KINDS = new Set([
-    "message", "reasoning", "tool.start", "tool.output", "tool.end", "notice",
+    "message", "reasoning", "tool.start", "tool.update", "tool.output", "tool.end", "notice",
     "ask", "answer", "delta", "prompt", "error"
 ]);
 

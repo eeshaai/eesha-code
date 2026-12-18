@@ -102,7 +102,7 @@ export function collect(
             messages.push(event.text);
 
         // Read-only tool calls (view, list, grep) carry a path too.
-        if (event.kind === "tool.start" && event.path && isMutatingTool(event.tool))
+        if ((event.kind === "tool.start" || event.kind === "tool.update") && event.path && isMutatingTool(event.tool))
             files.add(event.path);
 
         // `describeEvent` decides whether there is a line and what it

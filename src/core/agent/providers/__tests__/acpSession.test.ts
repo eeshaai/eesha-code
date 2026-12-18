@@ -2329,6 +2329,53 @@ describe("An ACP command's row title", () => {
     });
 });
 
+describe("An ACP call reported before its arguments", () => {
+
+    /** As claude-agent-acp 0.109.0 sends it: an empty call, then one update per argument. */
+    const calls = (start: Record<string, unknown>, ...updates: Record<string, unknown>[]) => {
+
+        const translator = new AcpEventTranslator();
+
+        translator.translate({ sessionUpdate: "tool_call", toolCallId: "t1", status: "pending", rawInput: {}, ...start });
+
+        return [...updates, { status: "completed" }].map(update =>
+            translator.translate({ sessionUpdate: "tool_call_update", toolCallId: "t1", ...update }));
+    };
+
+    it("says the command once it comes, and ends under that name", () => {
+
+        const [given, ended] = calls(
+            { title: "Terminal", name: "Bash", kind: "execute" },
+            { title: "npm test", rawInput: { command: "npm test" } });
+
+        expect(given).toMatchObject({
+            kind: "tool.update", callId: "t1", tool: "Executing 'npm test'", detail: "command=npm test", wholeInput: { command: "npm test" }
+        });
+        expect(ended).toMatchObject({ kind: "tool.end", tool: "Executing 'npm test'" });
+    });
+
+    it("says the file, in the words every runtime's file calls have", () => {
+
+        const file = "D:\\Work\\spec.md";
+
+        const [first, whole] = calls(
+            { title: "Preparing file…", name: "Write", kind: "edit" },
+            { title: "Write spec.md", rawInput: { file_path: file }, locations: [{ path: file }] },
+            { rawInput: { file_path: file, content: "# Spec" } });
+
+        expect(first).toMatchObject({ kind: "tool.update", tool: "Writing spec.md", path: file });
+        expect(whole).toMatchObject({ kind: "tool.update", tool: "Writing spec.md", path: file, wholeInput: { content: "# Spec" } });
+    });
+
+    it("says nothing twice, and nothing for a call that came whole", () => {
+
+        const same = { rawInput: { command: "ls" } };
+
+        expect(calls({ title: "Terminal", kind: "execute" }, same, same)[1]).toBeUndefined();
+        expect(calls({ title: "ls", kind: "execute", rawInput: { command: "ls" } }, { rawInput: { command: "ls", description: "List" } })[0]).toBeUndefined();
+    });
+});
+
 describe("A failed ACP call's reason", () => {
 
     /** ACP's display text, the way Kiro 3.8.1 sends it. */

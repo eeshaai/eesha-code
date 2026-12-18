@@ -1899,6 +1899,30 @@ describe("deleting a chat", () => {
         expect(deleted).toEqual(["chat-old"]);
     });
 
+    it("drops every setting kept for the chat, and no other chat's", async () => {
+
+        const { host, values } = fakeHost();
+
+        const file = chatEventsPath(workspace, "chat-old");
+
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, "");
+
+        for (const prefix of ["chat.pick:", "chat.toolset:", "chat.applied:", "chat.carry:"]) {
+
+            values.set(prefix + "chat-old", "x");
+            values.set(prefix + "chat-kept", "x");
+        }
+
+        const { chat } = chatOn(host);
+
+        await chat.receive({ type: "deleteChat", chatId: "chat-old" });
+
+        await vi.waitFor(() =>
+            expect([...values].filter(([key, value]) => key.endsWith("chat-old") && value !== undefined)).toEqual([]));
+        expect([...values].filter(([key]) => key.endsWith("chat-kept"))).toHaveLength(4);
+    });
+
     it("tells the host nothing when the person backs out", async () => {
 
         const { host } = fakeHost();

@@ -58,6 +58,9 @@ export function levelGate(options: {
     workingFolder: string;
     addFolder(folder: string): void;
 
+    /** Folders in a protected place it may read. @see GateOptions.readable */
+    readable?: readonly string[];
+
     /** The person's `beforeTool` hooks. @see PermissionGate.beforeTool */
     beforeTool?: PermissionGate["beforeTool"];
 
@@ -73,6 +76,7 @@ export function levelGate(options: {
         level: () => readLevel(options.store, options.provider),
         book: options.book,
         addFolder: options.addFolder,
+        ...(options.readable?.length ? { readable: options.readable } : {}),
         ...(options.beforeTool ? { beforeTool: options.beforeTool } : {}),
         ...(options.afterTool ? { afterTool: options.afterTool } : {})
     });

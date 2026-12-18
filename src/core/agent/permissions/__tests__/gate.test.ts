@@ -19,7 +19,7 @@ function temporaryFolder(prefix: string): string {
     return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 }
 
-function setUp(options: { provider?: string; acp?: boolean; level?: PermissionLevel; chatId?: string } = {}) {
+function setUp(options: { provider?: string; acp?: boolean; level?: PermissionLevel; chatId?: string; readable?: (home: string) => string[] } = {}) {
 
     const repo = temporaryFolder("eesha-gate-repo-");
     const home = temporaryFolder("eesha-gate-home-");
@@ -37,7 +37,8 @@ function setUp(options: { provider?: string; acp?: boolean; level?: PermissionLe
         level: () => level,
         book,
         addFolder,
-        home
+        home,
+        ...(options.readable ? { readable: options.readable(home) } : {})
     });
 
     const jail = createJail(repo);
@@ -403,6 +404,75 @@ describe("outside the chat's folders", () => {
         expect(addFolder).toHaveBeenCalledWith(other);
 
         expect(gate.decide({ ...call, paths: [path.join(other, "b.ts")] }, jail).verdict).toBe("allow");
+    });
+
+    describe("a folder it was given to read inside a protected one", () => {
+
+        const memoryOf = (home: string) => path.join(home, ".claude", "projects", "D--Work", "memory");
+
+        const open = () => setUp({ level: "auto", readable: home => [memoryOf(home)] });
+
+        it("lets a read tool read it, and nothing beside it", () => {
+
+            const { gate, jail, home } = open();
+
+            const read = (file: string) => gate.decide({ tool: "Read", what: "read", paths: [file], writes: false }, jail).verdict;
+
+            expect(read(path.join(memoryOf(home), "note.md"))).toBe("allow");
+            expect(read(path.join(home, ".claude", ".credentials.json"))).toBe("deny");
+            expect(read(path.join(home, ".claude", "projects", "D--Other", "memory", "note.md"))).toBe("deny");
+        });
+
+        it("refuses a write to it that asks", () => {
+
+            const { gate, jail, home } = open();
+
+            expect(gate.decide({ tool: "Edit", what: "edit", paths: [path.join(memoryOf(home), "note.md")], writes: true }, jail).verdict).toBe("deny");
+        });
+
+        it("still refuses a call that names another protected file after it", () => {
+
+            const { gate, jail, home } = open();
+
+            expect(gate.decide({
+                tool: "Grep", what: "read", writes: false,
+                paths: [memoryOf(home), path.join(home, ".ssh", "id_rsa")]
+            }, jail).verdict).toBe("deny");
+        });
+
+        it("lets a command that only reads run, as Claude sends it", () => {
+
+            const { gate, jail, home } = open();
+
+            const cd = `cd "${memoryOf(home)}"; `;
+
+            for (const rest of [
+                "sed -n '/^---$/,/^---$/d;p' plan.md | head -30; echo ----; grep -i -A3 \"tutor\" overview.md | head -20",
+                "cat plan.md 2>/dev/null",
+                "ls"
+            ])
+                expect(gate.decide(command(cd + rest), jail).verdict, rest).toBe("allow");
+        });
+
+        it("refuses a command that could change it, or reach past it", () => {
+
+            const { gate, jail, home } = open();
+
+            const cd = `cd "${memoryOf(home)}"; `;
+
+            for (const rest of [
+                "rm plan.md",
+                "echo hi > plan.md",
+                "sed -i 's/a/b/' plan.md",
+                "sed 's/a/b/w out.md' plan.md",
+                "sed -n '1e whoami' plan.md",
+                "cat ../../../.credentials.json",
+                "cat $(ls)",
+                "cat plan.md && node x.js",
+                `cat "${path.join(home, ".ssh", "id_rsa")}"`
+            ])
+                expect(gate.decide(command(cd + rest), jail).verdict, rest).toBe("deny");
+        });
     });
 
     it("refuses a protected folder with no card, at every level", () => {

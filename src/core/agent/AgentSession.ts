@@ -26,7 +26,7 @@ export type AgentSessionStatus = "working" | "idle" | "ended";
  * see {@link AgentEvent}.
  */
 export type AgentEventKind =
-    "message" | "reasoning" | "tool.start" | "tool.output" | "tool.end" | "notice" | "ask"
+    "message" | "reasoning" | "tool.start" | "tool.update" | "tool.output" | "tool.end" | "notice" | "ask"
     | "answer" | "delta" | "idle" | "error" | "other";
 
 /** Which half of what the model is producing a {@link AgentEvent} `delta` belongs to. */
@@ -138,6 +138,25 @@ export type AgentEvent =
          * nothing either way, and no note is shown.
          */
         liveOutput?: boolean;
+    })
+
+    /**
+     * What a call that already started was given, for a runtime that
+     * reports the call before its arguments. claude-agent-acp does: its
+     * `tool_call` is empty, and the command or the file comes after it.
+     *
+     * Each one replaces what the start said. `callId` is always there:
+     * it is the only way to find the call's row.
+     */
+    | (AgentEventCommon & {
+        kind: "tool.update";
+        tool: string;
+        callId: string;
+        detail?: string;
+        path?: string;
+
+        /** The same as `tool.start`'s. */
+        wholeInput?: unknown;
     })
 
     /**

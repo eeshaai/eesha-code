@@ -24,7 +24,7 @@ export type TurnStatus =
  * wrote, thought, ran or asked, and the error that ended it. A finished
  * turn ends at the last of these - see {@link turnStatus}.
  */
-export const TURN_WORK = new Set(["prompt", "answer", "message", "delta", "reasoning", "tool.start", "tool.output", "tool.end", "ask", "error"]);
+export const TURN_WORK = new Set(["prompt", "answer", "message", "delta", "reasoning", "tool.start", "tool.update", "tool.output", "tool.end", "ask", "error"]);
 
 /**
  * Reads the turn's state off the log.
@@ -135,6 +135,15 @@ function openCalls(entries: readonly LogEntry[]): LogEntry[] {
 
         if (entry.category === "tool.start" && entry.tool)
             open.push(entry);
+
+        // Its title, once the runtime said what the call was given.
+        if (entry.category === "tool.update" && entry.tool && entry.callId) {
+
+            const index = open.findIndex(one => one.callId === entry.callId);
+
+            if (index >= 0)
+                open[index] = { ...open[index], tool: entry.tool };
+        }
 
         if (entry.category === "tool.end") {
 

@@ -194,6 +194,18 @@ export function describeEvent(event: AgentEvent): AgentEventLine | undefined {
                 ...(event.wholeInput !== undefined ? { wholeInput: event.wholeInput } : {})
             };
 
+        case "tool.update":
+
+            return {
+                ...whose(event),
+                text: toolLine(event),
+                stream: "system",
+                tool: event.tool || "tool",
+                callId: event.callId,
+                detail: event.detail,
+                ...(event.wholeInput !== undefined ? { wholeInput: event.wholeInput } : {})
+            };
+
         /*
          * Marked `ephemeral`, so it paints and is forgotten - the same
          * treatment a `delta` gets, and for the same reason: it carries

@@ -160,6 +160,19 @@ describe("turnsFrom with the permission check's notes", () => {
         expect(turns[0]).toMatchObject({ calls: [{ name: "Read", refused: true, note: "refused: ~/.ssh is never allowed, in any mode" }] });
     });
 
+    it("a call's later arguments go on its own row, not on a new one", () => {
+
+        const turns = turnsFrom([
+            entry({ category: "tool.start", message: "Terminal", tool: "Terminal", detail: "Terminal", callId: "r" }, 0),
+            entry({ category: "tool.update", message: "", tool: "Executing 'npm test'", detail: "command=npm test", callId: "r" }, 1),
+            entry({ category: "tool.end", message: "", tool: "Executing 'npm test'", callId: "r", ok: true }, 2)
+        ]);
+
+        expect(turns).toHaveLength(1);
+        expect(turns[0]).toMatchObject({ calls: [{ name: "Executing 'npm test'", detail: "command=npm test", outcome: { ok: true } }] });
+        expect((turns[0] as { calls: unknown[] }).calls).toHaveLength(1);
+    });
+
     it("a request with no call id gets a row named by its tool, carrying the note", () => {
 
         const turns = turnsFrom([

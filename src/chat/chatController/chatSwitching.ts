@@ -6,7 +6,8 @@ import { removeToolTexts } from "../../core/events/toolTexts";
 import { logger } from "../../core/logging/logger";
 import type { ChatSummary } from "../../shared/chatMessages";
 import { listChats } from "../chatHistory";
-import { OWNER, PICK_PREFIX, TITLES_KEY, type ChatController } from "../ChatController";
+import { OWNER, TITLES_KEY, type ChatController } from "../ChatController";
+import { forgetChat } from "../chatKeys";
 import { postAiChoice } from "./aiPick";
 
 /*
@@ -189,7 +190,7 @@ export async function deleteChat(controller: ChatController, chatId: string): Pr
     delete titles[chatId];
 
     await controller.host.store.update(TITLES_KEY, titles);
-    await controller.host.store.update(PICK_PREFIX + chatId, undefined);
+    await forgetChat(controller.host.store, chatId);
 
     postHistory(controller);
 }
@@ -263,7 +264,7 @@ export async function deleteChats(controller: ChatController, chatIds: readonly 
     await controller.host.store.update(TITLES_KEY, titles);
 
     for (const chatId of deleted)
-        await controller.host.store.update(PICK_PREFIX + chatId, undefined);
+        await forgetChat(controller.host.store, chatId);
 
     if (failed.length)
         controller.fail(`Could not delete ${failed.length} of the ${wanted.length} sessions: ${failed[0]}`);

@@ -1,10 +1,10 @@
 import { ContextUsage, ModelSpend, Spend, addSpend } from "../../../models/run";
 import { planFromAcp, planText } from "../../plan";
-import { LINE_LIMIT, asText, clip, describeArguments, toolLabel, toolTitle } from "../describe";
+import { LINE_LIMIT, asText, clip, describeArguments, toolLabel, toolPath as inputPath, toolTitle } from "../describe";
 import { AgentEvent, DELTA_INTERVAL_MS, DeltaChannel } from "../../AgentSession";
 import { LiveOutput, LiveOutputPiece } from "../../liveOutput";
 import { AcpSpeaker } from "../acpSubagents";
-import { PROMPT, type AcpCost, type AcpPromptResponse, type AcpSessionUpdate, type AcpUsage } from "./acpSdk";
+import { PROMPT, type AcpCost, type AcpPromptResponse, type AcpSessionUpdate, type AcpToolCallUpdate, type AcpUsage } from "./acpSdk";
 import { acpFailureReason, acpOutputText, readTerminalOutput, toolPath } from "./toolUpdates";
 import { agentTitle } from "./sessionStart";
 
@@ -24,6 +24,33 @@ export interface AcpWriting {
     message: string;
 
     reasoning: string;
+}
+
+/** A tool call in flight, as the translator remembers it. */
+interface AcpCall {
+
+    /** What its row is titled. */
+    tool: string;
+
+    started: number;
+
+    /** The runtime's own name for the tool, its title and its ACP kind, as last sent. */
+    name: string;
+    title: string;
+    kind: string;
+
+    /**
+     * Set when the call was reported before its arguments: the arguments
+     * said so far, as JSON. Empty until the first ones come.
+     */
+    late?: string;
+}
+
+/** Whether a call's raw input says anything: not missing, and not `{}`. */
+function hasInput(rawInput: unknown): boolean {
+
+    return rawInput !== undefined && rawInput !== null
+        && (typeof rawInput !== "object" || Object.keys(rawInput).length > 0);
 }
 
 /**
@@ -117,8 +144,52 @@ export class AcpEventTranslator {
         return { name, raw, kind: "delta", channel, text: this.bufferOf(speaker)[channel] };
     }
 
+    /**
+     * A `tool.update` for a call that was reported before its arguments,
+     * when this update says more of them. claude-agent-acp sends an empty
+     * `tool_call` as the model starts writing the call, then one update
+     * per argument. Without this the row stays "Terminal" or "Edit", and
+     * nothing says which command ran or which file was changed.
+     */
+    private lateInput(toolCallId: string, update: AcpToolCallUpdate): AgentEvent | undefined {
+
+        const call = this.calls.get(toolCallId);
+
+        if (!call || call.late === undefined)
+            return undefined;
+
+        call.title = asText(update.title) || call.title;
+        call.kind = asText(update.kind) || call.kind;
+
+        if (!hasInput(update.rawInput))
+            return undefined;
+
+        const said = JSON.stringify(update.rawInput);
+
+        if (said === call.late)
+            return undefined;
+
+        call.late = said;
+        call.tool = (call.kind === "execute" ? toolLabel("shell", update.rawInput) : toolLabel(call.name, update.rawInput))
+            ?? toolTitle(call.title || call.kind || "tool", update.rawInput);
+
+        const detail = describeArguments(update.rawInput);
+        const path = toolPath(update) ?? inputPath(update.rawInput);
+
+        return {
+            name: "tool_call_update",
+            raw: update,
+            kind: "tool.update",
+            tool: call.tool,
+            callId: toolCallId,
+            ...(detail ? { detail } : {}),
+            ...(path ? { path } : {}),
+            wholeInput: update.rawInput
+        };
+    }
+
     /** Tool calls in flight, by ACP's own `toolCallId` - the name a completion update does not always repeat. */
-    private readonly calls = new Map<string, { tool: string; started: number }>();
+    private readonly calls = new Map<string, AcpCall>();
 
     /**
      * What running calls printed so far - from terminal output in a
@@ -366,7 +437,14 @@ export class AcpEventTranslator {
 
                 if (toolCallId) {
 
-                    this.calls.set(toolCallId, { tool, started: Date.now() });
+                    this.calls.set(toolCallId, {
+                        tool,
+                        started: Date.now(),
+                        name: asText((update as { name?: unknown }).name),
+                        title: asText(update.title),
+                        kind: asText(update.kind),
+                        ...(hasInput(update.rawInput) ? {} : { late: "" })
+                    });
                     this.live.start(toolCallId);
                 }
 
@@ -395,6 +473,12 @@ export class AcpEventTranslator {
                 // as terminal output - see `readTerminalOutput`.
                 const piece = toolCallId ? readTerminalOutput(update) : undefined;
                 const printed = piece ? this.live.print(toolCallId, piece.piece, piece.how) : undefined;
+
+                // The arguments of a call that was reported without them.
+                const given = printed ? undefined : this.lateInput(toolCallId, update);
+
+                if (given && status !== "completed" && status !== "failed" && status !== "cancelled")
+                    return given;
 
                 // Any other update that is not a terminal status is a
                 // content revision on a call already logged as started -

@@ -53,7 +53,11 @@ export const APP_INSTRUCTIONS = [
         + "It is drawn as a card that shows one step at a time, with a Done button on each. "
         + "Open it with four backticks and the word steps, then a short title on the same line: ````steps Set up the database. "
         + "Start each step with a line \"## \" and a short title. Under it, write that step's text and commands as normal markdown. "
-        + "Close it with four backticks. Use it only for things the user does; never for your own plan or a summary."
+        + "Close it with four backticks. Use it only for things the user does; never for your own plan or a summary.",
+    // An ACP agent's "no" carries no reason: Claude's then always says the user refused.
+    "- Eesha Code has rules of its own and can refuse a tool call without asking the user: secrets and settings folders in the home folder "
+        + "(such as ~/.ssh and ~/.claude) and tools the user turned off. Your tool may still report it as refused by the user. "
+        + "So do not say the user refused a call unless they told you so. Say the call was refused, and what you could not read or do because of it."
 ].join("\n");
 
 /**

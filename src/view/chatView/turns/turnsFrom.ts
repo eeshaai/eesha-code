@@ -279,6 +279,28 @@ export function turnsFrom(entries: readonly LogEntry[], running?: boolean): Turn
             continue;
         }
 
+        // What a call was given, said after it started: the row that is
+        // already there says it now. Not a row of its own.
+        if (entry.category === "tool.update") {
+
+            const row = entry.callId ? rowOf(entry.callId) : undefined;
+
+            if (row && entry.tool) {
+
+                row.name = entry.tool;
+                row.detail = entry.detail;
+
+                if (entry.args)
+                    row.args = entry.args;
+
+                // What was asked is what the row says now.
+                if (row.asked === row.detail)
+                    delete row.asked;
+            }
+
+            continue;
+        }
+
         if (entry.category === "tool.start" && entry.tool) {
 
             const call: ToolCall = {

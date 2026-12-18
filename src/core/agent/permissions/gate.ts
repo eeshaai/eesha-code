@@ -158,6 +158,12 @@ export interface GateOptions {
      */
     readOnly?: boolean;
 
+    /**
+     * Folders inside a protected place that this session may read, never
+     * change: Claude's own memory of the project. See `claudeMemoryFolders`.
+     */
+    readable?: readonly string[];
+
     /** Injected so a test does not depend on this machine's home folder. */
     home?: string;
 

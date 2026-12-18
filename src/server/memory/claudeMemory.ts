@@ -1,3 +1,7 @@
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+
 import type { MemoryChoices } from "../protocol";
 
 /*
@@ -48,4 +52,55 @@ export function memoryEnv(provider: string, choices: MemoryChoices): Record<stri
         throw new Error(CLAUDE_MEMORY_HELD);
 
     return { ...CLAUDE_MEMORY_OFF };
+}
+
+/**
+ * The folders Claude keeps its own memory of this project in, while that
+ * memory is on - what a Claude session may read although `~/.claude` is
+ * never allowed. Claude names the folder after the project's path, with
+ * every other sign than a letter or a digit turned into "-". One project
+ * is one git repository, its worktrees included, so the repository's
+ * folder is named beside the working folder.
+ */
+export function claudeMemoryFolders(
+    provider: string,
+    choices: MemoryChoices,
+    workingFolder: string,
+    home: string = os.homedir()
+): string[] {
+
+    if (!CLAUDE_RUNTIMES.includes(provider) || choices.access !== "off")
+        return [];
+
+    const projects = new Set([path.resolve(workingFolder), repositoryOf(workingFolder) ?? path.resolve(workingFolder)]);
+
+    return [...projects].map(project =>
+        path.join(home, ".claude", "projects", project.replace(/[^A-Za-z0-9]/g, "-"), "memory"));
+}
+
+/** The main folder of the git repository a folder is in - for a worktree, the repository it was made from. */
+function repositoryOf(folder: string): string | undefined {
+
+    for (let at = path.resolve(folder); ; at = path.dirname(at)) {
+
+        const git = path.join(at, ".git");
+
+        try {
+
+            if (fs.statSync(git).isDirectory())
+                return at;
+
+            // A worktree's `.git` is a file: "gitdir: <repository>/.git/worktrees/<name>".
+            const main = /^gitdir:\s*(.+?)[\\/]\.git[\\/]worktrees[\\/]/m.exec(fs.readFileSync(git, "utf8"))?.[1];
+
+            return main ? path.resolve(at, main) : at;
+
+        } catch {
+
+            // No `.git` here: the folder above is next.
+        }
+
+        if (path.dirname(at) === at)
+            return undefined;
+    }
 }
