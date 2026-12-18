@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { latestPlan } from "./chat/PlanStrip";
 import { Button, ChatResume, UsageButton, ChatIntro, ContextWindowButton, PlanStrip, ElapsedTimer, MessageJumpButtons } from "./ui";
@@ -330,6 +330,24 @@ export default function ChatView({
     const innerRef = useRef<HTMLDivElement>(null);
     const stuckToBottom = useRef(true);
 
+    /**
+     * Follow the newest turn, or stay where the reader is. The browser
+     * moves the scroll position by itself when something above it changes
+     * height. That keeps the text still for a reader further up. While
+     * following it is off: onScroll took such a move for the reader
+     * scrolling away, and the thread stopped following.
+     */
+    const follow = useCallback((on: boolean): void => {
+
+        stuckToBottom.current = on;
+
+        if (bodyRef.current)
+            bodyRef.current.style.overflowAnchor = on ? "none" : "auto";
+    }, []);
+
+    // Set on the page before the first paint.
+    useLayoutEffect(() => follow(stuckToBottom.current), [follow]);
+
     // The thread's height when the code last looked - see onScroll.
     const seenHeight = useRef(0);
 
@@ -408,7 +426,7 @@ export default function ChatView({
 
     const goToNew = (): void => {
 
-        stuckToBottom.current = false;
+        follow(false);
         newLine.current?.scrollIntoView({ block: "start", behavior: "smooth" });
     };
 
@@ -423,7 +441,7 @@ export default function ChatView({
         // Off the bottom at once, not at the smooth scroll's first step:
         // a line arriving in between would pull the thread back down.
         if (direction === "up")
-            stuckToBottom.current = false;
+            follow(false);
 
         yours[index].scrollIntoView({ block: "start", behavior: "smooth" });
     }, [findJumps]);
@@ -443,7 +461,7 @@ export default function ChatView({
     // the answer is what they are waiting for.
     const sendAndFollow = useCallback((text: string, files?: SentFile[], tools?: ToolSelection) => {
 
-        stuckToBottom.current = true;
+        follow(true);
 
         const element = bodyRef.current;
 
@@ -514,7 +532,7 @@ export default function ChatView({
             return;
 
         wentTo.current = foundSpot;
-        stuckToBottom.current = false;
+        follow(false);
 
         // Kept from here on, so a newer answer that holds the text does not take its place.
         setFoundId(foundShown);
@@ -584,7 +602,7 @@ export default function ChatView({
             return;
 
         element.scrollTop = element.scrollHeight;
-        stuckToBottom.current = true;
+        follow(true);
 
     }, [waitingId]);
 
@@ -606,9 +624,9 @@ export default function ChatView({
         const room = (height: number) => height - element.scrollTop - element.clientHeight;
 
         if (room(element.scrollHeight) < NEAR_BOTTOM)
-            stuckToBottom.current = true;
+            follow(true);
         else if (room(seenHeight.current) >= NEAR_BOTTOM)
-            stuckToBottom.current = false;
+            follow(false);
 
         seenHeight.current = element.scrollHeight;
 

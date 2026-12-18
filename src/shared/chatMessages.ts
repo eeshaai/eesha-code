@@ -303,6 +303,9 @@ export type ToChatView =
     /** A new chat - the thread is emptied. */
     | { type: "clearLog" }
 
+    /** The chat's saved lines come now (`on`), or all of them were sent. The view draws them in one go, not in pieces. */
+    | { type: "replay"; on: boolean }
+
     /** The chat on screen - kept in the page's address, so a reload opens the same chat. */
     | { type: "chat"; chatId: string }
 

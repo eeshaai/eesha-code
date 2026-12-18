@@ -285,6 +285,11 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
         let frame: number | undefined;
         let backstop: ReturnType<typeof setTimeout> | undefined;
 
+        // The chat's saved lines are arriving: kept until the last one is
+        // here, then drawn in one go. Drawn in pieces, a long chat jumped
+        // while it loaded and did not end at its newest message.
+        let replaying = false;
+
         const flush = (): void => {
 
             if (frame !== undefined)
@@ -320,6 +325,9 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
                     ...message.meta
                 });
 
+                if (replaying)
+                    return;
+
                 if (frame === undefined)
                     frame = requestAnimationFrame(flush);
 
@@ -332,8 +340,14 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
             // Lines first, so a clear or a busy keeps its place in the order.
             flush();
 
+            if (message.type === "replay")
+                replaying = message.on;
+
             // Another chat on screen, new or reopened.
-            if (message.type === "clearLog") {
+            else if (message.type === "clearLog") {
+
+                // A replay the lost connection cut short ends here.
+                replaying = false;
 
                 setLines([]);
                 setAddedFiles(undefined);

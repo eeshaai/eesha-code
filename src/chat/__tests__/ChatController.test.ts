@@ -1797,6 +1797,36 @@ describe("the agent's plan", () => {
     });
 });
 
+describe("the saved lines of a reopened chat", () => {
+
+    it("come between a start and an end mark, so the page draws them in one go", async () => {
+
+        const { host } = fakeHost();
+        const { chat, send, posted } = chatOn(host);
+
+        const turn = nextTurn("s1");
+
+        send("fix it");
+        await until(() => turn.call() !== undefined);
+
+        turn.finish();
+        await until(() => posted.some(one => one.type === "busy" && !one.running));
+
+        posted.length = 0;
+
+        await chat.receive({ type: "ready" });
+
+        const on = posted.findIndex(one => one.type === "replay" && one.on);
+        const off = posted.findIndex(one => one.type === "replay" && !one.on);
+        const between = posted.slice(on + 1, off);
+
+        expect(on).toBeGreaterThanOrEqual(0);
+        expect(between.length).toBeGreaterThan(0);
+        expect(between.every(one => one.type === "log")).toBe(true);
+        expect(between).toContainEqual(expect.objectContaining({ type: "log", meta: expect.objectContaining({ kind: "prompt" }) }));
+    });
+});
+
 describe("a file row of the context window", () => {
 
     it("opens a file the newest window lists, and no other path", async () => {

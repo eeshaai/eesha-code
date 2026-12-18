@@ -484,6 +484,7 @@ export class ChatController {
     replay(): void {
 
         this.replaying = true;
+        this.post({ type: "replay", on: true });
 
         try {
 
@@ -498,6 +499,7 @@ export class ChatController {
         } finally {
 
             this.replaying = false;
+            this.post({ type: "replay", on: false });
         }
     }
 
