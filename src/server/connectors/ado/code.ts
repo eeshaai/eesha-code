@@ -1,11 +1,12 @@
-import type { PathMatch } from "../../shared/composeFiles";
+import type { PathMatch } from "../../../shared/composeFiles";
 import {
     adoTool as tool, API_VERSION, branchRef, enc, matches, orgApi, PROJECT, projectApi, projectFor, projectLabel, projectNamed, searchApi, web,
     type AdoContext, type AdoSourceModule
-} from "./adoBase";
-import { pathKey, pathName, type AdoProject } from "./config";
-import { ApiError } from "./http";
-import { capped, count, schema, text, ToolError, whole } from "./tools";
+} from "./base";
+import { pathKey, pathName } from "../base/names";
+import type { AdoProject } from "./choices";
+import { ApiError } from "../base/webApi";
+import { capped, count, schema, said, text, ToolError, whole } from "../base/toolInput";
 
 /*
  * Azure DevOps code: repos (read only - the agent changes code with git)
@@ -461,6 +462,7 @@ const ADO_PULLS: AdoSourceModule = {
 
         tool("pulls", true, {
             name: "ado_create_pull_request",
+            makes: { kind: "pull", title: input => said(input.title) },
             description: "Open an Azure DevOps pull request from a branch that is already pushed. The person is asked first.",
             inputSchema: schema({
                 project: PROJECT,

@@ -1,8 +1,9 @@
-import type { PathMatch } from "../../shared/composeFiles";
-import { pathKey, pathName, sameText, type AdoConfig, type AdoProject, type AdoSource } from "./config";
-import { API_VERSION, enc, matches, projectApi, projectLabel, web, type AdoContext } from "./adoBase";
-import { ApiError } from "./http";
-import type { ItemReference } from "./tools";
+import type { PathMatch } from "../../../shared/composeFiles";
+import { pathKey, pathName, sameText } from "../base/names";
+import type { AdoConfig, AdoProject, AdoSource } from "./choices";
+import { API_VERSION, enc, matches, projectApi, projectLabel, web, type AdoContext } from "./base";
+import { ApiError } from "../base/webApi";
+import type { ItemReference } from "./base";
 
 /*
  * `>ado>mine>`: the person's own work items, pull requests, build runs

@@ -77,6 +77,10 @@ export interface MemoryGroup {
 /** The answer to every `API.memory*` route that changes or reads the page. */
 export interface MemoryView {
 
+    /** Memory is on - its switch on the Connectors page. */
+    on: boolean;
+
+    /** As they are saved, also while memory is off. */
     choices: MemoryChoices;
 
     groups: MemoryGroup[];

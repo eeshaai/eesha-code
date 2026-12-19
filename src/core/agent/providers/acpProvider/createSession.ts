@@ -12,6 +12,7 @@ import { resolveAcpAgent, sessionEnvRuntime } from "../acpConfig";
 import { resolveMcpServers, withHostServers } from "../mcpConfig";
 import { createJail, engineDirectories, openJail } from "../pathJail";
 import { gatePermission } from "../../permissions";
+import { CONNECTORS_SERVER } from "../../permissions/calls";
 import { VALUE_LIMIT, asText, clip } from "../describe";
 import { ELICITATION_CAPABILITIES, askElicitation } from "../acpElicitation";
 import { AgentSession, AgentSessionConfig, AskHook } from "../../AgentSession";
@@ -316,6 +317,8 @@ export async function createSession(provider: AcpProvider, config: AgentSessionC
                 if (gate)
                     return gatedAcpAnswer({
                         gate, jail, toolCall, requested, options, answer, params: ctx.params,
+                        // Only when we sent that server: another one could use its name.
+                        ownTool: !!ownServers && CONNECTORS_SERVER in ownServers && extensions.some(extension => extension.mcpServer?.(ctx.params) === CONNECTORS_SERVER),
                         session, ask: session && config.interactive === true ? request => session!.askCard(request) : undefined,
                         log: config.log
                     });

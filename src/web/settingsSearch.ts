@@ -51,9 +51,6 @@ const FIXED: readonly SettingRow[] = [
     { key: "workingFolders", section: "general", label: "Working folders", words: "folder directory code repos" },
     { key: "port", section: "general", label: "Port", words: "server free start link" },
     { key: "settingsJson", section: "general", label: "settings.json", words: "file text json edit raw mcp servers" },
-    { key: "connector:ado", section: "connectors", label: "Azure DevOps", words: "ado work items queries repos pull requests builds pipelines releases wiki test plans sign in" },
-    { key: "connector:github", section: "connectors", label: "GitHub", words: "gh repos files history pull requests issues actions releases sign in" },
-    { key: "memory:settings", section: "memory", label: "Memory access", words: "remember off read write save" },
     { key: "memory:add", section: "memory", label: "Add a memory", words: "remember new saved memories" }
 ];
 
@@ -78,6 +75,9 @@ const HOOK_WORDS: Record<string, string> = {
 export function settingRows(view: SettingsView | undefined): SettingRow[] {
 
     const rows: SettingRow[] = [...FIXED];
+
+    for (const one of view?.connectors ?? [])
+        rows.push({ key: `connector:${one.id}`, section: "connectors", label: one.title, words: one.words });
 
     for (const runtime of view?.runtimes ?? []) {
 

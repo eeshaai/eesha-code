@@ -131,7 +131,7 @@ function asked(input: IdeaInput): string[] {
     if (input.workItem || input.url)
         return [
             `The ask is ${item(input)}. **Read it and its comment thread** through the `
-            + `${input.source === "ado" ? "Azure DevOps" : "GitHub"} MCP server before drafting anything from it.`
+            + `${input.source === "ado" ? "Azure DevOps tools (ado_...)" : "GitHub tools (gh_...)"} before drafting anything from it.`
         ];
 
     // Nothing but a folder name. Said plainly rather than left blank:

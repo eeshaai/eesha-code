@@ -4,7 +4,7 @@ import { defaultRuntimeOf, startRuntime } from "../../chat/chatRules";
 import { checkRuntimes } from "../doctor";
 import { probeAcp, type ProbeResult } from "../runtimeProbe";
 import { fileText, isOwnRuntime, knownRuntimes, load, settingsFile, shownRuntimes } from "../settingsPage";
-import { saveSettingsText, section } from "./changes";
+import { checkAndWrite, editSettingsJson, inTurn, section } from "./changes";
 
 /*
  * Runtimes on the settings page: their tool settings, the arguments box, and adding or removing one.
@@ -125,9 +125,7 @@ export async function addRuntime(input: NewRuntime, probe: typeof probeAcp = pro
     if ("problem" in both)
         return both;
 
-    const { json, settings } = both;
-
-    if (knownRuntimes(settings).some(known => known.toLowerCase() === id.toLowerCase()))
+    if (knownRuntimes(both.settings).some(known => known.toLowerCase() === id.toLowerCase()))
         return { problem: `There is already a runtime called ${id}. Pick another id.` };
 
     const env = EnvService.machine();
@@ -143,18 +141,25 @@ export async function addRuntime(input: NewRuntime, probe: typeof probeAcp = pro
     if ("problem" in answer)
         return answer;
 
-    const ai = section(json, "ai");
-    const agents = section(ai, "acpAgents");
+    // Starting the program took a while: the file is read again, so a change made meanwhile stays.
+    return editSettingsJson(json => {
 
-    agents[id] = { command, ...(args.length ? { args } : {}) };
-    ai.acpAgents = agents;
+        const ai = section(json, "ai");
+        const agents = section(ai, "acpAgents");
 
-    if (Array.isArray(ai.providers))
-        ai.providers = [...ai.providers, id];
+        if (Object.keys(agents).some(known => known.toLowerCase() === id.toLowerCase()))
+            return `There is already a runtime called ${id}. Pick another id.`;
 
-    json.ai = ai;
+        agents[id] = { command, ...(args.length ? { args } : {}) };
+        ai.acpAgents = agents;
 
-    return saveSettingsText(JSON.stringify(json, undefined, 2) + "\n");
+        if (Array.isArray(ai.providers))
+            ai.providers = [...ai.providers, id];
+
+        json.ai = ai;
+
+        return undefined;
+    });
 }
 
 /**
@@ -162,7 +167,12 @@ export async function addRuntime(input: NewRuntime, probe: typeof probeAcp = pro
  * `ai.acpAgents`, and from `ai.providers` when the file lists it. The
  * default runtime cannot be removed - another is picked first.
  */
-export async function removeRuntime(id: unknown): Promise<{ problem: string } | { ok: true }> {
+export function removeRuntime(id: unknown): Promise<{ problem: string } | { ok: true }> {
+
+    return inTurn(() => takeOut(id));
+}
+
+async function takeOut(id: unknown): Promise<{ problem: string } | { ok: true }> {
 
     if (typeof id !== "string" || !isOwnRuntime(id))
         return { problem: "Only a runtime you added can be removed." };
@@ -197,5 +207,5 @@ export async function removeRuntime(id: unknown): Promise<{ problem: string } | 
     else
         delete json.ai;
 
-    return saveSettingsText(JSON.stringify(json, undefined, 2) + "\n");
+    return checkAndWrite(JSON.stringify(json, undefined, 2) + "\n");
 }

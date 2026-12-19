@@ -1,22 +1,16 @@
-import { accountOf, ConnectorCache, type CacheKind, type CacheMode, type Tagged } from "./cache";
-import type { ConnectorId } from "./config";
+import { createHash } from "crypto";
 
-/** Where tokens come from - `Tokens` in cliAuth.ts, or a test's own. */
-export interface TokenSource {
-
-    get(id: ConnectorId, fresh?: boolean): Promise<string>;
-
-    forget(id: ConnectorId): void;
-}
+import { ConnectorCache, type CacheMode, type Tagged } from "./cache";
+import type { Connector } from "./connector";
+import type { TokenSource } from "./signIn";
 
 /*
- * One call to the ADO or GitHub web API with the CLI's token. A call
- * refused with 401 asks the CLI for a new token once and tries again.
+ * One web call of a connector with its sign-in's token. A call refused
+ * with 401 asks for a new token once and tries again.
  *
  * A read whose last answer came with a version tag (ETag or
  * Last-Modified) sends the tag, and "not changed" (304) gives that
- * answer again - see cache.ts. GitHub does not count such a 304 against
- * its hourly limit.
+ * answer again - see cache.ts.
  */
 
 /** How long one web call may take. */
@@ -37,7 +31,7 @@ export interface ApiCall {
 
     body?: unknown;
 
-    /** ADO field changes go as `application/json-patch+json`. */
+    /** `application/json` when not given. */
     contentType?: string;
 
     /** Read the answer as text, not JSON - a build log, a raw README. */
@@ -51,7 +45,7 @@ export interface Api {
     <T = unknown>(url: string, call?: ApiCall): Promise<T>;
 
     /** The list kept under `kind` and `key`, or `load`'s answer - see `ConnectorCache.list`. */
-    kept<T>(kind: CacheKind, key: string, load: () => Promise<T>): Promise<T>;
+    kept<T>(kind: string, key: string, load: () => Promise<T>): Promise<T>;
 }
 
 export interface ApiOptions {
@@ -69,16 +63,28 @@ export interface ApiOptions {
     onSaved?(at: number): void;
 }
 
-function headers(id: ConnectorId, token: string, call: ApiCall): Record<string, string> {
+/** A connector, as far as its web calls need it. */
+export type WebConnector = Pick<Connector, "id" | "title" | "signIn" | "web">;
+
+/**
+ * Who a token is for, as a short hash - see `SignInWay.owner`. The token
+ * is never in it.
+ */
+export function accountOf(connector: WebConnector, token: string): string {
+
+    const seed = `${connector.id}:${connector.signIn?.owner?.(token) ?? token}`;
+
+    return createHash("sha256").update(seed).digest("hex").slice(0, 16);
+}
+
+function headers(connector: WebConnector, token: string, call: ApiCall): Record<string, string> {
 
     const list: Record<string, string> = {
         Authorization: `Bearer ${token}`,
         "User-Agent": "eesha",
-        Accept: call.accept ?? (id === "github" ? "application/vnd.github+json" : "application/json")
+        Accept: call.accept ?? connector.web?.accept ?? "application/json",
+        ...connector.web?.headers
     };
-
-    if (id === "github")
-        list["X-GitHub-Api-Version"] = "2022-11-28";
 
     if (call.body !== undefined)
         list["Content-Type"] = call.contentType ?? "application/json";
@@ -108,8 +114,9 @@ async function problemOf(response: Response): Promise<string> {
 }
 
 /** A caller for one connector's web API, with its tokens. */
-export function apiFor(id: ConnectorId, tokens: TokenSource, options: ApiOptions = {}): Api {
+export function apiFor(connector: WebConnector, tokens: TokenSource, options: ApiOptions = {}): Api {
 
+    const { id, web } = connector;
     const fetcher = options.fetcher ?? fetch;
     const cache = options.cache ?? new ConnectorCache();
 
@@ -120,8 +127,8 @@ export function apiFor(id: ConnectorId, tokens: TokenSource, options: ApiOptions
         const send = async (fresh: boolean) => {
 
             const token = await tokens.get(id, fresh);
-            const list = headers(id, token, call);
-            const tagKey = read ? `${id}:${accountOf(id, token)}:${list.Accept}:${url}` : undefined;
+            const list = headers(connector, token, call);
+            const tagKey = read ? `${id}:${accountOf(connector, token)}:${list.Accept}:${url}` : undefined;
             const kept: Tagged | undefined = tagKey ? cache.taggedFor(tagKey) : undefined;
 
             if (kept?.etag)
@@ -143,7 +150,7 @@ export function apiFor(id: ConnectorId, tokens: TokenSource, options: ApiOptions
         let sent = await send(false);
         let response = sent.response;
 
-        // ADO answers a token it does not take with 203 and a sign-in page, not 401.
+        // Some services answer a token they do not take with 203 and a sign-in page, not 401.
         if (response.status === 401 || response.status === 203) {
 
             tokens.forget(id);
@@ -152,11 +159,7 @@ export function apiFor(id: ConnectorId, tokens: TokenSource, options: ApiOptions
         }
 
         if (response.status === 401 || response.status === 203)
-            throw new ApiError(id === "ado"
-                // Also what an organization linked only to personal Microsoft
-                // accounts answers: az's tokens never reach one of those.
-                ? "Azure DevOps did not take the az sign-in for this organization. Either az is signed in as someone who is not a member (run `az login` as the right account), or the organization is not linked to a Microsoft Entra directory - az cannot reach those."
-                : "GitHub did not take the sign-in. Run `gh auth login` again, or Connect on the Connectors page.", 401);
+            throw new ApiError(web?.refused ?? `${connector.title} did not take the sign-in.`, 401);
 
         let body: string;
 
@@ -177,9 +180,7 @@ export function apiFor(id: ConnectorId, tokens: TokenSource, options: ApiOptions
                 cache.keepTagged(sent.tagKey, { ...(etag ? { etag } : {}), ...(modified ? { modified } : {}), body });
         }
 
-        // GraphQL answers a missing permission with 200. After `gh auth
-        // refresh -s ...` the kept token is the old one, so ask gh again once.
-        if (id === "github" && url.endsWith("/graphql") && body.includes("\"INSUFFICIENT_SCOPES\"")) {
+        if (web?.oldToken?.(url, body)) {
 
             tokens.forget(id);
             response = (await send(true)).response;
@@ -193,8 +194,8 @@ export function apiFor(id: ConnectorId, tokens: TokenSource, options: ApiOptions
         return (body.trim() ? JSON.parse(body) : undefined) as T;
     };
 
-    const kept = async <T>(kind: CacheKind, key: string, load: () => Promise<T>): Promise<T> =>
-        cache.list(id, accountOf(id, await tokens.get(id)), kind, key, load, options.mode ?? "wait", options.onSaved);
+    const kept = async <T>(kind: string, key: string, load: () => Promise<T>): Promise<T> =>
+        cache.list(id, accountOf(connector, await tokens.get(id)), kind, key, load, options.mode ?? "wait", options.onSaved);
 
     return Object.assign(request, { kept }) as Api;
 }

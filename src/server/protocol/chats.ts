@@ -1,5 +1,4 @@
 import type { ChatSpecLink } from "../../shared/chatMessages";
-import type { ConnectorId } from "./connectors";
 
 /*
  * Chats and the chat list: a chat's info, its row, marks, Kiro rows, search hits and the new-session options.
@@ -192,8 +191,8 @@ export interface AiOptions {
     /** Each runtime's own modes, for a runtime that has them and whose list is known. */
     modes?: Record<string, { id: string; name?: string }[]>;
 
-    /** The connectors set up - where a workspace's work item or issue can be picked from. */
-    connectors?: ConnectorId[];
+    /** Where a workspace's work item or issue can be picked from: each connector that is on, and where its list can start. */
+    connectors?: { id: string; title: string; pick: { path: string[]; label: string }[] }[];
 
     /**
      * Each runtime's Permissions level in force - "manual", "agent",

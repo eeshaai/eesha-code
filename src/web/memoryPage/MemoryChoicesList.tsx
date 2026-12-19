@@ -1,8 +1,8 @@
 import { ChoiceButtons, Toggle } from "../../view/ui";
 import { type ConnectorAccess, type MemoryChoices } from "../../server/protocol";
 
-export const ACCESS: { value: ConnectorAccess; label: string }[] = [
-    { value: "off", label: "Off" },
+/** Off is the switch on the connector's card. */
+const ACCESS: { value: ConnectorAccess; label: string }[] = [
     { value: "read", label: "Read" },
     { value: "write", label: "Read and write" }
 ];
@@ -13,7 +13,7 @@ export const ACCESS_WORDS: Record<ConnectorAccess, string> = {
     write: "The agent may read the memory, and save, change and delete memories."
 };
 
-/** The memory settings, under the Memory page's intro. Each one is saved at once. */
+/** The memory settings, in Memory's window on the Connectors page. Each one is saved at once. */
 export function MemoryChoicesList({ choices, busy, onChange }: { choices: MemoryChoices; busy: boolean; onChange(choices: Partial<MemoryChoices>): void }) {
 
     return (

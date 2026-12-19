@@ -2,7 +2,7 @@ import * as crypto from "crypto";
 import * as fs from "fs";
 import { shownOutput } from "../../shared/terminalText";
 import { type RunEnd } from "../commands";
-import { text, ToolError, whole } from "../connectors/tools";
+import { text, ToolError, whole } from "../connectors/base/toolInput";
 import { type JobRecord, type Schedule, type Wakeup } from "./backgroundStore";
 import { AUTOMATIC_HEADER } from "./words";
 import { END_LINES, REASON_LIMIT } from "./Background";

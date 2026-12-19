@@ -63,8 +63,8 @@ The switch is never shown greyed out.
 ### 4.1 The branch
 
 1. **The work item already has a branch** (made with "Create a branch" in Azure DevOps or GitHub): the worktree uses that branch. Eesha Code fetches it first.
-   - Azure DevOps: read from the work item's links. The connector already reads them, and a branch is a link of kind "Branch" (`src/server/connectors/ado.ts:720`).
-   - GitHub: the issue's linked branches, read through GraphQL. The connector already has a GraphQL helper (`src/server/connectors/githubBase.ts:201`).
+   - Azure DevOps: read from the work item's links. The connector already reads them, and a branch is a link of kind "Branch" (`src/server/connectors/ado/workItems.ts`).
+   - GitHub: the issue's linked branches, read through GraphQL. The connector already has a GraphQL helper (`src/server/connectors/github/base.ts`).
    - Several branches linked: the window lists them and you pick one.
 2. **No branch linked:** a new branch named the way GitHub's "Create a branch" names it: the number, then the title as a short name. For example `12345-fix-login-token`. A workspace with no work item uses its own name. The window shows the name, and you can change it before saving.
 3. **Where a new branch starts:** the branch checked out in your clone, at its last commit. Your uncommitted changes stay in your clone and are not in the worktree; the window says so.

@@ -474,3 +474,29 @@ test("a design reaches neither the server nor the chat", async ({ page }) => {
     await expect(page.getByRole("main").getByText(/Fake runtime, turn 2\./)).toBeVisible();
     await expect(page.getByText("SENT BY THE DESIGN")).toHaveCount(0);
 });
+
+test("`>design` in the message box lists this session's design and sends it", async ({ page }) => {
+
+    const errors = consoleErrors(page);
+
+    await page.goto(eesha.url);
+    await page.locator("select").filter({ has: page.locator("option", { hasText: "No workspace" }) }).selectOption({ label: "No workspace" });
+    await pickRuntime(page, "Fake");
+    await page.getByRole("textbox", { name: "What do you want to do?" }).fill("fake design");
+    await page.getByRole("button", { name: "Start session" }).click();
+    await expect(page).toHaveURL(SESSION_ADDRESS);
+    await expect(design(page).getByRole("heading", { name: "Version 1" })).toBeVisible();
+
+    const reply = page.getByRole("textbox", { name: /^Reply/ });
+
+    // In no workspace, so the designs of the other tests' sessions are not listed.
+    await reply.pressSequentially(">design>");
+    await expect(page.getByRole("option")).toHaveCount(1);
+    await reply.press("Enter");
+    await expect(reply).toHaveValue(/>design>fake-design/);
+
+    await page.getByRole("button", { name: "Send message" }).click();
+    await expect(page.getByRole("main").getByText("Also sent to the agent")).toBeVisible();
+
+    expect(errors).toEqual([]);
+});

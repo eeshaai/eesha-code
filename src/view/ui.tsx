@@ -60,7 +60,7 @@ export { EditorView, EditorGap, EditorPath, ChangeLetter, AgentMark, ChangeTag, 
 export { StartPage, StartCardView, type StartSession, type StartCard, type StartSpec } from "../../SubModules/ui-lib/src/components/agent/StartPage/StartPage";
 export { SettingsFrame, ChoiceButtons, ConfirmModal } from "../../SubModules/ui-lib/src/components/primitives/SettingsFrame/SettingsFrame";
 export { FeatureSettings, GeneralSettings, type HookDraft, type HookMomentChoice, HooksSettings, RuntimeSettings, SettingsIntro, StorageSettings } from "../../SubModules/ui-lib/src/components/agent/SettingsSections/SettingsSections";
-export { ConnectorsPage } from "../../SubModules/ui-lib/src/components/agent/ConnectorsPage/ConnectorsPage";
+export { ConnectorEditor, ConnectorsPage, ConnectorWindow } from "../../SubModules/ui-lib/src/components/agent/ConnectorsPage/ConnectorsPage";
 export { PromptDialog as LibraryPromptDialog, type PromptDialogRequest } from "../../SubModules/ui-lib/src/components/primitives/PromptDialog/PromptDialog";
 export { ShortcutsDialog as LibraryShortcutsDialog } from "../../SubModules/ui-lib/src/components/primitives/ShortcutsDialog/ShortcutsDialog";
 export { Toasts as LibraryToasts, type ToastItem } from "../../SubModules/ui-lib/src/components/primitives/Toasts/Toasts";

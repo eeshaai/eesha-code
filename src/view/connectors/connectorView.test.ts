@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { accessGroups, accessOptions, connectorGroups, looseLines } from "./connectorView";
+import { accessGroups, accessOptions, connectorGroups, groupedLine, looseLines, tickedLines } from "./connectorView";
 
 describe("accessGroups", () => {
 
@@ -60,5 +60,23 @@ describe("the Connect window's boxes", () => {
             { name: "me/notes", checked: true },
             { name: "me/other", checked: false }
         ]);
+    });
+});
+
+describe("what is saved from the boxes", () => {
+
+    const groups = [{ name: "octocat", items: ["octocat/a", "octocat/b"] }];
+
+    it("is each ticked line once, without the items a ticked owner covers", () => {
+
+        expect(tickedLines(["me/x", "Octocat/z"], groups, new Set(["me/x", "Octocat/z", "octocat"]), true)).toEqual(["me/x", "octocat"]);
+        expect(tickedLines(["OCTOCAT/a"], groups, new Set(["OCTOCAT/a", "octocat/a", "octocat/b"]), false)).toEqual(["OCTOCAT/a", "octocat/b"]);
+    });
+
+    it("spells a typed line as its group does, and takes an owner as a line only when it can be picked", () => {
+
+        expect(groupedLine(groups, true, "OctoCat/A")).toBe("octocat/a");
+        expect(groupedLine(groups, true, "OCTOCAT")).toBe("octocat");
+        expect(groupedLine(groups, false, "octocat")).toBeUndefined();
     });
 });

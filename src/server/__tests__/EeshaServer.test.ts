@@ -130,6 +130,7 @@ import { PAGE_PATHS as PAGE_ROUTES } from "../../web/pageRoute";
 import { readSession, writeSession } from "../sessions";
 import { chatProof, KEY_HEADER } from "../security";
 import { OP_CLOSE } from "../webSocket";
+import { type FakeClis, fakeClis } from "./fakeClis";
 import { closeCode, openTestSocket, type TestSocket } from "./wsClient";
 
 const KEY = "f".repeat(48);
@@ -2515,7 +2516,7 @@ describe("memory", () => {
 
         const listed = async () => (JSON.parse((await control("/control/connectors/tools", { chat: "any" })).text).tools as { name: string }[]).map(tool => tool.name);
 
-        expect(await listed()).toEqual(["memory_list", "memory_search", "memory_read", "memory_save", "memory_delete", "wakeup_set", "wakeup_list", "wakeup_cancel", "job_start", "job_list", "job_output", "job_stop", "skill_read"]);
+        expect(await listed()).toEqual(["memory_list", "memory_search", "memory_read", "memory_save", "memory_delete", "wakeup_set", "wakeup_list", "wakeup_cancel", "job_start", "job_list", "job_output", "job_stop", "skill_read", "design_guide", "design_list", "design_read"]);
 
         saveChat("mem-info", [temporaryFolder()]);
 
@@ -2528,8 +2529,18 @@ describe("memory", () => {
 
         expect((await post("/api/memory/choices", { choices: { access: "off" } })).status).toBe(200);
 
-        expect(await listed()).toEqual(["wakeup_set", "wakeup_list", "wakeup_cancel", "job_start", "job_list", "job_output", "job_stop", "skill_read"]);
-        expect(JSON.parse((await post("/api/session/info", { view: "view-mem-info" })).text).sentServers).toEqual([]);
+        expect(await listed()).toEqual(["wakeup_set", "wakeup_list", "wakeup_cancel", "job_start", "job_list", "job_output", "job_stop", "skill_read", "design_guide", "design_list", "design_read"]);
+
+        // The others' tools are still there. With those off too, nothing is sent: the chat's folder has no skill.
+        const sent = async () => JSON.parse((await post("/api/session/info", { view: "view-mem-info" })).text).sentServers as string[];
+
+        expect(await sent()).toEqual(["eesha-connectors"]);
+
+        for (const id of ["jobs", "skills", "design"])
+            expect((await post("/api/connectors/turn", { id, on: false })).status).toBe(200);
+
+        expect(await listed()).toEqual([]);
+        expect(await sent()).toEqual([]);
     });
 
     it("saves what a session's agent asks to save, tells its tab, and shows it on the Memory page", async () => {
@@ -2624,6 +2635,69 @@ describe("memory", () => {
         const refused = JSON.parse((await control("/control/connectors/call", { chat: "any", name: "memory_save", arguments: { level: "global", title: "t", text: "x" } })).text);
 
         expect(refused.isError).toBe(true);
+    });
+});
+
+describe("the Connectors page", () => {
+
+    const settings = () => eeshaPath("settings.json");
+
+    const saved = () => JSON.parse(fs.readFileSync(settings(), "utf8")).eesha?.connectors;
+
+    let clis: FakeClis;
+
+    beforeEach(() => {
+
+        clis = fakeClis({}, ["gh"]);
+        fs.rmSync(settings(), { force: true });
+    });
+
+    afterEach(() => {
+
+        clis.stop();
+        fs.rmSync(settings(), { force: true });
+    });
+
+    const cards = (answer: Answer) => JSON.parse(answer.text).cards as { id: string; config?: unknown }[];
+
+    it("gives a card for each, saves what was picked, and forgets it on Disconnect", async () => {
+
+        expect(cards(await post("/api/connectors", {})).map(card => card.id)).toEqual(expect.arrayContaining(["ado", "github"]));
+
+        expect((await post("/api/connectors/turn", { id: "github", on: true })).status).toBe(200);
+
+        const choices = { reach: ["octocat/hello"], sources: { issues: "write", pulls: "read" } };
+        const answer = await post("/api/connectors/save", { id: "github", config: choices });
+
+        expect(answer.status).toBe(200);
+        expect(cards(answer).find(card => card.id === "github")!.config).toMatchObject({ reach: ["octocat/hello"], sources: { issues: "write", pulls: "read", repos: "off" } });
+        expect(saved().github).toMatchObject({ reach: ["octocat/hello"], sources: { issues: "write", pulls: "read", repos: "off" } });
+
+        expect((await post("/api/connectors/remove", { id: "github" })).status).toBe(200);
+        expect(saved().github).toEqual({ enabled: true });
+    });
+
+    it("refuses choices that are wrong, and a connector it does not know", async () => {
+
+        expect(await post("/api/connectors/save", { id: "github", config: { reach: ["a b"], sources: {} } })).toMatchObject({ status: 400, text: expect.stringContaining("Each GitHub entry is an owner") });
+        expect(await post("/api/connectors/save", { id: "ado", config: { reach: [], sources: { wiki: "write" } } })).toMatchObject({ status: 400, text: expect.stringContaining("wiki can only be off or read.") });
+
+        for (const route of ["save", "remove", "sign-in"])
+            expect((await post(`/api/connectors/${route}`, { id: "jira" })).status, route).toBe(400);
+    });
+
+    it("starts a sign-in once, tells every tab, and says no to a second one", async () => {
+
+        const tab = await events("view-sign-in");
+
+        open.push(tab);
+        await tab.next("eesha.hello");
+
+        expect((await post("/api/connectors/sign-in", { id: "github" })).status).toBe(200);
+        expect((await post("/api/connectors/sign-in", { id: "github" })).status).toBe(409);
+
+        await vi.waitFor(() => expect(tab.messages.filter(message => message.type === "eesha.connectorSignIn").at(-1))
+            .toMatchObject({ id: "github", done: { ok: true, account: "octocat" } }), { timeout: 20_000 });
     });
 });
 
@@ -3636,9 +3710,9 @@ describe("skills", () => {
     /** The header `eesha mcp` proves itself with. */
     const control = (route: string, body: unknown) => call("POST", route, { [KEY_HEADER]: KEY, "content-type": "application/json" }, proved(body));
 
-    const listed = async () => (JSON.parse((await control("/control/connectors/tools", { chat: "any" })).text).tools as { name: string }[]).map(tool => tool.name);
+    const listed = async (chat: string) => (JSON.parse((await control("/control/connectors/tools", { chat })).text).tools as { name: string }[]).map(tool => tool.name);
 
-    type Instructed = { systemInstructions(provider: string): string | undefined; ownSkills(): boolean };
+    type Instructed = { systemInstructions(provider: string): string | undefined };
 
     /** A folder with one skill in `.agents/skills`, and a chat with a tab on it. */
     async function chatWithSkill(chatId: string): Promise<{ folder: string; chat: (typeof made)[number] }> {
@@ -3665,8 +3739,7 @@ describe("skills", () => {
         const { chat } = await chatWithSkill("skills-on");
         const host = chat.host as Instructed;
 
-        expect(await listed()).toContain("skill_read");
-        expect(host.ownSkills()).toBe(true);
+        expect(await listed("skills-on")).toContain("skill_read");
         expect(host.systemInstructions("claude")).toContain("- deploy (repo): Ships the app.");
         expect(JSON.parse((await post("/api/session/info", { view: "view-skills-on" })).text).sentServers).toEqual(["eesha-connectors"]);
 

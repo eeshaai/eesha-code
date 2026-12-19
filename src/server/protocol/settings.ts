@@ -56,6 +56,9 @@ export interface SettingsView {
      */
     defaultRuntime?: string;
 
+    /** The cards of the Connectors section, and the words the settings search finds each by. */
+    connectors: { id: string; title: string; words: string }[];
+
     /** The feature flags that change something in Eesha Code, on or off, with what each does. */
     flags: { name: string; text: string; on: boolean }[];
 

@@ -49,14 +49,32 @@ export interface SessionConnector {
 
     title: string;
 
-    /** Connected: the person saved choices for it. */
-    connected: boolean;
+    /** Sessions get it. */
+    on: boolean;
+
+    /** Connected: the person saved choices for it. Not there: it has nothing to connect. */
+    connected?: boolean;
 
     /** Who its CLI is signed in as. */
     account?: string;
 
     /** The widest access any of its sources has. */
-    access: "off" | "read" | "write";
+    access?: "off" | "read" | "write";
+}
+
+/** A connector's state in a few words: "read + write · octocat", "on", "off", "not connected". */
+function connectorState({ on, connected, access, account }: SessionConnector): string {
+
+    if (connected === false)
+        return "not connected";
+
+    if (!on)
+        return "off";
+
+    if (!access)
+        return "on";
+
+    return `${access === "write" ? "read + write" : access === "read" ? "read" : "nothing on"}${account ? ` · ${account}` : ""}`;
 }
 
 /** One turn's charge, for the Usage section. */
@@ -400,18 +418,16 @@ export default function SessionPanel(props: SessionPanelProps) {
                         : <Empty>{runtime ? runtimeLabel(runtime) : "This runtime"} has not reported any MCP server.</Empty>}
             </Section>
 
-            <Section title="Connectors" summary={extras.connectors ? `${extras.connectors.filter(one => one.connected).length} of ${extras.connectors.length}` : undefined}>
+            <Section title="Connectors" summary={extras.connectors ? `${extras.connectors.filter(one => one.on).length} of ${extras.connectors.length}` : undefined}>
                 {extras.connectors
                     ? (
                         <ul className="session-panel__list">
                             {extras.connectors.map(connector => (
                                 <li key={connector.title}>
-                                    <Dot tone={connector.connected ? "good" : "off"} label={connector.connected ? "connected" : "not connected"} />
+                                    <Dot tone={connector.on ? "good" : "off"} label={connector.on ? "on" : "off"} />
                                     <span className="session-panel__name">{connector.title}</span>
                                     <span className="session-panel__note">
-                                        {connector.connected
-                                            ? `${connector.access === "write" ? "read + write" : connector.access === "read" ? "read" : "nothing on"}${connector.account ? ` · ${connector.account}` : ""}`
-                                            : "not connected"}
+                                        {connectorState(connector)}
                                     </span>
                                 </li>
                             ))}

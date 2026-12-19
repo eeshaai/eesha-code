@@ -10,7 +10,7 @@ import { STYLES_DIR } from "../sdd/registry/NodeStyleFiles";
 import { SddCore, WORKFLOWS_DIR } from "../sdd/SddCore";
 import type { ToPanel, ToSddView } from "../shared/sddMessages";
 import { type SddHostServer, type SddPlace, sddStorePrefix, stopPlanCommands } from "./ServerSddHost";
-import type { SessionPlace } from "./memory/Memory";
+import type { SessionPlace } from "./connectors/base/connector";
 import type { ChatStore } from "../chat/chatStore";
 import type { PhaseOwner } from "../chat/chatHost";
 import type { ChatSpecLink } from "../shared/chatMessages";

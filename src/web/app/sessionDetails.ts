@@ -32,7 +32,7 @@ export function useSessionDetails(sessionOpen: boolean, watchKey: string, runnin
             .then(answer => { if (!gone && !answer.problem) setSessionInfo(answer); })
             .catch(() => undefined);
 
-        void bridge.request<{ cards?: ConnectorCard[] }>(API.connectors, {})
+        void bridge.request<{ cards?: ConnectorCard[] }>(API.connectors, { kept: true })
             .then(answer => { if (!gone && answer.cards) setConnectorCards(answer.cards); })
             .catch(() => undefined);
 

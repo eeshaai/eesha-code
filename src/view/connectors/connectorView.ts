@@ -60,3 +60,42 @@ export function connectorGroups(groups: readonly OfferedGroupLike[], ticked: Rea
         };
     });
 }
+
+export function sameLine(a: string, b: string): boolean {
+
+    return a.toLowerCase() === b.toLowerCase();
+}
+
+/** A line as the groups spell it, when it is one of theirs. With `ownerCoversAll` a group's name is a line too. */
+export function groupedLine(groups: readonly OfferedGroupLike[], ownerCoversAll: boolean, line: string): string | undefined {
+
+    for (const group of groups) {
+
+        if (ownerCoversAll && sameLine(group.name, line))
+            return group.name;
+
+        const item = group.items.find(one => sameLine(one, line));
+
+        if (item)
+            return item;
+    }
+
+    return undefined;
+}
+
+/**
+ * The ticked lines in the order they are shown, each once. With
+ * `ownerCoversAll` an item whose owner is ticked is left out: the owner covers it.
+ */
+export function tickedLines(loose: readonly string[], groups: readonly OfferedGroupLike[], ticked: ReadonlySet<string>, ownerCoversAll: boolean): string[] {
+
+    const lines: string[] = [];
+
+    for (const line of [...loose, ...groups.flatMap(group => ownerCoversAll ? [group.name, ...group.items] : group.items)])
+        if (ticked.has(line) && !lines.some(one => sameLine(one, line)))
+            lines.push(line);
+
+    return ownerCoversAll
+        ? lines.filter(line => !line.includes("/") || !lines.some(owner => !owner.includes("/") && sameLine(owner, line.split("/")[0]!)))
+        : lines;
+}

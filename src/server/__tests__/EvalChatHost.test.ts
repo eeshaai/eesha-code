@@ -11,7 +11,9 @@ import { AgentSessions } from "../../core/agent";
 import { AnswerBook } from "../../core/agent/permissions";
 import { createJail } from "../../core/agent/providers/pathJail";
 import type { ChatController } from "../../chat/ChatController";
-import { Connectors } from "../connectors/Connectors";
+import { Connectors } from "../connectors/base/Connectors";
+import { SIGN_IN_CONNECTORS } from "../connectors/list";
+import { memoryConnector } from "../memory/connector";
 import { EvalChatHost } from "../EvalChatHost";
 import { evalDir, evalScratchDir, type EvalVariant } from "../evals";
 import { FileStore } from "../fileStore";
@@ -40,14 +42,16 @@ function setUp(memoryChoices: MemoryChoices = MEMORY_OFF) {
     const evalsChanged: string[] = [];
     const notified: unknown[] = [];
 
+    const memory = new Memory({ store: new MemoryStore(":memory:"), readChoices: () => memoryChoices });
+
     const server: HostServer = {
         store: new FileStore(path.join(temporaryFolder(), "state.json")),
         sessions: new AgentSessions(),
         answers: new AnswerBook(path.join(temporaryFolder(), "permissions.json")),
         workerPath: "unused",
         logPlace: "the log",
-        connectors: new Connectors({ folders: () => [], onSignIn: () => undefined, readConfig: () => ({}) }),
-        memory: new Memory({ store: new MemoryStore(":memory:"), readChoices: () => memoryChoices }),
+        connectors: new Connectors({ list: [...SIGN_IN_CONNECTORS, memoryConnector(memory)], folders: () => [], onSignIn: () => undefined, readConfig: () => ({}) }),
+        memory,
         cliPath: "unused",
         chatProof: () => "unused",
         toPage: (_chat, message) => { sent.push(message); },

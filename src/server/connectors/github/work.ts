@@ -1,10 +1,10 @@
-import type { PathMatch } from "../../shared/composeFiles";
-import { sameText } from "./config";
+import type { PathMatch } from "../../../shared/composeFiles";
+import { sameText } from "../base/names";
 import {
     API, enc, ghTool as tool, graphql, matches, numberName, orMissing, parseNumberName, reachQualifiers, REPO, REPO_INPUT, repoApi, repoFor,
     repoInReach, singleRepo, type GithubContext, type GithubSourceModule
-} from "./githubBase";
-import { capped, count, schema, text, ToolError, whole } from "./tools";
+} from "./base";
+import { capped, count, schema, said, text, ToolError, whole } from "../base/toolInput";
 
 /*
  * GitHub work tracking: issues, discussions (read only) and projects
@@ -139,7 +139,7 @@ const GITHUB_ISSUES: GithubSourceModule = {
         return {
             line: `GitHub issue ${named.repo}#${issue.number} - ${issue.title} - ${issue.state} - ${issue.html_url} - read it with gh_read_issue.`,
             link: issue.html_url,
-            subject: { kind: "issue", number: issue.number, title: issue.title, repo: named.repo }
+            subject: { number: issue.number, title: issue.title, repo: named.repo }
         };
     },
 
@@ -216,6 +216,7 @@ const GITHUB_ISSUES: GithubSourceModule = {
 
         tool("issues", true, {
             name: "gh_create_issue",
+            makes: { kind: "issue", title: input => said(input.title) },
             description: "Open a GitHub issue. The person is asked first.",
             inputSchema: schema({
                 repo: REPO_INPUT,
@@ -244,6 +245,7 @@ const GITHUB_ISSUES: GithubSourceModule = {
 
         tool("issues", true, {
             name: "gh_update_issue",
+            makes: "changes",
             description: "Change a GitHub issue: close or reopen it, its title, description, labels or assignees. Labels and assignees given replace the old ones. The person is asked first.",
             inputSchema: schema({
                 repo: REPO_INPUT,

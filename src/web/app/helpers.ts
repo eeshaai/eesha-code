@@ -137,15 +137,18 @@ export function specTabOf(what: TabWhat | undefined): SpecInAddress | undefined 
     return what?.kind === "spec" ? { spec: what.spec, ...(what.folder ? { folder: what.folder } : {}) } : undefined;
 }
 
-/** A connector as the Session panel names it: connected or not, and the widest access any of its sources has. */
+/** A connector as the Session panel names it: on or off, and for one with a sign-in whether it is connected and the widest access any of its sources has. */
 export function sessionConnector(card: ConnectorCard): SessionConnector {
 
     const access = Object.values(card.config?.sources ?? {});
 
     return {
         title: card.title,
-        connected: card.config !== undefined,
-        ...(card.account ? { account: card.account } : {}),
-        access: access.includes("write") ? "write" : access.includes("read") ? "read" : "off"
+        on: card.on && (!card.signIn || card.config !== undefined),
+        ...(card.signIn ? {
+            connected: card.config !== undefined,
+            ...(card.signIn.account ? { account: card.signIn.account } : {}),
+            access: access.includes("write") ? "write" : access.includes("read") ? "read" : "off"
+        } : {})
     };
 }

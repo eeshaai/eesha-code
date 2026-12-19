@@ -16,13 +16,14 @@ import { levelGate } from "../chat/permissionLevels";
 import type { Background, CommandVerdict } from "./background/Background";
 import type { BackgroundAction, BackgroundItem, ChatSpecLink, MadeItem } from "../shared/chatMessages";
 import type { FileMatch, PathMatch } from "../shared/composeFiles";
-import { type Connectors } from "./connectors/Connectors";
+import type { Session, SessionPlace } from "./connectors/base/connector";
+import type { Connectors } from "./connectors/base/Connectors";
 import { foundOnly } from "./doctor";
 import { CLAUDE_MEMORY_ACTION, CLAUDE_MEMORY_HELD, CLAUDE_MEMORY_QUESTION, claudeMemoryFolders, claudeWaits, memoryEnv } from "./memory/claudeMemory";
 import { saveMemoryChoices } from "./memory/config";
-import { type Memory, type SessionPlace } from "./memory/Memory";
+import { type Memory, MEMORY_PATH } from "./memory/Memory";
 import type { Skills } from "./skills/Skills";
-import { APP_INSTRUCTIONS, artifactsNote, BACKGROUND_NOTE, connectorsNote, isKiroRuntime, KIRO_PLACE, NO_FOLDER_NOTE, standingInstructions } from "./instructions";
+import { APP_INSTRUCTIONS, isKiroRuntime, KIRO_PLACE, NO_FOLDER_NOTE, standingInstructions } from "./instructions";
 import { readServerSettings } from "./settings";
 import { eeshaPath } from "./paths";
 import { KEEP_FOLDER, type PromptRequest, type ToPage, workspaceKey } from "./protocol";
@@ -34,7 +35,7 @@ import { artifactsDir, designsIn } from "./artifacts";
 import { hasVersions, keepVersion, versionText } from "./designVersions";
 import { closedText } from "./worktrees";
 import type { WorktreeSetups } from "./worktreeSetup";
-import { ownSkills, pathReferences, plugins, searchFiles, searchPaths, sessionToolHooks, sessions, workItemLink } from "./serverChatHost/sessionSetup";
+import { pathReferences, plugins, searchFiles, searchPaths, sessionToolHooks, sessions, workItemLink } from "./serverChatHost/sessionSetup";
 import { backgroundAct, backgroundItems, backgroundOut, checkCommand, personSent, turnOver, wentBack } from "./serverChatHost/chatBackground";
 import { mayShow, openFile, showDiff, showReview, showTurnDiff, trash } from "./serverChatHost/files";
 
@@ -433,12 +434,21 @@ export class ServerChatHost implements ChatHost {
      * designs it makes, see artifacts.ts. A copy made by going back uses
      * the folder of the chat it was copied from, as with the scratch
      * folder. Nothing: this chat makes no designs.
+     *
+     * With designs turned off on the Connectors page, only a chat that
+     * has some already, or that was opened before, keeps the folder: a
+     * comment on a design can still be answered.
      */
     artifactsFolder(): string | undefined {
 
         const owner = this.scratchOf ?? this.chat?.chatId;
 
-        return owner ? artifactsDir(owner) : undefined;
+        if (!owner)
+            return undefined;
+
+        const folder = artifactsDir(owner);
+
+        return this.designs?.folder === folder || this.server.connectors.isOn("design") || designsIn(folder).size ? folder : undefined;
     }
 
     /**
@@ -636,46 +646,45 @@ export class ServerChatHost implements ChatHost {
 
     /**
      * In this order: on a Kiro runtime, the line that says it runs in
-     * Eesha Code; Eesha Code's own text about its chat page and the
-     * connectors connected; with background work on, when to use it -
-     * not in an evaluation's variant, which may not; in a chat with no
-     * folder picked, the text that says it has no folder on disk; where
-     * designs go, in a chat that may make them;
+     * Eesha Code; Eesha Code's own text about its chat page; in a chat
+     * with no folder picked, the text that says it has no folder on disk;
+     * what each connector that is on says;
      * `.eesha/system.md` in each
      * folder of the chat, `kiro.md` beside it on a Kiro runtime, and a
      * line naming the tools turned off; the workspace's work item; the
-     * memory. See instructions.ts.
+     * connectors' lists - skills and memories. See instructions.ts.
      */
     systemInstructions(provider: string): string | undefined {
 
-        const artifacts = this.readOnly() ? undefined : this.artifactsFolder();
-        const app = [
+        const session = this.session();
+        const { first, last } = this.server.connectors.instructions(session);
+        const link = workItemLink(this);
+
+        return [
             isKiroRuntime(provider) ? KIRO_PLACE : undefined,
             APP_INSTRUCTIONS,
-            connectorsNote(this.server.connectors.connectedIds()),
-            this.server.background?.tools().length && !this.unattended() && !this.readOnly() ? BACKGROUND_NOTE : undefined,
             this.folderList.length ? undefined : NO_FOLDER_NOTE,
-            artifacts ? artifactsNote(artifacts, !this.folderList.length) : undefined
-        ].filter(Boolean).join("\n\n");
-        const standing = standingInstructions(this.folderList, provider, readServerSettings().runtimes[provider]);
-        const link = workItemLink(this);
-        const line = link
-            ? `This workspace is for ${link.kind === "workitem" ? "Azure DevOps work item" : "GitHub issue"} ${link.id} - ${link.title}${link.url ? ` - ${link.url}` : ""}. `
-                + `Read it with the ${link.connector === "ado" ? "ado" : "gh"} tools when the task needs its details.`
-            : undefined;
-
-        // The skills this session can use.
-        const skills = this.server.skills ? this.server.skills.instructions(this.memoryPlace().folders) : undefined;
-
-        // Memory last: how to use it, and the titles saved now.
-        const memory = this.ownMemory() ? this.server.memory.instructions(this.memoryPlace()) : undefined;
-
-        return [app, standing, line, skills, memory].filter(Boolean).join("\n\n") || undefined;
+            ...first,
+            standingInstructions(this.folderList, provider, readServerSettings().runtimes[provider]),
+            link ? this.server.connectors.linkNote(link) : undefined,
+            ...last
+        ].filter(Boolean).join("\n\n") || undefined;
     }
 
-    /** See ownSkills in serverChatHost/sessionSetup.ts. */
-    ownSkills(): boolean {
-        return ownSkills(this);
+    /** What the connectors know about this session. */
+    session(): Session {
+
+        const artifacts = this.artifactsFolder();
+
+        return {
+            chatId: this.chat?.chatId ?? "",
+            place: this.memoryPlace(),
+            ...(artifacts ? { artifacts } : {}),
+            noFolder: !this.folderList.length,
+            unattended: this.unattended(),
+            readOnly: this.readOnly(),
+            without: this.ownMemory() ? [] : [MEMORY_PATH]
+        };
     }
 
     /**

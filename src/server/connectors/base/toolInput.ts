@@ -1,37 +1,6 @@
-import type { ConnectorId } from "./config";
-
 /*
- * The shape every connector tool has: what the AI sees (name,
- * description, input), which source and access it needs, and how it
- * runs. A write tool also says in one line what it is about to do, for
- * the question the person answers first.
+ * What tools use to read their input and to write their answer.
  */
-
-export interface ToolDef<Context = unknown> {
-
-    name: string;
-
-    description: string;
-
-    /** JSON Schema of the input, as MCP lists it. */
-    inputSchema: Record<string, unknown>;
-
-    connector: ConnectorId;
-
-    source: string;
-
-    write: boolean;
-
-    /**
-     * For a write: what it will do, said to the person before it runs.
-     * It gets the context so it can name the repo a write goes to when
-     * the AI left it out. A ToolError here refuses the call before the
-     * person is asked.
-     */
-    describe?(args: Record<string, unknown>, context: Context): string;
-
-    run(args: Record<string, unknown>, context: Context): Promise<unknown>;
-}
 
 /** A tool call that cannot run as asked: said back to the AI as it is. */
 export class ToolError extends Error { }
@@ -82,6 +51,12 @@ export function whole(args: Record<string, unknown>, key: string, required = fal
     return value;
 }
 
+/** A part of a tool's input or answer as a title shows it: text with something in it, or a number. */
+export function said(value: unknown): string | undefined {
+
+    return typeof value === "number" ? String(value) : typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
 /** A count asked for, kept between 1 and `most`. */
 export function count(args: Record<string, unknown>, key: string, fallback: number, most: number): number {
 
@@ -126,25 +101,3 @@ export function capped(text: string, most: number): string {
 
     return text.length > most ? `${text.slice(0, most)}\n... (cut at ${most} characters)` : text;
 }
-
-/**
- * What a `>` path points at: one line for the AI, and the
- * item's web address on its own when it has one, so nothing has to dig
- * it back out of the line. A path that does not resolve gives `problem`.
- */
-export interface ItemReference {
-
-    line?: string;
-
-    link?: string;
-
-    problem?: string;
-
-    /** Set only for an ADO work item or a GitHub issue: what a workspace can be linked to. */
-    subject?: ItemSubject;
-}
-
-/** A work item or an issue, as a workspace's link is made from it. */
-export type ItemSubject =
-    | { kind: "workitem"; number: number; title: string; /** The project's `>` level name. */ project: string }
-    | { kind: "issue"; number: number; title: string; /** owner/repo. */ repo: string };

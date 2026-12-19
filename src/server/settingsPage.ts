@@ -118,7 +118,7 @@ export async function checkSettingsText(text: string): Promise<string | undefine
 }
 
 /** What the settings page shows. `inUse`: the chats the server holds, whose scratch folders are never counted. */
-export async function settingsView(runningPort: number, inUse: ReadonlySet<string>): Promise<SettingsView> {
+export async function settingsView(runningPort: number, inUse: ReadonlySet<string>, connectors: SettingsView["connectors"] = []): Promise<SettingsView> {
 
     const own = readServerSettings(settingsFile());
 
@@ -129,6 +129,7 @@ export async function settingsView(runningPort: number, inUse: ReadonlySet<strin
         fontSize: own.fontSize,
         windows: own.windows,
         port: own.port,
+        connectors,
         runningPort,
         workingFolders: own.workingFolders,
         runtimeTools: own.runtimes,

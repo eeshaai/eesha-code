@@ -112,7 +112,7 @@ describe("the idea document", () => {
 
         expect(text).toContain("id: 48213");
         expect(text).toContain("work item 48213");
-        expect(text).toContain("Azure DevOps MCP server");
+        expect(text).toContain("Azure DevOps tools (ado_...)");
     });
 
     it("records a url when one was pasted instead of an id", async () => {
@@ -123,7 +123,7 @@ describe("the idea document", () => {
         });
 
         expect(text).toContain("url: https://github.com/o/r/issues/412");
-        expect(text).toContain("GitHub MCP server");
+        expect(text).toContain("GitHub tools (gh_...)");
     });
 
     /** No empty keys. A blank `id:` is a field a later reader has to interpret. */

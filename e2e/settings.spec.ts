@@ -81,9 +81,57 @@ test("every settings section opens", async ({ page }) => {
         await expect(page.getByRole("main").getByText(link).first()).toBeVisible();
     }
 
-    // The connectors page checks the az and gh sign-ins first, which can take a while.
-    await expect(page.getByRole("main").getByText("Azure DevOps").first()).toBeVisible({ timeout: 60_000 });
-    await expect(page.getByRole("main").getByText("GitHub").first()).toBeVisible({ timeout: 60_000 });
+    // The cards come at once. Who is signed in to az and gh follows.
+    await expect(page.getByRole("main").getByText("Azure DevOps").first()).toBeVisible();
+    await expect(page.getByRole("main").getByText("GitHub").first()).toBeVisible();
+
+    expect(errors).toEqual([]);
+});
+
+test("the Connectors page has a switch for each connector, and one turned off stays off", async ({ page }) => {
+
+    const errors = consoleErrors(page);
+
+    await page.goto(eesha.url);
+    await page.goto(`${eesha.origin}/settings/connectors`);
+
+    for (const title of ["Azure DevOps", "GitHub", "Memory", "Background jobs", "Skills", "Designs"])
+        await expect(page.getByLabel(`Use ${title}`, { exact: true })).toHaveCount(1);
+
+    const saved = () => JSON.parse(fs.readFileSync(path.join(eesha.home, ".eesha", "settings.json"), "utf8")).eesha?.connectors;
+    const github = page.getByLabel("Use GitHub", { exact: true });
+    const card = page.getByRole("listitem", { name: "GitHub", exact: true });
+
+    // Off: only the switch. On, before it is connected: it says so, and what to do next.
+    await expect(github).not.toBeChecked();
+    await expect(card.getByText("Not connected")).toHaveCount(0);
+
+    await github.dispatchEvent("click");
+    await expect(github).toBeChecked();
+    await expect(card.getByText("Not connected")).toBeVisible();
+    expect(saved()).toEqual({ github: { enabled: true } });
+
+    await github.dispatchEvent("click");
+    await expect(github).not.toBeChecked();
+    await expect(card.getByText("Not connected")).toHaveCount(0);
+    expect(saved()).toBeUndefined();
+
+    const designs = page.getByLabel("Use Designs", { exact: true });
+
+    await expect(designs).toBeChecked();
+
+    // The switch is drawn over a hidden checkbox, so it is clicked as an event.
+    await designs.dispatchEvent("click");
+    await expect(designs).not.toBeChecked();
+    expect(saved()).toEqual({ design: { enabled: false } });
+
+    await page.reload();
+    await expect(designs).not.toBeChecked();
+    await expect(designs).toBeEnabled();
+
+    await designs.dispatchEvent("click");
+    await expect(designs).toBeChecked();
+    expect(saved()).toBeUndefined();
 
     expect(errors).toEqual([]);
 });

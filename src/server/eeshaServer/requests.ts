@@ -303,6 +303,7 @@ export async function api(server: EeshaServer, response: http.ServerResponse, ro
             return settingsRoutes(server, response, route, body);
 
         case API.connectors:
+        case API.connectorTurn:
         case API.connectorSignIn:
         case API.connectorSave:
         case API.connectorRemove:

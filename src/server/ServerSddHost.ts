@@ -19,7 +19,7 @@ import type { CommandRun, PhaseChat, SddDisposable, SddHost, SddStore } from "..
 import type { ChatSpecLink } from "../shared/chatMessages";
 import { serverAiEnv } from "./ServerChatHost";
 import { CommandRuns, findShells, type Shell } from "./commands";
-import type { Connectors } from "./connectors/Connectors";
+import type { Connectors } from "./connectors/base/Connectors";
 import { CONNECTORS_SERVER_NAME, connectorsServer } from "./connectors/mcpBridge";
 import { claudeMemoryFolders, memoryEnv } from "./memory/claudeMemory";
 import type { Memory } from "./memory/Memory";
@@ -234,7 +234,7 @@ export function serverSddHost(
                     toolsOff: provider => readServerSettings().runtimes[provider]?.toolsOff ?? [],
                     // Claude's own memory, off while ours is on - see claudeMemory.ts.
                     sessionEnv: provider => memoryEnv(provider, server.memory.choices()),
-                    mcpServers: () => server.connectors.connected() || server.memory.on()
+                    mcpServers: () => server.connectors.serves({ chatId: specId, spec: true, place: { folders: roots() } })
                         ? { [CONNECTORS_SERVER_NAME]: connectorsServer(server.cliPath, specId, server.chatProof(specId)) }
                         : {},
 

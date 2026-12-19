@@ -5,7 +5,7 @@ import { AcpApprovalOutcome, AcpPermissionOption, AcpPermissionToolCall, acpPerm
 import { pathsIn } from "../pathJail";
 import type { PathJail } from "../pathJail";
 import { acpCall, askCard, gatePermission, UNANSWERED_NOTE, UNANSWERED_TEXT } from "../../permissions";
-import type { PermissionGate } from "../../permissions";
+import type { GateCall, PermissionGate } from "../../permissions";
 import { AskHook } from "../../AgentSession";
 import { AcpAgentSession } from "./agentSession";
 import { SET_CONFIG_OPTION, type AcpAgentContext, type AcpSessionResponse } from "./acpSdk";
@@ -87,6 +87,8 @@ export async function gatedAcpAnswer(input: {
     options: readonly AcpPermissionOption[];
     answer: { optionId: string; paths: string[]; line: string } | undefined;
     params: unknown;
+    /** The runtime says this is one of Eesha Code's connector tools: it runs, see {@link CONNECTORS_SERVER}. */
+    ownTool?: boolean;
     session: AcpAgentSession | undefined;
     ask: AskHook | undefined;
     log?: (text: string, stream?: "stdout" | "stderr" | "system") => void;
@@ -146,7 +148,7 @@ export async function gatedAcpAnswer(input: {
         return { outcome: { outcome: "selected", optionId: answer.optionId } };
     }
 
-    const call = acpCall(toolCall);
+    const call: GateCall = input.ownTool ? { tool: title, what: "housekeeping" } : acpCall(toolCall);
     const shown = acpPermission(toolCall);
     // The person's hooks first: a block from one wins. Only a call the
     // runtime asks about gets here - see docs/phase-2/1-hooks.md, section 7.

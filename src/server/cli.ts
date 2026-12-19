@@ -4,10 +4,12 @@ import * as http from "http";
 import * as path from "path";
 import * as readline from "readline";
 
-import { findCli, installHint, signedInAs, startSignIn } from "./connectors/cliAuth";
-import { ADO_SOURCES, CONNECTOR_IDS, GITHUB_SOURCES, readConnectors, saveConnector, type ConnectorId } from "./connectors/config";
+import { reachOf, remoteUrls } from "./connectors/base/Connectors";
+import { joined } from "./connectors/base/names";
+import { isOn, readChoices, saveChoices, saveOn } from "./connectors/base/settings";
+import { findCli, signInCommand, signedInAs, startSignIn } from "./connectors/base/signIn";
+import { SIGN_IN_CONNECTORS } from "./connectors/list";
 import { runMcpBridge } from "./connectors/mcpBridge";
-import { remotesOf } from "./connectors/remotes";
 import { checkThisMachine, doctorLine, doctorReport } from "./doctor";
 import { openAppWindow } from "../core/process/appWindow";
 import { openInBrowser } from "../core/process/openInBrowser";
@@ -545,31 +547,32 @@ function keyReset(): number {
  */
 async function connect(id: string | undefined): Promise<number> {
 
-    if (!CONNECTOR_IDS.includes(id as ConnectorId)) {
+    const connector = SIGN_IN_CONNECTORS.find(one => one.id === id);
+    const way = connector?.signIn;
 
-        console.error("Say which: eesha connect ado, or eesha connect github.");
+    if (!connector || !way) {
+
+        console.error(`Say which: ${joined(SIGN_IN_CONNECTORS.map(one => `eesha connect ${one.id}`)).replace(" or ", ", or ")}.`);
 
         return 2;
     }
 
-    const connector = id as ConnectorId;
+    if (!findCli(way)) {
 
-    if (!findCli(connector)) {
-
-        console.error(installHint(connector));
+        console.error(way.install);
 
         return 1;
     }
 
-    let account = await signedInAs(connector);
+    let account = await signedInAs(way);
 
     if (account)
         console.log(`Already signed in as ${account}.`);
     else {
 
-        console.log(connector === "ado" ? "Signing in with az login - a browser window opens." : "Signing in with gh auth login - a browser window opens.");
+        console.log(`Signing in with ${signInCommand(way)} - a browser window opens.`);
 
-        const signIn = startSignIn(connector, progress => {
+        const signIn = startSignIn(way, progress => {
 
             if (progress.code)
                 console.log(`One-time code: ${progress.code}${progress.url ? ` - enter it at ${progress.url}` : ""}`);
@@ -590,18 +593,36 @@ async function connect(id: string | undefined): Promise<number> {
         console.log(`Signed in${account ? ` as ${account}` : ""}.`);
     }
 
-    if (readConnectors()[connector]) {
+    const choices = readChoices(SIGN_IN_CONNECTORS);
+
+    if (choices[connector.id]) {
+
+        if (!isOn(connector, choices)) {
+
+            const turned = await saveOn(connector, true);
+
+            if ("problem" in turned) {
+
+                console.error(turned.problem);
+
+                return 1;
+            }
+
+            console.log("It was off. Now it is on.");
+        }
 
         console.log("Connected already. Change what is in reach and allowed on the Connectors page.");
 
         return 0;
     }
 
-    const found = await remotesOf([process.cwd()]);
+    const reach = reachOf(connector, await remoteUrls([process.cwd()]));
+    const startOff = (connector.sources ?? []).filter(source => source.startsOff).map(source => source.label);
 
-    const saved = connector === "ado"
-        ? await saveConnector("ado", { reach: found.ado, sources: Object.fromEntries(ADO_SOURCES.map(source => [source, "read"])) as never })
-        : await saveConnector("github", { reach: found.github, sources: Object.fromEntries(GITHUB_SOURCES.map(source => [source, "read"])) as never });
+    const saved = await saveChoices(connector, {
+        reach,
+        sources: Object.fromEntries((connector.sources ?? []).map(source => [source.id, source.startsOff ? "off" : "read"]))
+    });
 
     if ("problem" in saved) {
 
@@ -610,9 +631,8 @@ async function connect(id: string | undefined): Promise<number> {
         return 1;
     }
 
-    const reach = connector === "ado" ? found.ado.map(one => `${one.org}/${one.project}`) : found.github;
-
-    console.log(`Connected, every source on Read. In reach: ${reach.length ? reach.join(", ") : "nothing yet - add it on the Connectors page"}.`);
+    console.log(`Connected, every source on Read${startOff.length ? ` but ${joined(startOff, "and")}, which is off` : ""}. `
+        + `In reach: ${reach.length ? reach.map(item => connector.reach!.label(item)).join(", ") : "nothing yet - add it on the Connectors page"}.`);
     console.log("Sessions started from now on get the connector tools.");
 
     return 0;

@@ -201,6 +201,8 @@ export const kiroV3Extension: AcpExtension = {
 
     toolName: (toolCall, request) => kiroV3ToolName(toolCall, request),
 
+    mcpServer: request => kiroV3McpServer(request),
+
     subagents: {
         from: update => kiroV3SubagentOf(update),
         started: update => kiroV3SubagentStarted(update)
@@ -321,6 +323,20 @@ export function kiroV3ToolName(toolCall: AcpPermissionToolCall | undefined, requ
     const title = toolCall?.title?.trim().toLowerCase();
 
     return title ? KIRO_V3_TITLES[title] : undefined;
+}
+
+/**
+ * The MCP server a permission request is about: Kiro names it in
+ * `_meta.kiro.mcpTool.identity.serverName` (seen on kiro-cli 3.10.1). The
+ * title ("@server/tool") is not read: it is only words for a person.
+ *
+ * Exported for tests.
+ */
+export function kiroV3McpServer(request: unknown): string | undefined {
+
+    const tool = kiroMetaOf(request)?.mcpTool as { identity?: { serverName?: unknown } } | null | undefined;
+
+    return textOf(tool?.identity?.serverName);
 }
 
 export const KIRO_V3_COMPACT = "_kiro/session/compact";

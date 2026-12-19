@@ -1,0 +1,23 @@
+{
+  "ado_add_work_item_comment": "Add a comment to work item 5 in contoso/Web App:\n\nDone.",
+  "ado_update_work_item": "Change work item 5 in contoso/Web App:\n\n{\n  \"System.State\": \"Resolved\"\n}",
+  "ado_create_work_item": "Create a Bug in contoso/Web App: \"Crash\"\n\n{\n  \"System.Description\": \"It stops.\"\n}",
+  "ado_start_build_run": "Start a run of build pipeline 3 in contoso/Web App on main\n\n{\n  \"env\": \"test\"\n}",
+  "ado_cancel_build_run": "Cancel build run 9 in contoso/Web App",
+  "ado_start_release": "Start a new release of release pipeline 4 in contoso/Web App: Nightly",
+  "ado_retry_release_stage": "Deploy stage 2 of release 6 again in contoso/Web App",
+  "ado_comment_pull_request": "Comment on pull request 41 in contoso/Web App at src/a.ts:12:\n\nLooks good.",
+  "ado_create_pull_request": "Open a draft pull request in web of contoso/Web App: \"Fix login\" from fix into main",
+  "ado_vote_pull_request": "Vote \"approve\" on pull request 41 in contoso/Web App",
+  "ado_complete_pull_request": "Complete (merge) pull request 41 in contoso/Web App with squash, deleting its branch",
+  "gh_comment_pull_request": "Comment on pull request octocat/hello#12:\n\nLooks good.",
+  "gh_create_pull_request": "Open a draft pull request in octocat/hello: \"Fix login\" from fix into main",
+  "gh_approve_pull_request": "Approve pull request octocat/hello#12:\n\nNice.",
+  "gh_run_workflow": "Start the ci.yml workflow in octocat/hello on main with {\"env\":\"test\"}",
+  "gh_rerun_workflow_run": "Run all jobs of run 900 again in octocat/hello",
+  "gh_cancel_workflow_run": "Cancel run 900 in octocat/hello",
+  "gh_create_release": "Make and publish release v1.0.0 in octocat/hello \"One\" from main:\n\nFirst.",
+  "gh_comment_issue": "Comment on issue octocat/hello#4:\n\nSeen.",
+  "gh_create_issue": "Open an issue in octocat/hello: \"Crash\" labelled bug\n\nIt stops.",
+  "gh_update_issue": "Change issue octocat/hello#4: state to closed; title to \"Crash on save\"; labels to bug; assignees to octocat"
+}

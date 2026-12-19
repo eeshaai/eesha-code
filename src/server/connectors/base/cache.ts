@@ -1,15 +1,13 @@
-import { createHash } from "crypto";
 import * as fs from "fs";
 
-import { writeAtomic } from "../paths";
-import type { ConnectorId } from "./config";
+import { writeAtomic } from "../../paths";
 
 /*
- * What the connectors keep so they do not ask ADO and GitHub again and
+ * What the connectors keep so they do not ask their services again and
  * again. Two stores, both owned by one `Connectors`:
  *
- * 1. Lists - repos, pipelines, wiki pages and so on. Each kind has its
- *    own time (`FRESH_MS`). They are also written to
+ * 1. Lists - repos, pipelines and so on. Each kind has its own time,
+ *    from the connector's description. They are also written to
  *    ~/.eesha/cache/connectors.json, so they survive a restart. A
  *    list kept past its time can still be shown in the `>` picker
  *    while a fresh one is fetched; the AI's tools always wait for the
@@ -18,37 +16,18 @@ import type { ConnectorId } from "./config";
  *    the service gave it. The next read of the same address sends the
  *    tag, and "not changed" (304) gives the kept answer. In memory only.
  *
- * Every key holds the signed-in account (`accountOf`), so a different
+ * Every key holds the signed-in account (`accountOf` in webApi.ts), so a different
  * account never sees what the last one was shown. No token is ever
  * written, only a short hash.
  */
 
 const MINUTE = 60_000;
 
-/** The kinds of lists kept, each with its own time. */
-export const FRESH_MS = {
-    /** The orgs, projects and repos the Connect window offers. */
-    offered: 60 * MINUTE,
-    /** The signed-in person's id in an ADO org. */
-    me: 24 * 60 * MINUTE,
-    /** An ADO project's repos. */
-    repos: 30 * MINUTE,
-    /** An ADO project's build or release pipelines. */
-    pipelines: 30 * MINUTE,
-    /** One GitHub repo's details, like its default branch. */
-    repo: 30 * MINUTE,
-    queries: 30 * MINUTE,
-    wikis: 60 * MINUTE,
-    wikipages: 10 * MINUTE,
-    testplans: 30 * MINUTE,
-    workflows: 30 * MINUTE,
-    /** Which commit a branch is on now. */
-    head: MINUTE,
-    /** All file paths at one commit. A commit never changes, so no time. */
-    tree: Infinity
-} as const;
+/** How long a kind of list is good for when its connector does not say. */
+const FRESH_MS = 30 * MINUTE;
 
-export type CacheKind = keyof typeof FRESH_MS;
+/** Each connector's own times, by its id and the kind. */
+export type KeepTimes = Readonly<Record<string, Readonly<Record<string, number>> | undefined>>;
 
 /**
  * How a caller takes a list kept past its time:
@@ -103,34 +82,6 @@ export interface Tagged {
     body: string;
 }
 
-/**
- * Who a token belongs to, as a short hash. ADO's tokens carry the
- * person's directory and object ids, which stay the same when az hands
- * out a new token. GitHub's do not change until the next sign-in, so the
- * token's own hash names the account.
- */
-export function accountOf(id: ConnectorId, token: string): string {
-
-    let seed = `${id}:${token}`;
-
-    if (id === "ado") {
-
-        try {
-
-            const claims = JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8")) as { oid?: string; tid?: string };
-
-            if (claims.oid)
-                seed = `ado:${claims.tid ?? ""}:${claims.oid}`;
-
-        } catch {
-
-            // Not a JWT - the token's own hash, below.
-        }
-    }
-
-    return createHash("sha256").update(seed).digest("hex").slice(0, 16);
-}
-
 export class ConnectorCache {
 
     private readonly lists = new Map<string, Entry>();
@@ -138,7 +89,7 @@ export class ConnectorCache {
     private readonly loading = new Map<string, Promise<unknown>>();
 
     /** Counts each connector's clears, so a fetch that began before one is not kept. */
-    private readonly cleared = new Map<ConnectorId, number>();
+    private readonly cleared = new Map<string, number>();
 
     private readonly tagged = new Map<string, Tagged & { chars: number }>();
 
@@ -149,7 +100,7 @@ export class ConnectorCache {
     private saveTimer: ReturnType<typeof setTimeout> | undefined;
 
     /** `file`: where the lists are written. Nothing: memory only - the tests. */
-    constructor(private readonly file?: string) { }
+    constructor(private readonly file?: string, private readonly times: KeepTimes = {}) { }
 
     // ---------------------------------------------------------------
     // Lists
@@ -159,7 +110,7 @@ export class ConnectorCache {
      * The list kept under `key`, or `load`'s answer - see `CacheMode`.
      * `onSaved` hears when the answer is a kept one, with when it was fetched.
      */
-    async list<T>(connector: ConnectorId, account: string, kind: CacheKind, key: string, load: () => Promise<T>,
+    async list<T>(connector: string, account: string, kind: string, key: string, load: () => Promise<T>,
         mode: CacheMode, onSaved?: (at: number) => void): Promise<T> {
 
         this.readFile();
@@ -170,7 +121,7 @@ export class ConnectorCache {
 
         if (found && mode !== "reload") {
 
-            const inTime = now - found.at < FRESH_MS[kind];
+            const inTime = now - found.at < (this.times[connector]?.[kind] ?? FRESH_MS);
 
             if (inTime || mode === "stale") {
 
@@ -189,7 +140,7 @@ export class ConnectorCache {
     }
 
     /** One fetch per key at a time; its answer is kept unless the connector was cleared meanwhile. */
-    private fetch<T>(connector: ConnectorId, full: string, load: () => Promise<T>): Promise<T> {
+    private fetch<T>(connector: string, full: string, load: () => Promise<T>): Promise<T> {
 
         const running = this.loading.get(full);
 
@@ -232,7 +183,7 @@ export class ConnectorCache {
      * every account - after a sign-in or a Disconnect. Otherwise only the
      * lists - after a write, which may have changed one.
      */
-    clear(connector: ConnectorId, all = false): void {
+    clear(connector: string, all = false): void {
 
         this.readFile();
         this.cleared.set(connector, (this.cleared.get(connector) ?? 0) + 1);

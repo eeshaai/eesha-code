@@ -1,7 +1,8 @@
-import { pathKey, pathName, type AdoProject } from "../config";
-import { adoTool as tool, API_VERSION, enc, matches, PROJECT, projectApi, projectFor, projectLabel, releaseApi, type AdoContext, type AdoSourceModule } from "../adoBase";
-import { count, schema, text, ToolError } from "../tools";
-import { itemRow, itemsByIds } from "../ado";
+import { pathKey, pathName } from "../base/names";
+import type { AdoProject } from "./choices";
+import { adoTool as tool, API_VERSION, enc, matches, PROJECT, projectApi, projectFor, projectLabel, releaseApi, type AdoContext, type AdoSourceModule } from "./base";
+import { count, schema, text, ToolError } from "../base/toolInput";
+import { itemRow, itemsByIds } from "./workItems";
 
 /*
  * Saved queries, build runs and releases.

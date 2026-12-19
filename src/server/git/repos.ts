@@ -92,7 +92,7 @@ export async function findRepos(folders: readonly string[]): Promise<GitRepo[]> 
     return found;
 }
 
-/** The URLs of a repository's remotes - for the connectors (connectors/remotes.ts). None when git cannot say. */
+/** The URLs of a repository's remotes - for the connectors (connectors/base/Connectors.ts). None when git cannot say. */
 export async function repoRemoteUrls(repo: GitRepo): Promise<string[]> {
 
     try {

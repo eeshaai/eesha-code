@@ -51,8 +51,8 @@ function isWorkspaceLink(value: unknown): value is WorkspaceLink {
 
     const one = value as Record<string, unknown>;
 
-    return (one.connector === "ado" || one.connector === "github")
-        && (one.kind === "workitem" || one.kind === "issue")
+    return typeof one.connector === "string" && one.connector !== ""
+        && typeof one.kind === "string" && one.kind !== ""
         && typeof one.id === "string" && one.id !== ""
         && typeof one.title === "string"
         && Array.isArray(one.path) && one.path.length > 0 && one.path.every(level => typeof level === "string" && level !== "")

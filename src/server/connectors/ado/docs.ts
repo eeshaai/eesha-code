@@ -1,10 +1,11 @@
-import type { PathMatch } from "../../shared/composeFiles";
+import type { PathMatch } from "../../../shared/composeFiles";
 import {
     adoTool as tool, API_VERSION, enc, matches, PROJECT, projectApi, projectFor, projectLabel, searchApi, web,
     type AdoContext, type AdoSourceModule
-} from "./adoBase";
-import { pathKey, pathName, type AdoProject } from "./config";
-import { capped, count, schema, text, ToolError, whole } from "./tools";
+} from "./base";
+import { pathKey, pathName } from "../base/names";
+import type { AdoProject } from "./choices";
+import { capped, count, schema, text, ToolError, whole } from "../base/toolInput";
 
 /*
  * Azure DevOps documents: the wiki and test plans. Both are read only

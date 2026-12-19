@@ -14,7 +14,7 @@ import { HISTORY_SUBDIR } from "../../core/loader/constants";
 import { profilePath } from "../../core/loader/profilePaths";
 import { workspaceFolderName } from "../../core/store/databaseLocation";
 import { sddStorePrefix } from "../ServerSddHost";
-import type { Connectors } from "../connectors/Connectors";
+import type { Connectors } from "../connectors/base/Connectors";
 import { Memory } from "../memory/Memory";
 import { MemoryStore } from "../memory/memoryStore";
 import { FileStore } from "../fileStore";
@@ -81,7 +81,7 @@ function fakeServer() {
         answers: new AnswerBook(path.join(temporaryFolder(), "permissions.json")),
         workerPath: "unused",
         resources,
-        connectors: { connected: () => false } as unknown as Connectors,
+        connectors: { serves: () => false } as unknown as Connectors,
 
         // Off: these tests are about other things.
         memory: new Memory({ store: new MemoryStore(":memory:"), readChoices: () => ({ access: "off", askOnSave: false, claudeMemoryOff: false }) }),

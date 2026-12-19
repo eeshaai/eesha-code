@@ -17,7 +17,7 @@ import * as path from "path";
  *   made/<id>.json     what each chat's connector writes made - see sessionMade.ts
  *   events/            the chats themselves (the engine's own layout)
  *   models/            the model lists the pickers show
- *   cache/connectors.json  the lists the connectors keep - see connectors/cache.ts
+ *   cache/connectors.json  the lists the connectors keep - see connectors/base/cache.ts
  *   memory.db          the memories kept between sessions - see memory/memoryStore.ts
  *   discarded-branches.json  the kept last commits of thrown-away
  *                      worktree branches, with when - see worktrees.ts

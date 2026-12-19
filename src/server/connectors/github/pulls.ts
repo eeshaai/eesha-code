@@ -1,37 +1,25 @@
-import type { PathMatch } from "../../shared/composeFiles";
-import { pathKey, sameText, type Access, type GithubSource } from "./config";
+import type { PathMatch } from "../../../shared/composeFiles";
+import { pathKey, sameText } from "../base/names";
+import { SOURCE_LABEL, type GithubSource } from "./choices";
 import {
     API, enc, ghTool as tool, numberName, orMissing, parseNumberName, reachQualifiers, REPO, REPO_INPUT, repoApi, repoFor, repoIn, repoInReach,
     repoRow, repoRows, searchRepos, singleRepo, type GithubContext, type GithubSourceModule, type GithubTool
-} from "./githubBase";
-import { GITHUB_CODE_MODULES } from "./githubCode";
-import { githubMineLevels, githubMineReference, mineRow, MINE } from "./githubMine";
-import { GITHUB_WORK_MODULES } from "./githubWork";
-import { capped, count, schema, text, ToolError, whole, type ItemReference } from "./tools";
+} from "./base";
+import { GITHUB_CODE_MODULES } from "./code";
+import { githubMineLevels, githubMineReference, mineRow, MINE } from "./mine";
+import { GITHUB_WORK_MODULES } from "./work";
+import { capped, count, schema, said, text, ToolError, whole } from "../base/toolInput";
+import type { ItemReference } from "./base";
 
 /*
  * GitHub: pull requests and repos here, the other sources in
- * githubCode.ts and githubWork.ts.
+ * code.ts and work.ts.
  *
- * The same three things as ado.ts: the `>github>...` levels, the
+ * The same three things as in ../ado: the `>github>...` levels, the
  * reference line, and the tools. Only owners
  * and repos in `reach` are asked about. Repos are read only - the AI
  * clones with git, under its own permission level.
  */
-
-export type { GithubContext } from "./githubBase";
-export { repoInReach } from "./githubBase";
-
-const SOURCE_LABEL: Record<GithubSource, string> = {
-    repos: "Repos",
-    files: "Files and history",
-    pulls: "Pull requests",
-    issues: "Issues",
-    actions: "Actions",
-    releases: "Releases",
-    discussions: "Discussions",
-    projects: "Projects"
-};
 
 /** The sources kept in their own files. */
 function moduleOf(source: string): GithubSourceModule | undefined {
@@ -422,6 +410,7 @@ export const GITHUB_TOOLS: readonly GithubTool[] = [
 
     tool("pulls", true, {
         name: "gh_create_pull_request",
+        makes: { kind: "pull", title: input => said(input.title) },
         description: "Open a GitHub pull request from a branch that is already pushed. The person is asked first.",
         inputSchema: schema({
             repo: REPO_INPUT,
@@ -500,8 +489,5 @@ export const GITHUB_TOOLS: readonly GithubTool[] = [
     })
 ];
 
-/** The tools the choices allow - see `adoToolsFor`. */
-export function githubToolsFor(sources: Record<GithubSource, Access>): GithubTool[] {
-
-    return [...GITHUB_TOOLS, ...[...GITHUB_CODE_MODULES, ...GITHUB_WORK_MODULES].flatMap(one => one.tools)].filter(one => sources[one.source as GithubSource] === "write" || (sources[one.source as GithubSource] === "read" && !one.write));
-}
+/** Every GitHub tool, in the order the AI sees them. */
+export const ALL_GITHUB_TOOLS: readonly GithubTool[] = [...GITHUB_TOOLS, ...[...GITHUB_CODE_MODULES, ...GITHUB_WORK_MODULES].flatMap(one => one.tools)];

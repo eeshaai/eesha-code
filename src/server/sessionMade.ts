@@ -2,7 +2,7 @@ import * as fs from "fs";
 
 import { logger } from "../core/logging/logger";
 import type { MadeItem, MadeKind } from "../shared/chatMessages";
-import type { MadeOutcome } from "./connectors/made";
+import type { MadeOutcome } from "./connectors/base/connector";
 import { eeshaPath, readJson, writeAtomic } from "./paths";
 import { isChatId } from "./sessions";
 

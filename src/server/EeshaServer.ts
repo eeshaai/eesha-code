@@ -17,7 +17,8 @@ import type { ChatSpecLink } from "../shared/chatMessages";
 import { HostServer } from "./ServerChatHost";
 import { FileStore } from "./fileStore";
 import { CommandRuns, findShells, type Shell } from "./commands";
-import { Connectors } from "./connectors/Connectors";
+import { Connectors } from "./connectors/base/Connectors";
+import { connectorList } from "./connectors/list";
 import { Memory } from "./memory/Memory";
 import { Skills } from "./skills/Skills";
 import { MemoryStore } from "./memory/memoryStore";
@@ -40,7 +41,7 @@ import { alert, backgroundChanged, noteChat, startSchedule, wakeChat } from "./e
 import { sendJson } from "./eeshaServer/replies";
 import { upgradeSocket } from "./eeshaServer/socket";
 import { checkWorktrees } from "./eeshaServer/worktreeState";
-import { MARKS_KEY, keepFolder } from "./eeshaServer/chatList";
+import { chatRows, MARKS_KEY, keepFolder } from "./eeshaServer/chatList";
 import { newPhaseChat, phaseChat, phaseOwner, resumeChanged, specPaths, specReference } from "./eeshaServer/sddRoutes";
 import { chatDeleted, notify, renamed, toWorkspacePage } from "./eeshaServer/chatEvents";
 import { handle } from "./eeshaServer/requests";
@@ -259,11 +260,6 @@ export class EeshaServer implements HostServer, SddServer {
         this.resources = options.resources ?? path.join(__dirname, "..", "..", "resources");
         this.sdd = new SddSpecs(this);
 
-        this.connectors = new Connectors({
-            folders: () => [...readWorkspaces(this.store).map(one => one.folders[0]!), ...recentFolders(this.store)],
-            onSignIn: (id, progress) => this.toAll({ type: "eesha.connectorSignIn", id, ...progress })
-        });
-
         this.memory = new Memory({ store: new MemoryStore(eeshaPath("memory.db")) });
 
         this.background = new Background({
@@ -276,6 +272,12 @@ export class EeshaServer implements HostServer, SddServer {
             startSchedule: (schedule, line) => startSchedule(this, schedule, line),
             jobFolder: chatId => path.join(liveEntry(this, chatId)?.host.scratchFolder() ?? eeshaPath("scratch", chatId), "jobs"),
             shell: () => findShells()[0]
+        });
+
+        this.connectors = new Connectors({
+            list: connectorList({ memory: this.memory, background: this.background, skills: this.skills, design: { titles: () => new Map(chatRows(this).map(row => [row.chatId, row.title])) } }),
+            folders: () => [...readWorkspaces(this.store).map(one => one.folders[0]!), ...recentFolders(this.store)],
+            onSignIn: (id, progress) => this.toAll({ type: "eesha.connectorSignIn", id, ...progress })
         });
 
         // A saved answer counts in every chat it holds for, so every chat on

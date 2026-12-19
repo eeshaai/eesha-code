@@ -2,10 +2,11 @@ import * as fs from "fs";
 import * as path from "path";
 
 import type { PathMatch } from "../../shared/composeFiles";
-import { capped, schema, text, ToolError, whole } from "../connectors/tools";
+import type { SessionPlace } from "../connectors/base/connector";
+import { capped, schema, text, ToolError, whole } from "../connectors/base/toolInput";
 import { folderKey, type MemoryChoices, type MemoryEdit, type MemoryGroup, type MemoryLevel, type MemoryRow, type MemoryView, type Workspace, workspaceKey } from "../protocol";
 import { cloneFolderOf } from "../worktrees";
-import { readMemoryChoices } from "./config";
+import { readMemoryChoices, savedMemoryChoices } from "./config";
 import { MEMORY_LEVELS, type MemoryScope, MemoryStore, textProblem, titleProblem } from "./memoryStore";
 
 /*
@@ -31,15 +32,6 @@ const TITLES_TOLD = 60;
 
 /** The most a `>memory` path puts of one memory's text into a message, in characters. */
 const REFERENCE_TEXT = 4000;
-
-/** What a session can reach: its workspace, when it is in one, and its folders. */
-export interface SessionPlace {
-
-    workspace?: { key: string; name: string };
-
-    /** Full paths. Never the scratch folder. */
-    folders: readonly string[];
-}
 
 /** A save, change or delete the person is asked about first - the same shape a connector's write has. */
 export interface MemoryQuestion {
@@ -420,12 +412,6 @@ export class Memory {
     // The compose box
     // ---------------------------------------------------------------
 
-    /** The row that opens memory in the `>` list's first level, when it is on and matches what was typed. */
-    rootRow(query: string): PathMatch[] {
-
-        return this.on() && MEMORY_PATH.includes(query.toLowerCase()) ? [{ name: MEMORY_PATH, detail: "Saved memories" }] : [];
-    }
-
     /**
      * The rows for a `>memory` path being typed. `below`: the levels after
      * `memory`. First the three levels, then that level's memories by id.
@@ -536,7 +522,8 @@ export class Memory {
                 known.push(folder);
 
         return {
-            choices: this.choices(),
+            on: this.on(),
+            choices: this.deps.readChoices ? this.deps.readChoices() : savedMemoryChoices(),
             groups,
             workspaces: workspaces.filter(one => !one.archived).map(one => ({ key: workspaceKey(one), name: one.name })),
             folders: known

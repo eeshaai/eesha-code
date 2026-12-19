@@ -33,8 +33,22 @@ export function memoryFrom(json: unknown): MemoryChoices {
     };
 }
 
-/** The choices in ~/.eesha/settings.json now. */
+/** Whether the connector was turned off - `enabled: false`. The other choices stay as they were. */
+function turnedOff(json: unknown): boolean {
+
+    return (json as { eesha?: { memory?: { enabled?: unknown } } } | undefined)?.eesha?.memory?.enabled === false;
+}
+
+/** The choices that count now, from ~/.eesha/settings.json. Turned off on the Connectors page: access is off. */
 export function readMemoryChoices(file: string = eeshaPath("settings.json")): MemoryChoices {
+
+    const json = readJson(file);
+
+    return { ...memoryFrom(json), ...(turnedOff(json) ? { access: "off" as const } : {}) };
+}
+
+/** The choices as they are saved, also while memory is turned off. */
+export function savedMemoryChoices(file: string = eeshaPath("settings.json")): MemoryChoices {
 
     return memoryFrom(readJson(file));
 }
@@ -84,7 +98,7 @@ export function saveMemoryChoices(change: Partial<MemoryChoices>): Promise<{ pro
             ? { ...json.eesha as Record<string, unknown> }
             : {};
 
-        eesha.memory = { ...memoryFrom(json), ...change };
+        eesha.memory = { ...memoryFrom(json), ...change, ...(turnedOff(json) ? { enabled: false } : {}) };
         json.eesha = eesha;
 
         return undefined;

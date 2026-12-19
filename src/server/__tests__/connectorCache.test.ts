@@ -7,10 +7,13 @@ import * as path from "path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { accountOf, ConnectorCache } from "../connectors/cache";
-import { ADO_SOURCES, GITHUB_SOURCES, type ConnectorsConfig } from "../connectors/config";
-import { Connectors } from "../connectors/Connectors";
-import type { AdoChoices, GithubChoices } from "../protocol";
+import type { AdoConfig } from "../connectors/ado/choices";
+import { ConnectorCache } from "../connectors/base/cache";
+import { Connectors } from "../connectors/base/Connectors";
+import { accountOf } from "../connectors/base/webApi";
+import type { GithubConfig } from "../connectors/github/choices";
+import { SIGN_IN_CONNECTORS } from "../connectors/list";
+import { ADO_SOURCES, connector, type ConnectorsConfig, GITHUB_SOURCES } from "./connectorKit";
 
 /*
  * What the connectors keep: each kind of list with its own
@@ -58,14 +61,14 @@ function fakeFetch(routes: Route[]) {
 const GITHUB: ConnectorsConfig = {
     github: {
         reach: ["octocat/hello"],
-        sources: { ...Object.fromEntries(GITHUB_SOURCES.map(source => [source, "off"])), files: "read", actions: "read", issues: "write" } as GithubChoices["sources"]
+        sources: { ...Object.fromEntries(GITHUB_SOURCES.map(source => [source, "off"])), files: "read", actions: "read", issues: "write" } as GithubConfig["sources"]
     }
 };
 
 const ADO: ConnectorsConfig = {
     ado: {
         reach: [{ org: "contoso", project: "Web" }],
-        sources: { ...Object.fromEntries(ADO_SOURCES.map(source => [source, "off"])), builds: "read" } as AdoChoices["sources"]
+        sources: { ...Object.fromEntries(ADO_SOURCES.map(source => [source, "off"])), builds: "read" } as AdoConfig["sources"]
     }
 };
 
@@ -77,6 +80,7 @@ function service(config: ConnectorsConfig, routes: Route[], options: { token?: (
 
     const fake = fakeFetch(routes);
     const connectors = new Connectors({
+        list: SIGN_IN_CONNECTORS,
         folders: () => [],
         onSignIn: () => undefined,
         readConfig: () => config,
@@ -102,14 +106,14 @@ describe("accountOf", () => {
 
     it("names an ADO account by its ids, so a new token for the same person is the same account", () => {
 
-        expect(accountOf("ado", adoToken("me", "a"))).toBe(accountOf("ado", adoToken("me", "b")));
-        expect(accountOf("ado", adoToken("me", "a"))).not.toBe(accountOf("ado", adoToken("someone", "a")));
+        expect(accountOf(connector("ado"), adoToken("me", "a"))).toBe(accountOf(connector("ado"), adoToken("me", "b")));
+        expect(accountOf(connector("ado"), adoToken("me", "a"))).not.toBe(accountOf(connector("ado"), adoToken("someone", "a")));
     });
 
     it("names a GitHub account by its token, and never holds the token itself", () => {
 
-        expect(accountOf("github", "gho_one")).not.toBe(accountOf("github", "gho_two"));
-        expect(accountOf("github", "gho_one")).not.toContain("gho_one");
+        expect(accountOf(connector("github"), "gho_one")).not.toBe(accountOf(connector("github"), "gho_two"));
+        expect(accountOf(connector("github"), "gho_one")).not.toContain("gho_one");
     });
 });
 

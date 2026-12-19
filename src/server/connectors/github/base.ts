@@ -1,15 +1,24 @@
-import type { PathMatch } from "../../shared/composeFiles";
-import { pathKey, sameText, type GithubConfig, type GithubSource } from "./config";
-import { ApiError, type Api } from "./http";
-import { ToolError, type ToolDef, type ItemReference } from "./tools";
+import type { PathMatch } from "../../../shared/composeFiles";
+import { pathKey, sameText } from "../base/names";
+import type { GithubConfig, GithubSource } from "./choices";
+import { ApiError, type Api } from "../base/webApi";
+import { ToolError } from "../base/toolInput";
+import type { ItemReference as Reference, ToolDef } from "../base/connector";
+
+export { matches } from "../base/names";
 
 /*
  * What every GitHub source shares: which repos are in reach, how a repo
  * or a numbered thing is named in a `>github>...` path, the web calls,
- * and the shape of one source (`GithubSourceModule`). github.ts holds
- * pull requests and repos; githubCode.ts files, actions and releases;
- * githubWork.ts issues, discussions and projects.
+ * and the shape of one source (`GithubSourceModule`). The sources are in
+ * the files beside this one.
  */
+
+/** An issue, as a workspace's link is made from it. `repo`: owner/repo. */
+export interface IssueSubject { number: number; title: string; repo: string }
+
+/** What a `>github>` path points at. */
+export type ItemReference = Reference<IssueSubject>;
 
 export interface GithubContext {
 
@@ -188,12 +197,6 @@ export async function repoRows(context: GithubContext, query: string): Promise<P
     return (await searchRepos(context, query.trim(), 20)).map(repo => ({ name: repo.full_name, detail: repo.description ?? undefined }));
 }
 
-/** Whether a name holds what is typed, with dashes, spaces and case not counting. */
-export function matches(name: string, query: string): boolean {
-
-    return !query || pathKey(name).includes(pathKey(query));
-}
-
 // -------------------------------------------------------------------
 // GraphQL - discussions and projects have no REST API
 // -------------------------------------------------------------------
@@ -230,9 +233,9 @@ export const REPO_INPUT = { type: "string", description: "owner/name. Leave it o
 
 export type GithubTool = ToolDef<GithubContext>;
 
-export function ghTool(source: GithubSource, write: boolean, def: Omit<GithubTool, "connector" | "source" | "write">): GithubTool {
+export function ghTool(source: GithubSource, write: boolean, def: Omit<GithubTool, "source" | "write">): GithubTool {
 
-    return { ...def, connector: "github", source, write };
+    return { ...def, source, write };
 }
 
 /** One GitHub source beside pull requests and repos: its levels below `>github>source>`, its reference line, its tools. */

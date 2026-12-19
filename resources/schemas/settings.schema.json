@@ -315,6 +315,7 @@
           "type": "object",
           "description": "What you chose for memory on the settings page. With no entry, memory is on with read and write, the AI's saves do not ask, and Claude's own memory has not been turned off.",
           "properties": {
+            "enabled": { "type": "boolean", "default": true, "description": "false: memory is turned off on the Connectors page. The other choices stay." },
             "access": {
               "type": "string",
               "enum": ["off", "read", "write"],
@@ -335,13 +336,14 @@
         },
         "connectors": {
           "type": "object",
-          "description": "What each connector may reach and do. A connector with no entry is not connected. Sign-in is never kept here.",
-          "additionalProperties": false,
+          "description": "What each connector may reach and do. Azure DevOps and GitHub with no entry are not connected. Background jobs, skills and designs are on unless they are turned off here. Sign-in is never kept here.",
+          "additionalProperties": { "type": "object", "properties": { "enabled": { "type": "boolean" } } },
           "properties": {
             "ado": {
               "type": "object",
               "description": "Azure DevOps: the organization and project pairs in reach, and each source's access.",
               "properties": {
+                "enabled": { "type": "boolean", "description": "The switch on the Connectors page. false: off, and the other choices stay. true with no other choices: on, but not connected yet." },
                 "reach": {
                   "type": "array",
                   "items": {
@@ -369,6 +371,7 @@
               "type": "object",
               "description": "GitHub: the owners and repos in reach, and each source's access.",
               "properties": {
+                "enabled": { "type": "boolean", "description": "The switch on the Connectors page. false: off, and the other choices stay. true with no other choices: on, but not connected yet." },
                 "reach": { "type": "array", "items": { "type": "string" } },
                 "sources": {
                   "type": "object",
@@ -384,6 +387,24 @@
                   }
                 }
               }
+            },
+            "jobs": {
+              "type": "object",
+              "description": "Background jobs and wakeups the AI starts. Off: new sessions get no tools for them.",
+              "additionalProperties": false,
+              "properties": { "enabled": { "type": "boolean", "default": true } }
+            },
+            "skills": {
+              "type": "object",
+              "description": "Skills from .agents/skills and .claude/skills. Off: new sessions are told of none.",
+              "additionalProperties": false,
+              "properties": { "enabled": { "type": "boolean", "default": true } }
+            },
+            "design": {
+              "type": "object",
+              "description": "Designs: web pages the AI draws in the Design tab. Off: new sessions are told nothing about them.",
+              "additionalProperties": false,
+              "properties": { "enabled": { "type": "boolean", "default": true } }
             }
           }
         }

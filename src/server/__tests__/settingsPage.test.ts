@@ -599,6 +599,31 @@ describe("environment variables", () => {
 
 describe("the text box", () => {
 
+    // Windows refuses to replace an open file. The server may be reading it at that moment.
+    it("saves when the file is open for a moment", async () => {
+
+        fs.mkdirSync(path.dirname(file()), { recursive: true });
+        fs.writeFileSync(file(), "{}");
+
+        const open = fs.openSync(file(), "r");
+
+        // A refused save leaves its temporary file behind: then close the file.
+        const refused = setInterval(() => {
+
+            if (!fs.existsSync(`${file()}.${process.pid}.tmp`))
+                return;
+
+            clearInterval(refused);
+            fs.closeSync(open);
+        }, 5);
+
+        expect(await saveSettingsText('{ "eesha": { "theme": "light" } }')).toEqual({ ok: true });
+
+        clearInterval(refused);
+
+        expect(written().eesha.theme).toBe("light");
+    });
+
     it("saves a file the engine reads, and refuses one it would fail on", async () => {
 
         expect(await saveSettingsText(`{ "eesha": { "theme": "light" } }\n`)).toEqual({ ok: true });

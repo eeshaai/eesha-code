@@ -2,7 +2,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { logger } from "../../core/logging/logger";
 import { type RunEnd } from "../commands";
-import { text, ToolError } from "../connectors/tools";
+import { text, ToolError } from "../connectors/base/toolInput";
 import { isInside } from "../folders";
 import { type JobRecord } from "./backgroundStore";
 import { LOG_LIMIT, TEXT_LIMIT, stoppedText, type Background, type BackgroundCaller } from "./Background";

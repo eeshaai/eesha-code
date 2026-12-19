@@ -1,0 +1,1746 @@
+[
+  {
+    "name": "ado_search_work_items",
+    "description": "Search Azure DevOps work items in a project. Give words to look for in titles, or a full WIQL query. Newest changed first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "words": {
+          "type": "string",
+          "description": "Words the title contains."
+        },
+        "wiql": {
+          "type": "string",
+          "description": "A full WIQL SELECT query instead of words. @project is this project."
+        },
+        "top": {
+          "type": "integer",
+          "description": "How many, 1 to 100. Default 20."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ado_read_work_item",
+    "description": "Read one Azure DevOps work item: its fields (description, acceptance criteria, repro steps), its links, and its latest comments.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "id": {
+          "type": "integer"
+        },
+        "comments": {
+          "type": "integer",
+          "description": "How many latest comments, 0 to 100. Default 30."
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ado_add_work_item_comment",
+    "description": "Add a comment to an Azure DevOps work item. The person is asked first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "id": {
+          "type": "integer"
+        },
+        "text": {
+          "type": "string",
+          "description": "Plain text. Line breaks are kept."
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ado_update_work_item",
+    "description": "Change fields of an Azure DevOps work item, like System.State, System.AssignedTo or System.Title. The person is asked first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "id": {
+          "type": "integer"
+        },
+        "fields": {
+          "type": "object",
+          "description": "Field name to new value, like { \"System.State\": \"Resolved\" }."
+        }
+      },
+      "required": [
+        "id",
+        "fields"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ado_create_work_item",
+    "description": "Create an Azure DevOps work item of a type like Bug, Task or User Story. The person is asked first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "type": {
+          "type": "string",
+          "description": "Bug, Task, User Story, ..."
+        },
+        "title": {
+          "type": "string"
+        },
+        "fields": {
+          "type": "object",
+          "description": "More fields, like { \"System.Description\": \"...\" }."
+        }
+      },
+      "required": [
+        "type",
+        "title"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ado_list_build_pipelines",
+    "description": "List the build pipelines of an Azure DevOps project, with their ids.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "name": {
+          "type": "string",
+          "description": "Words the name contains."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ado_list_build_runs",
+    "description": "List recent runs of Azure DevOps build pipelines, newest first. Filter by pipeline, branch or result.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "pipelineId": {
+          "type": "integer"
+        },
+        "branch": {
+          "type": "string",
+          "description": "main or refs/heads/main"
+        },
+        "result": {
+          "type": "string",
+          "enum": [
+            "succeeded",
+            "partiallySucceeded",
+            "failed",
+            "canceled"
+          ]
+        },
+        "top": {
+          "type": "integer",
+          "description": "How many, 1 to 100. Default 20."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ado_read_build_run",
+    "description": "Read one Azure DevOps build run: its state, and the steps that failed or warned with their messages and log ids. Read a step's log with ado_read_build_log.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "id": {
+          "type": "integer",
+          "description": "The run's id."
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ado_read_build_log",
+    "description": "Read one step's log of an Azure DevOps build run - the last lines by default.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "id": {
+          "type": "integer",
+          "description": "The run's id."
+        },
+        "logId": {
+          "type": "integer",
+          "description": "From ado_read_build_run."
+        },
+        "lines": {
+          "type": "integer",
+          "description": "How many last lines, 1 to 3000. Default 300."
+        }
+      },
+      "required": [
+        "id",
+        "logId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ado_start_build_run",
+    "description": "Start a new run of an Azure DevOps build pipeline. The person is asked first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "pipelineId": {
+          "type": "integer"
+        },
+        "branch": {
+          "type": "string",
+          "description": "main or refs/heads/main. Default: the pipeline's own."
+        },
+        "parameters": {
+          "type": "object",
+          "description": "The pipeline's runtime parameters, name to value."
+        }
+      },
+      "required": [
+        "pipelineId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ado_cancel_build_run",
+    "description": "Cancel an Azure DevOps build run that is still going. The person is asked first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "id": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ado_list_release_pipelines",
+    "description": "List the release pipelines of an Azure DevOps project, with their ids.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "name": {
+          "type": "string",
+          "description": "Words the name contains."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ado_list_releases",
+    "description": "List recent Azure DevOps releases, newest first, with each stage's status.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "pipelineId": {
+          "type": "integer"
+        },
+        "top": {
+          "type": "integer",
+          "description": "How many, 1 to 100. Default 20."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ado_read_release",
+    "description": "Read one Azure DevOps release: each stage's status, and the tasks that failed with their messages.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "id": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ado_start_release",
+    "description": "Create and start a new Azure DevOps release from a release pipeline, with its default artifact versions. The person is asked first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "pipelineId": {
+          "type": "integer"
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "pipelineId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ado_retry_release_stage",
+    "description": "Deploy one stage of an Azure DevOps release again - for a stage that failed or was not deployed. The person is asked first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "releaseId": {
+          "type": "integer"
+        },
+        "stageId": {
+          "type": "integer",
+          "description": "From ado_read_release."
+        },
+        "comment": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "releaseId",
+        "stageId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ado_list_queries",
+    "description": "List the saved work item queries of an Azure DevOps project - shared ones and the person's own - with their ids.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "name": {
+          "type": "string",
+          "description": "Words the path contains."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ado_run_query",
+    "description": "Run a saved Azure DevOps work item query and list the work items it finds.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "query": {
+          "type": "string",
+          "description": "The query's id, or its path like Shared Queries/Active bugs."
+        },
+        "top": {
+          "type": "integer",
+          "description": "How many, 1 to 200. Default 50."
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ado_list_repos",
+    "description": "List the git repos of an Azure DevOps project, with their default branch and clone URL.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "name": {
+          "type": "string",
+          "description": "Words the name contains."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ado_list_branches",
+    "description": "List the branches of an Azure DevOps repo, with the commit each points to.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "repo": {
+          "type": "string",
+          "description": "The repo's name."
+        },
+        "name": {
+          "type": "string",
+          "description": "Words the branch name contains."
+        }
+      },
+      "required": [
+        "repo"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ado_list_commits",
+    "description": "List recent commits of an Azure DevOps repo, newest first - on a branch, and touching a path when given.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "repo": {
+          "type": "string",
+          "description": "The repo's name."
+        },
+        "branch": {
+          "type": "string",
+          "description": "Default: the repo's default branch."
+        },
+        "path": {
+          "type": "string",
+          "description": "Only commits that changed this file or folder."
+        },
+        "top": {
+          "type": "integer",
+          "description": "How many, 1 to 100. Default 20."
+        }
+      },
+      "required": [
+        "repo"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ado_read_repo_file",
+    "description": "Read one file of an Azure DevOps repo at a branch or commit - or list a folder's entries when the path is a folder.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "repo": {
+          "type": "string",
+          "description": "The repo's name."
+        },
+        "path": {
+          "type": "string",
+          "description": "Like /src/app.ts. Default: the root folder."
+        },
+        "branch": {
+          "type": "string",
+          "description": "A branch name. Default: the repo's default branch."
+        },
+        "commit": {
+          "type": "string",
+          "description": "A commit id, in place of a branch."
+        }
+      },
+      "required": [
+        "repo"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ado_search_code",
+    "description": "Search code in the Azure DevOps repos of a project. Needs the organization's Code Search extension.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "words": {
+          "type": "string",
+          "description": "What to look for. Code Search terms like file:*.cs or ext:ts work."
+        },
+        "repo": {
+          "type": "string",
+          "description": "Only this repo."
+        },
+        "top": {
+          "type": "integer",
+          "description": "How many, 1 to 100. Default 25."
+        }
+      },
+      "required": [
+        "words"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ado_search_pull_requests",
+    "description": "List Azure DevOps pull requests of a project, newest first - active by default.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "repo": {
+          "type": "string",
+          "description": "The repo's name."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "active",
+            "completed",
+            "abandoned",
+            "all"
+          ],
+          "description": "Default active."
+        },
+        "words": {
+          "type": "string",
+          "description": "Words in the title."
+        },
+        "top": {
+          "type": "integer",
+          "description": "How many, 1 to 100. Default 30."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ado_read_pull_request",
+    "description": "Read one Azure DevOps pull request: description, reviewers and votes, changed files, and the comment threads. For the diff itself, fetch the branch with git.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "id": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ado_comment_pull_request",
+    "description": "Add a comment to an Azure DevOps pull request - on the whole request, or on a line of a file. The person is asked first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "id": {
+          "type": "integer"
+        },
+        "text": {
+          "type": "string",
+          "description": "Markdown."
+        },
+        "file": {
+          "type": "string",
+          "description": "A changed file's path, like /src/app.ts, to comment on a line."
+        },
+        "line": {
+          "type": "integer",
+          "description": "The line in the new version of the file."
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ado_create_pull_request",
+    "description": "Open an Azure DevOps pull request from a branch that is already pushed. The person is asked first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "repo": {
+          "type": "string",
+          "description": "The repo's name."
+        },
+        "title": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string",
+          "description": "The pushed branch with the changes."
+        },
+        "into": {
+          "type": "string",
+          "description": "Default: the repo's default branch."
+        },
+        "description": {
+          "type": "string",
+          "description": "Markdown."
+        },
+        "draft": {
+          "type": "boolean"
+        },
+        "workItem": {
+          "type": "integer",
+          "description": "A work item the pull request is linked to."
+        }
+      },
+      "required": [
+        "repo",
+        "title",
+        "from"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ado_vote_pull_request",
+    "description": "Vote on an Azure DevOps pull request as the signed-in person: approve, approve with suggestions, wait for author, or reject. The person is asked first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "id": {
+          "type": "integer"
+        },
+        "vote": {
+          "type": "string",
+          "enum": [
+            "approve",
+            "approve-with-suggestions",
+            "wait-for-author",
+            "reject",
+            "reset"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "vote"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ado_complete_pull_request",
+    "description": "Complete (merge) an Azure DevOps pull request whose policies pass. The person is asked first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "id": {
+          "type": "integer"
+        },
+        "mergeStrategy": {
+          "type": "string",
+          "enum": [
+            "noFastForward",
+            "squash",
+            "rebase",
+            "rebaseMerge"
+          ],
+          "description": "Default: the repo's own."
+        },
+        "deleteSourceBranch": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ado_list_wiki_pages",
+    "description": "List the wikis of an Azure DevOps project, or the page paths of one wiki.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "wiki": {
+          "type": "string",
+          "description": "The wiki's name. Leave it out when the project has one wiki."
+        },
+        "words": {
+          "type": "string",
+          "description": "Words the page path contains."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ado_read_wiki_page",
+    "description": "Read one Azure DevOps wiki page as Markdown.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "wiki": {
+          "type": "string",
+          "description": "The wiki's name. Leave it out when the project has one wiki."
+        },
+        "path": {
+          "type": "string",
+          "description": "The page path, like /Home/Getting Started."
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ado_search_wiki",
+    "description": "Search the wiki pages of an Azure DevOps project. Needs the organization's search to be on.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "words": {
+          "type": "string"
+        },
+        "top": {
+          "type": "integer",
+          "description": "How many, 1 to 100. Default 25."
+        }
+      },
+      "required": [
+        "words"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ado_list_test_plans",
+    "description": "List the test plans of an Azure DevOps project.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "words": {
+          "type": "string",
+          "description": "Words in the name."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ado_read_test_plan",
+    "description": "Read an Azure DevOps test plan: its suites, or with a suite given, that suite's test cases and their latest outcome per configuration.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "plan": {
+          "type": "integer",
+          "description": "The plan id."
+        },
+        "suite": {
+          "type": "integer",
+          "description": "A suite id from this plan."
+        }
+      },
+      "required": [
+        "plan"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ado_list_test_runs",
+    "description": "List recent Azure DevOps test runs, newest first - of a plan when given - with pass and fail counts.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "plan": {
+          "type": "integer",
+          "description": "Only runs of this plan."
+        },
+        "top": {
+          "type": "integer",
+          "description": "How many, 1 to 100. Default 20."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "ado_read_test_run",
+    "description": "Read the results of one Azure DevOps test run - failed ones by default - with error messages and stack traces.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string",
+          "description": "The ADO project as org/project. Leave it out when only one project is in reach."
+        },
+        "run": {
+          "type": "integer"
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "Failed",
+            "Passed",
+            "all"
+          ],
+          "description": "Default Failed."
+        },
+        "top": {
+          "type": "integer",
+          "description": "How many, 1 to 1000. Default 100."
+        }
+      },
+      "required": [
+        "run"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "gh_search_pull_requests",
+    "description": "Search GitHub pull requests in the repos in reach, newest updated first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "words": {
+          "type": "string",
+          "description": "Words to look for, or GitHub search terms like label:bug."
+        },
+        "repo": {
+          "type": "string",
+          "description": "owner/name. Leave it out when only one repo is in reach."
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "open",
+            "closed",
+            "merged",
+            "all"
+          ],
+          "description": "Default open."
+        },
+        "author": {
+          "type": "string"
+        },
+        "top": {
+          "type": "integer",
+          "description": "How many, 1 to 100. Default 20."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "gh_read_pull_request",
+    "description": "Read one GitHub pull request: its description, changed files with their diff, reviews and comments. The diff is cut when it is long.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "description": "owner/name. Leave it out when only one repo is in reach."
+        },
+        "number": {
+          "type": "integer"
+        },
+        "diffChars": {
+          "type": "integer",
+          "description": "Most diff characters to give, 0 to 400000. Default 60000."
+        }
+      },
+      "required": [
+        "number"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "gh_comment_pull_request",
+    "description": "Add a comment to a GitHub pull request. The person is asked first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "description": "owner/name. Leave it out when only one repo is in reach."
+        },
+        "number": {
+          "type": "integer"
+        },
+        "body": {
+          "type": "string",
+          "description": "Markdown."
+        }
+      },
+      "required": [
+        "number",
+        "body"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "gh_create_pull_request",
+    "description": "Open a GitHub pull request from a branch that is already pushed. The person is asked first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "description": "owner/name. Leave it out when only one repo is in reach."
+        },
+        "title": {
+          "type": "string"
+        },
+        "head": {
+          "type": "string",
+          "description": "The pushed branch with the changes."
+        },
+        "base": {
+          "type": "string",
+          "description": "The branch to merge into. Default: the repo's default branch."
+        },
+        "body": {
+          "type": "string",
+          "description": "Markdown."
+        },
+        "draft": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "title",
+        "head"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "gh_approve_pull_request",
+    "description": "Approve a GitHub pull request, with an optional comment. The person is asked first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "description": "owner/name. Leave it out when only one repo is in reach."
+        },
+        "number": {
+          "type": "integer"
+        },
+        "body": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "number"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "gh_search_repos",
+    "description": "Search the GitHub repos in reach by name, newest updated first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "words": {
+          "type": "string",
+          "description": "Words in the name."
+        },
+        "top": {
+          "type": "integer",
+          "description": "How many, 1 to 100. Default 20."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "gh_read_repo",
+    "description": "Read one GitHub repo: description, default branch, clone URL and README. Clone it with git clone into one of the session's folders.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "description": "owner/name. Leave it out when only one repo is in reach."
+        },
+        "readmeChars": {
+          "type": "integer",
+          "description": "Most README characters, 0 to 100000. Default 20000."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "gh_read_file",
+    "description": "Read one file of a GitHub repo at a branch, tag or commit - or list a folder's entries when the path is a folder.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "description": "owner/name. Leave it out when only one repo is in reach."
+        },
+        "path": {
+          "type": "string",
+          "description": "Like src/app.ts. Default: the root folder."
+        },
+        "ref": {
+          "type": "string",
+          "description": "A branch, tag or commit. Default: the default branch."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "gh_list_branches",
+    "description": "List the branches of a GitHub repo.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "description": "owner/name. Leave it out when only one repo is in reach."
+        },
+        "name": {
+          "type": "string",
+          "description": "Words the branch name contains."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "gh_list_commits",
+    "description": "List recent commits of a GitHub repo, newest first - on a branch, and touching a path when given.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "description": "owner/name. Leave it out when only one repo is in reach."
+        },
+        "ref": {
+          "type": "string",
+          "description": "A branch, tag or commit. Default: the default branch."
+        },
+        "path": {
+          "type": "string",
+          "description": "Only commits that changed this file or folder."
+        },
+        "author": {
+          "type": "string",
+          "description": "A GitHub login or email."
+        },
+        "top": {
+          "type": "integer",
+          "description": "How many, 1 to 100. Default 20."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "gh_read_commit",
+    "description": "Read one commit of a GitHub repo: its message and the changed files with their diff. The diff is cut when it is long.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "description": "owner/name. Leave it out when only one repo is in reach."
+        },
+        "commit": {
+          "type": "string",
+          "description": "A commit id, or a branch or tag for its newest commit."
+        },
+        "diffChars": {
+          "type": "integer",
+          "description": "Most diff characters to give, 0 to 400000. Default 60000."
+        }
+      },
+      "required": [
+        "commit"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "gh_search_code",
+    "description": "Search code in the GitHub repos in reach, on their default branches. GitHub search terms like path:src or language:ts work.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "words": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "string",
+          "description": "owner/name. Leave it out when only one repo is in reach."
+        },
+        "top": {
+          "type": "integer",
+          "description": "How many, 1 to 100. Default 25."
+        }
+      },
+      "required": [
+        "words"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "gh_list_workflows",
+    "description": "List the GitHub Actions workflows of a repo.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "description": "owner/name. Leave it out when only one repo is in reach."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "gh_list_workflow_runs",
+    "description": "List recent GitHub Actions runs of a repo, newest first - of one workflow, branch or status when given.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "description": "owner/name. Leave it out when only one repo is in reach."
+        },
+        "workflow": {
+          "type": "string",
+          "description": "The workflow's file name, like ci.yml, or its id."
+        },
+        "branch": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "description": "Like failure, success, in_progress, queued, cancelled."
+        },
+        "top": {
+          "type": "integer",
+          "description": "How many, 1 to 100. Default 20."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "gh_read_workflow_run",
+    "description": "Read one GitHub Actions run: its jobs and their steps, with the failed ones marked. Read a job's log with gh_read_job_log.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "description": "owner/name. Leave it out when only one repo is in reach."
+        },
+        "run": {
+          "type": "integer",
+          "description": "The run id (from gh_list_workflow_runs), not the run number."
+        }
+      },
+      "required": [
+        "run"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "gh_read_job_log",
+    "description": "Read the log of one GitHub Actions job. Gives the end of the log by default, where failures are.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "description": "owner/name. Leave it out when only one repo is in reach."
+        },
+        "job": {
+          "type": "integer",
+          "description": "The job id, from gh_read_workflow_run."
+        },
+        "chars": {
+          "type": "integer",
+          "description": "Most characters, 1 to 400000. Default 30000."
+        },
+        "from": {
+          "type": "string",
+          "enum": [
+            "end",
+            "start"
+          ],
+          "description": "Default end."
+        }
+      },
+      "required": [
+        "job"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "gh_run_workflow",
+    "description": "Start a GitHub Actions workflow that has a workflow_dispatch trigger, on a branch or tag, with its inputs. The person is asked first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "description": "owner/name. Leave it out when only one repo is in reach."
+        },
+        "workflow": {
+          "type": "string",
+          "description": "The workflow's file name, like ci.yml, or its id."
+        },
+        "ref": {
+          "type": "string",
+          "description": "A branch or tag. Default: the default branch."
+        },
+        "inputs": {
+          "type": "object",
+          "description": "The workflow's inputs, name to value."
+        }
+      },
+      "required": [
+        "workflow"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "gh_rerun_workflow_run",
+    "description": "Run a GitHub Actions run again - only its failed jobs by default. The person is asked first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "description": "owner/name. Leave it out when only one repo is in reach."
+        },
+        "run": {
+          "type": "integer",
+          "description": "The run id (from gh_list_workflow_runs), not the run number."
+        },
+        "all": {
+          "type": "boolean",
+          "description": "Run every job again, not only the failed ones."
+        }
+      },
+      "required": [
+        "run"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "gh_cancel_workflow_run",
+    "description": "Cancel a GitHub Actions run that is still going. The person is asked first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "description": "owner/name. Leave it out when only one repo is in reach."
+        },
+        "run": {
+          "type": "integer",
+          "description": "The run id (from gh_list_workflow_runs), not the run number."
+        }
+      },
+      "required": [
+        "run"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "gh_list_releases",
+    "description": "List the releases of a GitHub repo, newest first, drafts included when the person can see them.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "description": "owner/name. Leave it out when only one repo is in reach."
+        },
+        "top": {
+          "type": "integer",
+          "description": "How many, 1 to 100. Default 20."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "gh_read_release",
+    "description": "Read one GitHub release: its notes and files.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "description": "owner/name. Leave it out when only one repo is in reach."
+        },
+        "tag": {
+          "type": "string",
+          "description": "The release's tag, or latest."
+        }
+      },
+      "required": [
+        "tag"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "gh_create_release",
+    "description": "Make a GitHub release - a draft by default, which nobody sees until it is published on GitHub. The tag is made from target when it does not exist. The person is asked first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "description": "owner/name. Leave it out when only one repo is in reach."
+        },
+        "tag": {
+          "type": "string",
+          "description": "Like v1.4.0."
+        },
+        "name": {
+          "type": "string"
+        },
+        "notes": {
+          "type": "string",
+          "description": "Markdown. Left out with generateNotes, GitHub writes them from the merged pull requests."
+        },
+        "target": {
+          "type": "string",
+          "description": "The branch or commit a new tag points to. Default: the default branch."
+        },
+        "generateNotes": {
+          "type": "boolean"
+        },
+        "draft": {
+          "type": "boolean",
+          "description": "Default true."
+        },
+        "prerelease": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "tag"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "gh_search_issues",
+    "description": "Search GitHub issues in the repos in reach, newest updated first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "words": {
+          "type": "string",
+          "description": "Words to look for, or GitHub search terms like label:bug no:assignee."
+        },
+        "repo": {
+          "type": "string",
+          "description": "owner/name. Leave it out when only one repo is in reach."
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "open",
+            "closed",
+            "all"
+          ],
+          "description": "Default open."
+        },
+        "assignee": {
+          "type": "string",
+          "description": "A GitHub login."
+        },
+        "top": {
+          "type": "integer",
+          "description": "How many, 1 to 100. Default 20."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "gh_read_issue",
+    "description": "Read one GitHub issue with its comments.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "description": "owner/name. Leave it out when only one repo is in reach."
+        },
+        "number": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "number"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "gh_comment_issue",
+    "description": "Add a comment to a GitHub issue. The person is asked first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "description": "owner/name. Leave it out when only one repo is in reach."
+        },
+        "number": {
+          "type": "integer"
+        },
+        "body": {
+          "type": "string",
+          "description": "Markdown."
+        }
+      },
+      "required": [
+        "number",
+        "body"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "gh_create_issue",
+    "description": "Open a GitHub issue. The person is asked first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "description": "owner/name. Leave it out when only one repo is in reach."
+        },
+        "title": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string",
+          "description": "Markdown."
+        },
+        "labels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Label names."
+        },
+        "assignees": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "GitHub logins."
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "gh_update_issue",
+    "description": "Change a GitHub issue: close or reopen it, its title, description, labels or assignees. Labels and assignees given replace the old ones. The person is asked first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "description": "owner/name. Leave it out when only one repo is in reach."
+        },
+        "number": {
+          "type": "integer"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "open",
+            "closed"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "completed",
+            "not_planned",
+            "reopened"
+          ],
+          "description": "Why it was closed or opened."
+        },
+        "title": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        },
+        "labels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Label names - replace the old ones."
+        },
+        "assignees": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "GitHub logins - replace the old ones."
+        }
+      },
+      "required": [
+        "number"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "gh_search_discussions",
+    "description": "Search GitHub discussions in the repos in reach.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "words": {
+          "type": "string",
+          "description": "Words to look for, or GitHub search terms like is:answered category:Q&A."
+        },
+        "repo": {
+          "type": "string",
+          "description": "owner/name. Leave it out when only one repo is in reach."
+        },
+        "top": {
+          "type": "integer",
+          "description": "How many, 1 to 100. Default 20."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "gh_read_discussion",
+    "description": "Read one GitHub discussion with its comments, their replies, and which comment is the answer.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "description": "owner/name. Leave it out when only one repo is in reach."
+        },
+        "number": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "number"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "gh_list_projects",
+    "description": "List the GitHub projects (the boards) of the owners in reach.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "owner": {
+          "type": "string",
+          "description": "A user or organization in reach. Default: every one."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "gh_read_project",
+    "description": "Read the items of a GitHub project (a board): each issue, pull request or draft with its field values, like Status and Iteration. Items from repos not in reach are left out.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "owner": {
+          "type": "string",
+          "description": "The user or organization the project belongs to. Leave it out when one owner is in reach."
+        },
+        "number": {
+          "type": "integer",
+          "description": "The project number."
+        },
+        "top": {
+          "type": "integer",
+          "description": "How many items, 1 to 100. Default 100."
+        }
+      },
+      "required": [
+        "number"
+      ],
+      "additionalProperties": false
+    }
+  }
+]

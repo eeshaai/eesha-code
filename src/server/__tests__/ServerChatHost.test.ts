@@ -22,10 +22,16 @@ import { AnswerBook } from "../../core/agent/permissions";
 import type { ChatController } from "../../chat/ChatController";
 import { contentAt } from "../../chat/turnSnapshot";
 import { openFolder, openWithSystem, showInFolder } from "../../core/process/openWithSystem";
-import type { ConnectorsConfig } from "../connectors/config";
-import { Connectors } from "../connectors/Connectors";
+import { insteadOfNote } from "../connectors/base/Connectors";
+import { Connectors } from "../connectors/base/Connectors";
+import { SIGN_IN_CONNECTORS } from "../connectors/list";
+import { jobsConnector } from "../background/connector";
+import { designConnector } from "../design/connector";
+import { designNote } from "../design/guide";
+import { memoryConnector } from "../memory/connector";
+import { connector, type ConnectorsConfig } from "./connectorKit";
 import type { Background } from "../background/Background";
-import { APP_INSTRUCTIONS, artifactsNote, BACKGROUND_NOTE, connectorsNote, KIRO_PLACE, NO_FOLDER_NOTE } from "../instructions";
+import { APP_INSTRUCTIONS, BACKGROUND_NOTE, KIRO_PLACE, NO_FOLDER_NOTE } from "../instructions";
 import { createJail } from "../../core/agent/providers/pathJail";
 import { writeLevel } from "../../chat/permissionLevels";
 import { sessionDirectories } from "../serverChatHost/sessionSetup";
@@ -66,14 +72,16 @@ function setUp(folders: string[], chatId = "chat-1", answer?: string, scratch = 
     /** The workspace pages a deleted chat's tab was sent to. */
     const leftFor: string[] = [];
 
+    const memory = new Memory({ store: new MemoryStore(":memory:"), readChoices: () => memoryChoices });
+
     const server: HostServer = {
         store: new FileStore(path.join(temporaryFolder(), "state.json")),
         sessions: new AgentSessions(),
         answers: new AnswerBook(path.join(temporaryFolder(), "permissions.json")),
         workerPath: "unused",
         logPlace: "the log",
-        connectors: new Connectors({ folders: () => [], onSignIn: () => undefined, readConfig: () => ({}) }),
-        memory: new Memory({ store: new MemoryStore(":memory:"), readChoices: () => memoryChoices }),
+        connectors: new Connectors({ list: [...SIGN_IN_CONNECTORS, memoryConnector(memory), designConnector({ titles: () => new Map() })], folders: () => [], onSignIn: () => undefined, readConfig: () => ({ memory: { enabled: memoryChoices.access !== "off" } }) }),
+        memory,
         cliPath: "unused",
         chatProof: () => "unused",
         toPage: (_chat, message) => { sent.push(message); },
@@ -104,7 +112,7 @@ function setUp(folders: string[], chatId = "chat-1", answer?: string, scratch = 
 beforeEach(() => contentAtMock.mockReset());
 
 /** What chat-1 is told about designs. */
-const designs = (onlyPlace = false) => artifactsNote(eeshaPath("sessions", "chat-1-artifacts"), onlyPlace);
+const designs = (onlyPlace = false) => designNote(eeshaPath("sessions", "chat-1-artifacts"), onlyPlace);
 
 describe("the chat on screen deleted", () => {
 
@@ -801,6 +809,38 @@ describe("what a new session is told", () => {
         expect(setUp([temporaryFolder()]).host.systemInstructions("claude")).toBe(`${APP_INSTRUCTIONS}\n\n${designs()}`);
     });
 
+    it("says nothing of designs once they are off, and lets the AI write in the artifacts folder only where there is a design already", () => {
+
+        const work = temporaryFolder();
+        const { server } = setUp([work]);
+        let enabled = false;
+        const connectors = new Connectors({ list: [designConnector({ titles: () => new Map() })], folders: () => [], onSignIn: () => undefined, readConfig: () => ({ design: { enabled } }) });
+
+        const made = (chatId: string) => {
+
+            const host = new ServerChatHost({ ...server, connectors }, { folders: [work], scratch: false });
+
+            host.bind({ chatId, reveal: vi.fn() } as unknown as ChatController);
+
+            return host;
+        };
+
+        const folder = eeshaPath("sessions", "had-designs-artifacts");
+
+        fs.mkdirSync(folder, { recursive: true });
+        fs.writeFileSync(path.join(folder, "login.html"), "<p>hi</p>");
+
+        expect(made("no-designs").artifactsFolder()).toBeUndefined();
+        expect(made("had-designs").artifactsFolder()).toBe(folder);
+
+        for (const chatId of ["no-designs", "had-designs"])
+            expect(made(chatId).systemInstructions("claude"), chatId).toBe(APP_INSTRUCTIONS);
+
+        enabled = true;
+
+        expect(made("no-designs").artifactsFolder()).toBe(eeshaPath("sessions", "no-designs-artifacts"));
+    });
+
     it("puts Eesha Code's own text and the connectors line in front of system.md", () => {
 
         const work = temporaryFolder();
@@ -809,21 +849,25 @@ describe("what a new session is told", () => {
         fs.writeFileSync(path.join(work, ".eesha", "system.md"), "Be brief.");
 
         const { server } = setUp([work]);
-        const connectors = new Connectors({ folders: () => [], onSignIn: () => undefined, readConfig: () => ADO_CONNECTED });
+        const connectors = new Connectors({ list: SIGN_IN_CONNECTORS, folders: () => [], onSignIn: () => undefined, readConfig: () => ADO_CONNECTED });
         const host = new ServerChatHost({ ...server, connectors }, { folders: [work], scratch: false });
 
-        expect(host.systemInstructions("claude")).toBe(`${APP_INSTRUCTIONS}\n\n${connectorsNote(["ado"])}\n\nBe brief.`);
+        expect(host.systemInstructions("claude")).toBe(`${APP_INSTRUCTIONS}\n\n${insteadOfNote([connector("ado")])}\n\nBe brief.`);
     });
 
     it("says when to use background work only with it on, and never to an evaluation's variant", () => {
 
         const work = temporaryFolder();
         const { server } = setUp([work]);
-        const offered = (tools: unknown[]) => ({ tools: () => tools }) as unknown as Background;
+        const jobs = jobsConnector({ tools: () => [{ name: "job_start" }] } as unknown as Background);
+        const made = (enabled: boolean) => new ServerChatHost({
+            ...server,
+            connectors: new Connectors({ list: [jobs], folders: () => [], onSignIn: () => undefined, readConfig: () => ({ jobs: { enabled } }) })
+        }, { folders: [work], scratch: false });
 
-        const on = new ServerChatHost({ ...server, background: offered([{ name: "job_start" }]) }, { folders: [work], scratch: false });
-        const off = new ServerChatHost({ ...server, background: offered([]) }, { folders: [work], scratch: false });
-        const variant = new ServerChatHost({ ...server, background: offered([{ name: "job_start" }]) }, { folders: [work], scratch: false });
+        const on = made(true);
+        const off = made(false);
+        const variant = made(true);
 
         vi.spyOn(variant, "unattended").mockReturnValue(true);
 
@@ -907,15 +951,15 @@ describe("memory in a chat", () => {
 
         const work = temporaryFolder();
 
-        // Memory off: the connectors' own row, as before.
-        expect(await setUp([work]).host.searchPaths([], "")).toEqual([expect.objectContaining({ name: "connect", disabled: true })]);
+        // Memory off: only the designs.
+        expect(await setUp([work]).host.searchPaths([], "")).toEqual([{ name: "design", detail: "Designs" }]);
 
         const { host, server } = await inWorkspace(work);
 
         server.memory.store.add({ level: "global", owner: "", place: "", title: "Tabs", text: "Use tabs.", author: "person" });
 
-        // No connector is connected: memory is the only row.
-        expect(await host.searchPaths([], "")).toEqual([{ name: "memory", detail: "Saved memories" }]);
+        // Azure DevOps and GitHub are not connected.
+        expect(await host.searchPaths([], "")).toEqual([{ name: "memory", detail: "Saved memories" }, { name: "design", detail: "Designs" }]);
         expect(await host.searchPaths([], "ado")).toEqual([expect.objectContaining({ name: "connect", disabled: true })]);
 
         expect((await host.searchPaths(["memory"], "")).map(row => row.name)).toEqual(["global", "workspace", "folder"]);

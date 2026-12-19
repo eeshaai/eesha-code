@@ -82,7 +82,7 @@ Run `eesha doctor` to see which of these programs are on your machine, and how t
 5. `eesha restart` - stops it and starts it again; open tabs reconnect. While a session works or a background job runs, it asks first, the same as `eesha stop`. `--force` skips the question. `--open` also opens the page.
 6. `eesha run` - runs it in this terminal instead, logging there too. Ctrl+C stops it.
 7. `eesha doctor` - says which runtimes' programs are on this machine (see section 2), and whether `rg` is on PATH for the "@" file search.
-8. `eesha connect ado` or `eesha connect github` - connects a connector from the terminal (see 3.6). It signs you in through `az` or `gh` first if needed. If nothing is saved for that connector yet, it puts in reach what this folder's git remotes point to, with every source on Read.
+8. `eesha connect ado` or `eesha connect github` - connects a connector from the terminal (see 3.6). It signs you in through `az` or `gh` first if needed. It also turns the connector on when it was off. If nothing is saved for that connector yet, it puts in reach what this folder's git remotes point to, with every source on Read, and GitHub Projects off.
 9. `eesha --version` - prints the version.
 
 ### 3.1 The page
@@ -106,7 +106,7 @@ The page shows one session at a time. Each area has one job: the left shows wher
    1. How many turns, and since when.
    2. Tools - each tool the agent called and how many times, the tools turned off for this runtime, and a link to turn tools off in Settings › Runtimes.
    3. MCP servers - each server with connected, connecting, failed, needs sign-in or turned off, and its tool count. Kiro 3 sends this list. Claude and Copilot write their MCP status as a line in the log ("MCP: ado connected · github failed") instead; for them the section lists only the servers Eesha Code added itself and says the runtime does not report them.
-   4. Connectors - each connector, connected or not, its access (read, or read + write) and the account it is signed in as.
+   4. Connectors - each connector, on or off. For Azure DevOps and GitHub also its access (read, or read + write) and the account it is signed in as, or that it is not connected.
    5. Steering - the session's instruction files (`.eesha/system.md`, and `kiro.md` on a Kiro runtime only).
 
    The runtime, model and permission level are in the message box. Context, usage and folders are footer items.
@@ -364,17 +364,29 @@ On Kiro v3, a message you send while the agent works joins the running turn. The
 
 ### 3.6 Connectors
 
-Connectors let the agent read Azure DevOps and GitHub, and change them where you allow it. They belong to the whole machine, not to one folder or session. Open them in Settings › Connectors, or use `eesha connect` (section 3).
+A connector gives the agent's sessions something more to work with. There are six: **Azure DevOps**, **GitHub**, **Memory**, **Background jobs**, **Skills** and **Designs**. They belong to the whole machine, not to one folder or session. Open them in Settings › Connectors.
 
-1. **Sign in.** Each card has Sign in, which runs the program's own sign-in: `az login` for Azure DevOps, `gh auth login --web` for GitHub. The browser opens, and GitHub's one-time code shows on the card. If you are already signed in, the card says who. If the program is not installed, the card says how to install it. Install pages: [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) for Azure DevOps, [GitHub CLI](https://cli.github.com) for GitHub. Eesha Code never keeps a password; it asks `az` or `gh` for a short-lived token and keeps it in memory only.
+**Every connector has a switch, on or off.** One that is off adds no text and no tools to a new session. A session that is already running keeps the text it was given, but the connector's tools are refused at once. Your choices stay when you turn a connector off.
+
+1. **Azure DevOps and GitHub** start off. Turn one on, and its card shows what comes next: sign in, then connect. Sessions get it once it is on and connected. See Azure DevOps and GitHub below.
+2. **Memory** is on from the start. Its Settings button opens its choices. See Memory below.
+3. **Background jobs** is on from the start (3.12). Off: the agent cannot start jobs or set wakeups. Jobs already running and wakeups already set still finish, and your own schedules go on.
+4. **Skills** is on from the start (3.7). Off: the agent is told of no skills by Eesha Code. A runtime may still find skills by itself.
+5. **Designs** is on from the start (3.15).
+
+#### Azure DevOps and GitHub
+
+They let the agent read Azure DevOps and GitHub, and change them where you allow it. You can also connect them with `eesha connect` (section 3).
+
+1. **Sign in.** Once it is turned on, each card has Sign in, which runs the program's own sign-in: `az login` for Azure DevOps, `gh auth login --web` for GitHub. The browser opens, and GitHub's one-time code shows on the card. If you are already signed in, the card says who. If the program is not installed, the card says how to install it. Install pages: [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) for Azure DevOps, [GitHub CLI](https://cli.github.com) for GitHub. Eesha Code never keeps a password; it asks `az` or `gh` for a short-lived token and keeps it in memory only.
 2. **Connect (or Edit)** opens a window with two parts:
    1. **What is in reach.** It starts with what your folders' git remotes point to. Then GitHub lists your account and its organizations, each with its repos; tick an owner for all its repos, new ones too, or open it and tick only some. Azure DevOps lists each organization you belong to with its projects; ticking an organization ticks the projects it has now, not ones made later. You can add more by hand (`owner`, `owner/repo`, or `org/project`). Save needs at least one ticked.
    2. **Each source: Off, Read, or Read and write.** Azure DevOps: work items, saved queries, repos, pull requests, build pipelines, release pipelines, wiki and test plans. GitHub: repos, files and history, pull requests, issues, actions, releases, discussions and projects. Some are read only. GitHub Projects starts Off and needs `gh auth refresh -s read:project` first.
 3. **`>` in the message box** points the agent at one item, one level at a time: `>ado>workitems>12345`, `>github>owner/repo>pulls>12`. `mine` right after `>ado>` or `>github>` lists your own items (assigned to you, opened by you, to review). On send, each path adds one line for the agent with what it is, its title, state and link; the agent reads the rest with its tools. The thread folds those lines under "Also sent to the agent".
 4. **Every change asks you first,** in a window with Deny and Allow, whatever the permission level. The window names the project or repo the change goes to. A project or repo out of reach is refused without asking. With no tab showing the session, the change is refused.
-5. **Only sessions started after connecting** get the connector tools.
+5. **Only sessions started after connecting, or after turning it on,** get the connector tools.
 6. **Kept lists.** Lists of projects, repos, pipelines and the like are kept for a while in `cache/connectors.json`, so the `>` menu fills at once. When a kept list was used, the last row says how old it is and fetches it again when picked. The kept lists for a connector go after any change it makes, after a sign-in, and on Disconnect.
-7. **Disconnect** forgets the choices. The `az` or `gh` program stays signed in.
+7. **Disconnect** forgets the choices. The `az` or `gh` program stays signed in, and the switch stays on, so you can connect again. To stop for a while and keep the choices, use the switch.
 8. **What a session made.** Each session keeps a list of the new things its connector writes made: pull requests (GitHub and Azure DevOps), GitHub issues and releases, Azure DevOps work items, build runs and releases, and GitHub workflow runs. The footer's link icon shows the list (3.1).
    1. Updating an issue or a work item this session made marks it changed. Comments, votes, approvals, cancels and re-runs add nothing. A write that fails, or that you say no to, adds nothing.
    2. GitHub gives no id for a new workflow run, so its link is the workflow's page of runs. The AI gets this link too.
@@ -386,10 +398,10 @@ Memory is a connector too, with nothing to sign in to. It keeps short facts betw
 
 1. **Three levels.** A global memory goes to every session. A workspace memory goes only to sessions of that workspace. A folder memory goes to any session that has that folder. A folder is known by its path on disk.
 2. **What a session gets.** Every new session is told the titles of the memories it can use, and gets tools to list, search and read them, and to save, change and delete them. A session reaches only global, its own workspace and its own folders. A session with no folder reaches only global.
-3. **Settings › Connectors › Memory** has three choices:
-   1. What the agent may do: Off, Read, or Read and write. It starts on Read and write. Used from the next session start.
+3. **Settings › Connectors › Memory** has the on/off switch. Its Settings button opens three choices:
+   1. What the agent may do: Read, or Read and write. It starts on Read and write. Used from the next session start.
    2. Ask me before the agent saves, changes or deletes a memory. Off to start with: the agent does it and the session shows a short notice. On: a window with Deny and Allow, every time, and the change is refused when no tab shows the session.
-   3. Claude's own memory is off in Eesha Code's sessions. Claude Code keeps a memory of its own, and two memories would not agree. While Eesha Code's memory is on, a Claude session starts only when this is on. The first message to Claude asks you, once. It is turned off only for sessions Eesha Code starts; Claude Code in your terminal is not changed. Set Eesha Code's memory to Off and Claude's own is left as it is.
+   3. Claude's own memory is off in Eesha Code's sessions. Claude Code keeps a memory of its own, and two memories would not agree. While Eesha Code's memory is on, a Claude session starts only when this is on. The first message to Claude asks you, once. It is turned off only for sessions Eesha Code starts; Claude Code in your terminal is not changed. Turn Eesha Code's memory off and Claude's own is left as it is.
 4. **Settings › Memory** lists every memory in groups: Global, each workspace, each folder. Add a memory, Edit its text or move it to another level, or Delete it. A memory shows who wrote it: you, or an agent. "Folder moved…" on a folder group gives its memories to the folder it is now, after a move or a rename.
 5. **`>memory` in the message box** puts one memory into a message: `>memory>global>12`, `>memory>workspace>7`, `>memory>folder>3`. The number is the memory's id.
 6. **Where it is kept.** One database file, `memory.db`. Nothing is written into your folders, so git never sees a memory.
@@ -422,7 +434,7 @@ Memory is a connector too, with nothing to sign in to. It keeps short facts betw
    - **Working folders** - the folders where you keep your code, with Add a folder… and a remove button on each. See `workingFolders` in section 4.
    - **Server › Port** - used from the next start. The link changes with it. A port you type is saved when you leave the box or press Enter. "Pick a free port" puts a port nothing uses now in the box and saves it.
    - **settings.json** - the whole file as text, for everything else (MCP servers, your own ACP agents, env rules, settings per runtime). It is checked before it is saved; a file with a mistake is not saved, and the page says what is wrong. Revert and Save stay at the bottom of the window while the page scrolls. To edit the file in VS Code or Kiro instead: at every start Eesha Code puts `settings.schema.json` beside `~/.eesha/settings.json` and adds the line `"$schema": "./settings.schema.json"` to the file when it has no `$schema` line, so the editor completes keys and marks mistakes as you type.
-2. Connectors - Azure DevOps and GitHub for the agent to read (and write, if you choose), and what the agent may do with the memory (see 3.6).
+2. Connectors - turn each one on or off: Azure DevOps, GitHub, Memory, Background jobs, Skills and Designs, with the settings of the ones that have some (see 3.6).
 3. Memory - every saved memory, to add, edit, move and delete (see 3.6). The memories are not in `settings.json`.
 4. Runtimes - one row per runtime, with everything set for it:
    - Its name, a "Built in" or "Yours" tag, and whether its program was found (the same check as `eesha doctor`): a green dot and the path shortened (hover to see all of it), or a grey dot and "Not found on this machine". Runtimes not found are listed last, faded.
@@ -656,9 +668,11 @@ File explorer is a page of its own, at `/explorer`, to read any folder's code wi
    3. A click beside every link shows for a moment where the links are. A link to a page that is not there yet says so.
    4. Back shows the page as you left it, with what you typed. What you type on one page does not go to the next.
 6. The designs of a session are in `~/.eesha/sessions/<session id>-artifacts/`, beside the session's own file, never in your repository. The AI reads and changes files there without asking, at every permission level. Everything else asks as before, and so does a shell command that touches that folder. Copy a design into your repository yourself, or ask the AI to.
-7. The **<>** button shows the design's code.
-8. A design runs in a closed frame. It cannot reach Eesha Code, your files or the network, so it has no pictures or fonts from the web.
-9. Delete a session, and its designs and their versions move to `~/.eesha/trash`. The Evaluator's variants make no designs, and a side chat can only read them.
+7. **`>design` in the message box** sends the agent to a design: `>design>login-page` for one of this session, `>design>foyb2n>cart` for one of another session in the same workspace. `foyb2n` is the end of that session's id; the list shows its title beside it. The agent can read those designs, and changes only the ones of its own session. A session in no workspace sees only its own.
+8. **Turned off** (Settings › Connectors, see 3.6): a new session is told nothing about designs and gets no design tools. Designs you already have stay, with their versions, the Design tab and your changes by hand. A session that already has designs can still change them, so your comments still work.
+9. The **<>** button shows the design's code.
+10. A design runs in a closed frame. It cannot reach Eesha Code, your files or the network, so it has no pictures or fonts from the web.
+11. Delete a session, and its designs and their versions move to `~/.eesha/trash`. The Evaluator's variants make no designs, and a side chat can only read them.
 
 ### 3.16 Hooks
 
@@ -679,7 +693,7 @@ A hook is your own shell command that Eesha Code runs at a set moment. Hooks bel
 2. **The fields.**
    1. `on` - the moment: `beforeTool` (before the agent uses a tool), `afterTool` (after a tool call finishes), `turnEnd` (a turn ends) or `asked` (the agent asks you something).
    2. `run` - the command. It runs through the system shell, in the session's working folder.
-   3. `what` - only for `beforeTool` and `afterTool`: which kinds of tool call wake the hook: `command`, `edit`, `read`, `mcp`, `web`, `tool`, `unknown`. Left out means every kind except the agent's own housekeeping.
+   3. `what` - only for `beforeTool` and `afterTool`: which kinds of tool call wake the hook: `command`, `edit`, `read`, `mcp`, `web`, `tool`, `unknown`. Left out means every kind except the agent's own housekeeping. Eesha Code's own tools, the connectors' ones too (3.6), count as housekeeping: no hook runs for them.
    4. `timeout` - seconds, from more than 0 up to 600. 30 when not set.
 3. **What the hook gets.** One line of JSON on its input: the moment, the session's id, title, workspace and folder, and the runtime. `beforeTool` and `afterTool` add the tool call (its kind, the command, the paths, the MCP server and tool, the URL), in the same shape on every runtime. `afterTool` and `turnEnd` add `outcome` (`done` or `failed`). `asked` adds the question's `text`.
 4. **What its exit code means.**
@@ -724,8 +738,8 @@ Everything is in `~/.eesha/`. Settings are read only from here, never from a fol
    3. `fontSize` - the text size in px, a whole number from 11 to 24 (16 when not set). A theme or text size changed on the settings page shows at once; one changed by editing the file shows on the next start.
    4. `workingFolders` - full paths of the folders where you keep your code (Settings › General › Working folders). The folder browser shows them beside the drives. It also lists, under "Git repos", each working folder that is a git repo and each folder right inside one that is, the most recent git activity first. A repo you used before shows only under "Used before". The workspace window's folder list shows these repos after the folders used before.
    5. `runtimes.<id>.toolsOff` - the runtime's own tools to take away (Settings › Runtimes › Denied tools).
-   6. `connectors` - what each connector may reach and do (Settings › Connectors). A connector with no entry is not connected. Sign-in is never kept here; it stays in `az` and `gh`.
-   7. `memory` - the three memory choices (Settings › Connectors › Memory, see 3.6): `access` is `"off"`, `"read"` or `"write"`; `askOnSave` and `claudeMemoryOff` are `true` or `false`. With no entry, memory is on with `"write"` and both others are `false`.
+   6. `connectors` - what each connector may reach and do (Settings › Connectors). Azure DevOps and GitHub with no entry are not connected. `"enabled": false` turns one off and keeps its other choices; `"enabled": true` alone means turned on but not connected yet; `jobs`, `skills` and `design` have only that. Sign-in is never kept here; it stays in `az` and `gh`.
+   7. `memory` - the three memory choices (Settings › Connectors › Memory, see 3.6): `access` is `"off"`, `"read"` or `"write"`; `askOnSave` and `claudeMemoryOff` are `true` or `false`. `"enabled": false` turns memory off and keeps the others. With no entry, memory is on with `"write"` and both others are `false`.
    8. `askBeforeWakeups` - `true` asks you before each wakeup the agent sets (3.12). `false` when not set: it is set with no question.
    9. `windows` - `"app"` (the default) or `"tab"`: where Eesha Code's pages open (Settings › General › Open pages in).
    10. `hooks` - outside the `eesha` block: your hooks (3.16).

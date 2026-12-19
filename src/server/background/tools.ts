@@ -1,4 +1,4 @@
-import { schema, text, ToolError, whole } from "../connectors/tools";
+import { schema, text, ToolError, whole } from "../connectors/base/toolInput";
 import { CHAIN_LIMIT, END_LINES, JOBS_PER_CHAT, WAKEUPS_PER_CHAT, type Background, type BackgroundCaller, type BackgroundTool } from "./Background";
 import { cancelWakeup, listWakeups, setWakeup } from "./wakeups";
 import { jobOutput, listJobs, startJob, stopJob } from "./jobs";

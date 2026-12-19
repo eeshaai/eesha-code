@@ -8,9 +8,7 @@ import { logger } from "../../core/logging/logger";
 import { PluginHost } from "../../core/plugins/PluginHost";
 import { buildRegistry } from "../../plugins";
 import type { FileMatch, PathMatch } from "../../shared/composeFiles";
-import { pathsIn } from "../connectors/Connectors";
 import { CONNECTORS_SERVER_NAME, connectorsServer } from "../connectors/mcpBridge";
-import { MEMORY_PATH } from "../memory/Memory";
 import { SPEC_PATH } from "../../shared/specPaths";
 import { readServerSettings } from "../settings";
 import { searchFolders } from "../folders";
@@ -123,23 +121,12 @@ export function hostServers(chatHost: ServerChatHost): Record<string, unknown> {
     if (!chatHost.chat)
         return {};
 
-    const servers: Record<string, unknown> = {};
+    const { chatId } = chatHost.chat;
 
-    // One server for all of them: the connectors' tools, the memory's,
-    // the background ones and skill_read.
-    if (chatHost.server.connectors.connected() || chatHost.ownMemory() || chatHost.server.background?.tools().length || ownSkills(chatHost))
-        servers[CONNECTORS_SERVER_NAME] = connectorsServer(chatHost.server.cliPath, chatHost.chat.chatId, chatHost.server.chatProof(chatHost.chat.chatId));
-
-    return servers;
-}
-
-/**
- * Whether this session gets the skill_read tool: there is at least
- * one skill in its folders or the home folder.
- */
-export function ownSkills(chatHost: ServerChatHost): boolean {
-
-    return !!chatHost.server.skills && chatHost.server.skills.any(chatHost.memoryPlace().folders);
+    // One server for every connector's tools.
+    return chatHost.server.connectors.serves(chatHost.session())
+        ? { [CONNECTORS_SERVER_NAME]: connectorsServer(chatHost.server.cliPath, chatId, chatHost.server.chatProof(chatId)) }
+        : {};
 }
 
 /**
@@ -158,68 +145,29 @@ export function workItemLink(chatHost: ServerChatHost): WorkspaceLink | undefine
 /** The rows for a `>` path being typed - see `Connectors.search`. */
 export async function searchPaths(chatHost: ServerChatHost, path: readonly string[], query: string, refresh?: boolean): Promise<PathMatch[]> {
 
-    const memory = chatHost.server.memory;
-
-    // `>memory>...`: the saved memories this session can use.
-    if (path[0]?.toLowerCase() === MEMORY_PATH)
-        return memory.search(path.slice(1), query, chatHost.memoryPlace());
-
     // `>spec>...`: the specs of this session's workspace.
     if (path[0]?.toLowerCase() === SPEC_PATH)
         return await chatHost.server.specPaths?.(chatHost.workspaceId, path, query) ?? [];
 
     const link = workItemLink(chatHost);
-    const rows = await chatHost.server.connectors.search(path, query, { ...(refresh ? { refresh } : {}), ...(link ? { link } : {}) });
+    const rows = await chatHost.server.connectors.search(path, query, { session: chatHost.session(), ...(refresh ? { refresh } : {}), ...(link ? { link } : {}) });
 
     if (path.length)
         return rows;
 
-    // The first level: memory beside the connectors. With no
+    // The first level: specs beside the connectors. With no
     // connector, their "connect one" row gives way to it.
-    const own = [...memory.rootRow(query), ...await chatHost.server.specPaths?.(chatHost.workspaceId, [], query) ?? []];
+    const specs = await chatHost.server.specPaths?.(chatHost.workspaceId, [], query) ?? [];
 
-    return own.length ? [...rows.filter(row => !row.disabled), ...own] : rows;
+    return specs.length ? [...rows.filter(row => !row.disabled), ...specs] : rows;
 }
 
-/**
- * One line per `>` path in a message - see `Connectors.references`.
- * A `>memory>level>id` path is read here: it is this session's own.
- */
-export async function pathReferences(chatHost: ServerChatHost, text: string): Promise<{ lines: string[]; note?: string }> {
+/** One line per `>` path in a message - see `Connectors.references`. */
+export function pathReferences(chatHost: ServerChatHost, text: string): Promise<{ lines: string[]; note?: string }> {
 
-    const found = await chatHost.server.connectors.references(text);
-    const lines = [...found.lines];
-    const problems: string[] = [];
-
-    for (const path of pathsIn(text)) {
-
-        // `>spec>name>design`: the document's path, for the agent to read.
-        if (path[0]?.toLowerCase() === SPEC_PATH) {
-
-            const one = await chatHost.server.specReference?.(chatHost.workspaceId, path);
-
-            if (one?.line)
-                lines.push(one.line);
-            else if (one?.problem)
-                problems.push(`>${path.join(">")}: ${one.problem}`);
-
-            continue;
-        }
-
-        if (path[0]?.toLowerCase() !== MEMORY_PATH)
-            continue;
-
-        const one = chatHost.server.memory.reference(path.slice(1), chatHost.memoryPlace());
-
-        if (one.line)
-            lines.push(one.line);
-        else if (one.problem)
-            problems.push(`>${path.join(">")}: ${one.problem}`);
-    }
-
-    const note = [found.note, problems.length ? `Sent as plain text - ${problems.join("; ")}.` : undefined].filter(Boolean).join(" ");
-
-    return { lines, ...(note ? { note } : {}) };
+    // `>spec>name>design`: the document's path, for the agent to read.
+    return chatHost.server.connectors.references(text, chatHost.session(), async path =>
+        path[0]?.toLowerCase() === SPEC_PATH ? chatHost.server.specReference?.(chatHost.workspaceId, path) : undefined);
 }
 
 /** Over every folder of the chat, not only the working one. */

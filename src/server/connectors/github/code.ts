@@ -1,10 +1,10 @@
-import type { PathMatch } from "../../shared/composeFiles";
-import { pathKey, pathName } from "./config";
+import type { PathMatch } from "../../../shared/composeFiles";
+import { pathKey, pathName } from "../base/names";
 import {
     API, enc, ghTool as tool, matches, orMissing, reachQualifiers, REPO_INPUT, repoApi, repoFor, repoIn, repoInReach, repoLevel, repoRows,
     type GithubContext, type GithubSourceModule
-} from "./githubBase";
-import { capped, count, schema, text, ToolError, whole } from "./tools";
+} from "./base";
+import { capped, count, schema, said, text, ToolError, whole } from "../base/toolInput";
 
 /*
  * GitHub code: files and history (read only - the agent changes code
@@ -514,6 +514,10 @@ const GITHUB_ACTIONS: GithubSourceModule = {
 
         tool("actions", true, {
             name: "gh_run_workflow",
+            makes: {
+                kind: "workflowRun",
+                title: (_input, result) => said(result.workflow) && `${said(result.workflow)}${said(result.ref) ? ` on ${said(result.ref)}` : ""}`
+            },
             description: "Start a GitHub Actions workflow that has a workflow_dispatch trigger, on a branch or tag, with its inputs. The person is asked first.",
             inputSchema: schema({
                 repo: REPO_INPUT,
@@ -707,6 +711,7 @@ const GITHUB_RELEASES: GithubSourceModule = {
 
         tool("releases", true, {
             name: "gh_create_release",
+            makes: { kind: "release", title: (input, result) => said(result.name) ?? said(result.tag) ?? said(input.tag) },
             description: "Make a GitHub release - a draft by default, which nobody sees until it is published on GitHub. The tag is made from target when it does not exist. The person is asked first.",
             inputSchema: schema({
                 repo: REPO_INPUT,

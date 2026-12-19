@@ -2,10 +2,9 @@ import * as http from "http";
 import * as path from "path";
 
 import { logger } from "../../core/logging/logger";
-import { CONNECTOR_IDS, type ConnectorId } from "../connectors/config";
+import type { Session } from "../connectors/base/connector";
+import { joined } from "../connectors/base/names";
 import { checkMemoryChange, saveMemoryChoices } from "../memory/config";
-import { MEMORY_TOOL_PREFIX, type SessionPlace } from "../memory/Memory";
-import { SKILL_TOOL_NAME } from "../skills/Skills";
 import { eeshaPath, readJson } from "../paths";
 import { API, SettingsChange, type UpgradedView } from "../protocol";
 import { recordMade } from "../sessionMade";
@@ -24,9 +23,9 @@ import { readJsonBody, sendJson } from "./replies";
  */
 
 /**
- * The connector tools for `eesha mcp --chat <id>`: the
- * list the choices allow, and one call. A write is asked in the tab
- * showing that session; with no tab, it is refused.
+ * The connectors' tools for `eesha mcp --chat <id>`: the
+ * list that session gets, and one call. A question is asked in the tab
+ * showing that session; with no tab, the answer is no.
  */
 export async function connectorControl(server: EeshaServer, request: http.IncomingMessage, response: http.ServerResponse, route: string): Promise<void> {
 
@@ -41,9 +40,17 @@ export async function connectorControl(server: EeshaServer, request: http.Incomi
         return sendJson(response, 400, { problem: (error as Error).message });
     }
 
-    // The memory tools and the background ones sit on the same server as the connectors' tools.
+    const chatId = typeof body.chat === "string" ? body.chat : undefined;
+    const entry = chatId ? [...server.chats].find(one => one.controller.chatId === chatId) : undefined;
+
+    // A spec's phase: asked in the tab showing the spec. With no
+    // such tab it is refused, as for a chat.
+    const specView = !entry && chatId ? server.sdd.viewOf(chatId) : undefined;
+    const specPlace = !entry && chatId ? server.sdd.memoryPlaceOf(chatId) : undefined;
+    const session: Session | undefined = entry ? entry.host.session() : chatId && specPlace ? { chatId, spec: true, place: specPlace } : undefined;
+
     if (route === "/control/connectors/tools")
-        return sendJson(response, 200, { tools: [...server.connectors.tools(), ...server.memory.tools(), ...server.background.tools(), ...server.skills.tools()] });
+        return sendJson(response, 200, { tools: server.connectors.tools(session) });
 
     if (route !== "/control/connectors/call")
         return sendJson(response, 404, { problem: "Not found." });
@@ -51,117 +58,48 @@ export async function connectorControl(server: EeshaServer, request: http.Incomi
     if (typeof body.name !== "string")
         return sendJson(response, 400, { problem: "Send the tool's name." });
 
-    const chatId = typeof body.chat === "string" ? body.chat : undefined;
-
     // Only the `eesha mcp` started for that session carries its proof, so
     // one session cannot act as another (chatProof in security.ts).
     if (chatId !== undefined && !isChatProof(body.proof, server.options.key, chatId))
         return sendJson(response, 200, { text: "Refused: this call does not come from the session it names.", isError: true });
 
-    const entry = chatId ? [...server.chats].find(one => one.controller.chatId === chatId) : undefined;
+    const { made, ...answer } = await server.connectors.call(body.name, body.arguments, {
+        ...(session ? { session } : {}),
 
-    // A spec's phase: asked in the tab showing the spec. With no
-    // such tab it is refused, as for a chat.
-    const specView = !entry && chatId ? server.sdd.viewOf(chatId) : undefined;
+        ask: async ({ title, ...question }) => {
 
-    // A variant of an evaluation: nobody is asked, so every change is refused.
-    const unattended = entry?.host.unattended() === true;
+            // A side chat only reads, and nobody is there to answer for a variant.
+            if (session?.readOnly || session?.unattended)
+                return false;
 
-    // A side chat: it only reads, so a change is refused with no card.
-    const readOnly = entry?.host.readOnly() === true;
+            const prompt = { kind: "write" as const, title: title ?? question.connector, ...question };
 
-    let refused = false;
+            if (specView)
+                return await server.askTab(specView, prompt) === "allow";
 
-    const ask = async (question: { connector: string; tool: string; text: string }): Promise<boolean> => {
+            return !!entry?.tab && await server.ask(entry.controller, prompt) === "allow";
+        },
 
-        if (readOnly) {
+        note: text => {
 
-            refused = true;
+            if (entry)
+                server.toPage(entry.controller, { type: "eesha.note", text });
+            else if (specView)
+                server.toTab(specView, { type: "eesha.note", text });
+        },
 
-            return false;
-        }
-
-        if (unattended)
-            return false;
-
-        if (specView)
-            return await server.askTab(specView, { kind: "write", ...question }) === "allow";
-
-        if (!entry?.tab)
-            return false;
-
-        return await server.ask(entry.controller, { kind: "write", ...question }) === "allow";
-    };
-
-    // Wakeups and jobs: only a chat's own session, never a spec page's.
-    if (server.background.owns(body.name)) {
-
-        if (!entry || !chatId)
-            return sendJson(response, 200, { text: "This session is not open in Eesha Code any more, so it cannot set wakeups or start jobs.", isError: true });
-
-        if (readOnly)
-            return sendJson(response, 200, { text: "Refused: a side chat cannot set wakeups or start jobs.", isError: true });
-
-        const provider = entry.controller.held()?.provider;
-
-        return sendJson(response, 200, await server.background.call(body.name, body.arguments, {
-            chatId,
-            unattended,
-            ask: async question => entry.tab ? await server.ask(entry.controller, { kind: "write", ...question }) === "allow" : false,
+        ...(entry ? {
             folders: () => entry.host.folders(),
-            checkCommand: (command, folder) => provider
-                ? entry.host.checkCommand(provider, command, folder)
-                : { verdict: "deny", reason: "This chat has no runtime open to check the command for." }
-        }));
-    }
+            checkCommand: (command, folder) => {
 
-    if (body.name === SKILL_TOOL_NAME) {
+                const provider = entry.controller.held()?.provider;
 
-        // The same folders the session's memory reaches: none in a scratch folder.
-        const place: SessionPlace | undefined = entry ? entry.host.memoryPlace() : chatId ? server.sdd.memoryPlaceOf(chatId) : undefined;
-
-        if (!place)
-            return sendJson(response, 200, { text: "This session is not open in Eesha Code any more, so its skills cannot be read.", isError: true });
-
-        return sendJson(response, 200, server.skills.call(body.arguments, place.folders));
-    }
-
-    if (body.name.startsWith(MEMORY_TOOL_PREFIX)) {
-
-        // What the session can reach: a chat's own workspace and folders,
-        // or the workspace a spec's phase runs in.
-        const place: SessionPlace | undefined = entry ? entry.host.memoryPlace() : chatId ? server.sdd.memoryPlaceOf(chatId) : undefined;
-
-        if (!place)
-            return sendJson(response, 200, { text: "This session is not open in Eesha Code any more, so its memory cannot be reached.", isError: true });
-
-        // A Claude variant that runs on Claude's own memory has none of ours.
-        if (unattended && entry && !entry.host.ownMemory())
-            return sendJson(response, 200, { text: "Refused: Eesha Code's memory is off for this variant. It runs with Claude's own memory.", isError: true });
-
-        if (readOnly && server.memory.writes(body.name))
-            return sendJson(response, 200, { text: "Refused: a side chat can read the memory but not change it.", isError: true });
-
-        // Without this a save would go through when the person chose not to be asked.
-        if (unattended && server.memory.writes(body.name))
-            return sendJson(response, 200, { text: "Refused: this session is a variant of an evaluation. It can read the memory but not change it.", isError: true });
-
-        return sendJson(response, 200, await server.memory.call(body.name, body.arguments, place, {
-            ask,
-            note: text => {
-
-                if (entry)
-                    server.toPage(entry.controller, { type: "eesha.note", text });
-                else if (specView)
-                    server.toTab(specView, { type: "eesha.note", text });
+                return provider
+                    ? entry.host.checkCommand(provider, command, folder)
+                    : { verdict: "deny", reason: "This chat has no runtime open to check the command for." };
             }
-        }));
-    }
-
-    const { made, ...answer } = await server.connectors.call(body.name, body.arguments, ask);
-
-    if (refused)
-        return sendJson(response, 200, { text: "Refused: a side chat only reads. It cannot change anything through a connector.", isError: true });
+        } : {})
+    });
 
     // A new pull request, issue, build run...: into the session's list, and the footer is drawn again.
     if (made && chatId && recordMade(chatId, made))
@@ -170,7 +108,7 @@ export async function connectorControl(server: EeshaServer, request: http.Incomi
     sendJson(response, 200, answer);
 }
 
-/** The Memory section of Settings, and the memory row of its Connectors section. */
+/** The Memory section of Settings, and Memory's window in its Connectors section. */
 export async function memoryApi(server: EeshaServer, response: http.ServerResponse, route: string, body: Record<string, unknown>): Promise<void> {
 
     const workspaces = readWorkspaces(server.store);
@@ -202,36 +140,41 @@ export async function memoryApi(server: EeshaServer, response: http.ServerRespon
 /** The Connectors page. */
 export async function connectorApi(server: EeshaServer, response: http.ServerResponse, route: string, body: Record<string, unknown>): Promise<void> {
 
+    const { connectors } = server;
+
     if (route === API.connectors)
-        return sendJson(response, 200, { cards: await server.connectors.cards() });
+        return sendJson(response, 200, { cards: await connectors.cards({ kept: body.kept === true, quick: body.quick === true }) });
 
-    const id = body.id as ConnectorId;
+    const { id } = body;
 
-    if (!CONNECTOR_IDS.includes(id))
-        return sendJson(response, 400, { problem: "Say which connector: ado or github." });
+    if (!connectors.has(id))
+        return sendJson(response, 400, { problem: `Say which connector: ${joined(connectors.ids())}.` });
 
     if (route === API.connectorSignIn) {
 
         if (body.stop === true) {
 
-            server.connectors.stopSignIn(id);
+            connectors.stopSignIn(id);
 
             return sendJson(response, 200, { ok: true });
         }
 
-        const started = server.connectors.signIn(id);
+        const started = connectors.signIn(id);
 
         return sendJson(response, "problem" in started ? 409 : 200, started);
     }
 
     const result = route === API.connectorSave
-        ? await server.connectors.save(id, body.config)
-        : await server.connectors.remove(id);
+        ? await connectors.save(id, body.config)
+        : route === API.connectorTurn
+            ? await connectors.turn(id, body.on === true)
+            : await connectors.remove(id);
 
     if ("problem" in result)
         return sendJson(response, 400, result);
 
-    return sendJson(response, 200, { cards: await server.connectors.cards() });
+    // The cards can wait for az and gh. A switch and Disconnect should show at once.
+    return sendJson(response, 200, route !== API.connectorSave ? result : { cards: await connectors.cards({ kept: true }) });
 }
 
 /** The settings page requests. EeshaServer's request switch sends them here. */
@@ -240,7 +183,7 @@ export async function settingsRoutes(server: EeshaServer, response: http.ServerR
     switch (route) {
 
         case API.settings:
-            return sendJson(response, 200, await settingsView(server.port, scratchInUse(server)));
+            return sendJson(response, 200, await settingsView(server.port, scratchInUse(server), server.connectors.searchWords()));
 
         case API.freePort:
             return sendJson(response, 200, { port: await freePort() });
@@ -282,20 +225,20 @@ export async function settingsRoutes(server: EeshaServer, response: http.ServerR
 
             settingsWritten(server);
 
-            return sendJson(response, 200, await settingsView(server.port, scratchInUse(server)));
+            return sendJson(response, 200, await settingsView(server.port, scratchInUse(server), server.connectors.searchWords()));
         }
 
         case API.emptyTrash:
 
             emptyTrash();
 
-            return sendJson(response, 200, await settingsView(server.port, scratchInUse(server)));
+            return sendJson(response, 200, await settingsView(server.port, scratchInUse(server), server.connectors.searchWords()));
 
         case API.removeScratch:
 
             removeOrphanScratch(scratchInUse(server));
 
-            return sendJson(response, 200, await settingsView(server.port, scratchInUse(server)));
+            return sendJson(response, 200, await settingsView(server.port, scratchInUse(server), server.connectors.searchWords()));
 
         case API.updateCheck:
             return sendJson(response, 200, await checkForUpdate());

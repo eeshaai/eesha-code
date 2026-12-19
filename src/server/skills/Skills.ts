@@ -1,7 +1,7 @@
 import * as os from "os";
 
 import { logger } from "../../core/logging/logger";
-import { schema, text, ToolError } from "../connectors/tools";
+import { schema, text, ToolError } from "../connectors/base/toolInput";
 import { findSkills, readSkillFile, type Skill, skillFiles } from "./skillFolders";
 
 /*

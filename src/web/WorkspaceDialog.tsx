@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 
 import { runtimeLabel } from "../view/ChatView";
 import { Button, Checkbox, Input, Modal, Select, Textarea, UiIcon } from "../view/ui";
-import { AiOptions, ALIAS_LIMIT, API, branchNameFor, Workspace, WorkspaceLink, type WorktreeOffer, worktreeOpen } from "../server/protocol";
+import { linkTag, AiOptions, ALIAS_LIMIT, API, branchNameFor, Workspace, WorkspaceLink, type WorktreeOffer, worktreeOpen } from "../server/protocol";
 import ConnectorPick from "./ConnectorPick";
 import { bridge } from "./bridge";
 import { forgetShells } from "./CommandBlock";
@@ -155,11 +155,9 @@ export default function WorkspaceDialog({ editing, editKey, next, onClose, onAdd
         ? options?.models[listRuntime]?.find(one => one.id === model)?.efforts
         : undefined;
 
-    // Where the work item list can start, for the connectors set up: your
+    // Where the work item list can start, for the connectors that are on: your
     // own items first, then the whole connector.
-    const pickFrom = useMemo(() => (options?.connectors ?? []).flatMap(id => id === "ado"
-        ? [{ id: "ado>mine>workitems", label: "My Azure DevOps work items" }, { id: "ado", label: "All of Azure DevOps" }]
-        : [{ id: "github>mine>issues", label: "My GitHub issues" }, { id: "github", label: "All of GitHub" }]), [options]);
+    const pickFrom = useMemo(() => (options?.connectors ?? []).flatMap(one => one.pick.map(from => ({ id: from.path.join(">"), label: from.label }))), [options]);
 
     const [from, setFrom] = useState<string | undefined>();
     const fromRoot = from ?? pickFrom[0]?.id;
@@ -369,7 +367,7 @@ export default function WorkspaceDialog({ editing, editKey, next, onClose, onAdd
                     {link
                         ? (
                             <div className="eesha-ws-folder eesha-ws-item">
-                                <span className="eesha-ws-tag">{link.kind === "workitem" ? `ADO ${link.id}` : link.id}</span>
+                                <span className="eesha-ws-tag">{linkTag(link)}</span>
                                 <span className="eesha-ws-item-title" title={link.title}>{link.title}</span>
                                 {pickFrom.length
                                     ? <Button size="xs" fill="ghost" variant="secondary" aria-expanded={picking} onClick={() => setPicking(open => !open)}>{picking ? "Hide" : "Change"}</Button>

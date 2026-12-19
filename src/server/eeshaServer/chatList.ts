@@ -142,7 +142,7 @@ export async function chatListRoutes(server: EeshaServer, response: http.ServerR
 
             const info: SessionInfo = {
                 instructionFiles,
-                sentServers: server.connectors.connected() || server.memory.on() || entry.host.ownSkills() ? [CONNECTORS_SERVER_NAME] : []
+                sentServers: server.connectors.serves(entry.host.session()) ? [CONNECTORS_SERVER_NAME] : []
             };
 
             return sendJson(response, 200, info);
@@ -363,7 +363,7 @@ export async function aiOptions(server: EeshaServer): Promise<AiOptions> {
     const modes = Object.fromEntries(Object.entries(choice.modes ?? {}).map(([runtime, list]) =>
         [runtime, list.modes.map(mode => ({ id: mode.id, ...(mode.name ? { name: mode.name } : {}) }))]));
 
-    return { runtimes: choice.providers, ...(defaultRuntime ? { defaultRuntime } : {}), models, ...(Object.keys(modes).length ? { modes } : {}), levels, connectors: server.connectors.connectedIds() };
+    return { runtimes: choice.providers, ...(defaultRuntime ? { defaultRuntime } : {}), models, ...(Object.keys(modes).length ? { modes } : {}), levels, connectors: server.connectors.linkPicks() };
 }
 
 /** The names given to folders: folder key to alias. */

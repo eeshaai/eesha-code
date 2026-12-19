@@ -3,8 +3,8 @@ import "./homeGuard";
 
 import { describe, expect, it } from "vitest";
 
-import { madeBy } from "../connectors/made";
 import { readMade, recordMade, removeMade } from "../sessionMade";
+import { madeBy } from "./connectorKit";
 
 /*
  * The session's list of what its connector writes made: which writes

@@ -1,4 +1,4 @@
-import { text, ToolError } from "../connectors/tools";
+import { text, ToolError } from "../connectors/base/toolInput";
 import { type Wakeup } from "./backgroundStore";
 import { dueRun, nextRun } from "./repeat";
 import { CHAIN_LIMIT, LATE_MS, LONGEST_TIMER_MS, MAX_DELAY_MS, MIN_DELAY_MS, RETRY_MS, TEXT_LIMIT, type Background, type BackgroundCaller } from "./Background";

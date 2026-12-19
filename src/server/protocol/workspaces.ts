@@ -1,4 +1,3 @@
-import type { ConnectorId } from "./connectors";
 import { folderKey, type ChatRow } from "./chats";
 
 /*
@@ -282,10 +281,11 @@ export interface WorktreeView {
 /** A workspace's work item or issue - see `Workspace.link`. */
 export interface WorkspaceLink {
 
-    connector: ConnectorId;
+    /** The connector's id. */
+    connector: string;
 
-    /** An ADO work item, or a GitHub issue. */
-    kind: "workitem" | "issue";
+    /** What it is: "workitem" or "issue". */
+    kind: string;
 
     /** How it is named: the work item's number, or the issue as owner/repo#12. */
     id: string;
@@ -298,6 +298,18 @@ export interface WorkspaceLink {
 
     /** Its page on the web. */
     url?: string;
+}
+
+/** What a linked item is called: "work item" for the kind saved as "workitem". Any other kind is its own word. */
+export function linkWord(link: Pick<WorkspaceLink, "kind">): string {
+
+    return link.kind === "workitem" ? "work item" : link.kind;
+}
+
+/** A linked item in a few letters: "ADO 12345" for a number alone, else its own id, like "octocat/hello#4". */
+export function linkTag(link: Pick<WorkspaceLink, "connector" | "id">): string {
+
+    return /^\d+$/.test(link.id) ? `${link.connector.toUpperCase()} ${link.id}` : link.id;
 }
 
 /**

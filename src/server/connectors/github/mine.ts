@@ -1,8 +1,8 @@
-import type { PathMatch } from "../../shared/composeFiles";
-import type { GithubSource } from "./config";
-import { API, enc, matches, numberName, reachQualifiers, repoInReach, type GithubContext } from "./githubBase";
-import { searchDiscussions } from "./githubWork";
-import type { ItemReference } from "./tools";
+import type { PathMatch } from "../../../shared/composeFiles";
+import type { GithubSource } from "./choices";
+import { API, enc, matches, numberName, reachQualifiers, repoInReach, type GithubContext } from "./base";
+import { searchDiscussions } from "./work";
+import type { ItemReference } from "./base";
 
 /*
  * `>github>mine>`: the person's own open pull requests, issues and

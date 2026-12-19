@@ -296,6 +296,14 @@ export interface AcpExtension {
     toolName?(toolCall: AcpPermissionToolCall | undefined, request?: unknown): string | undefined;
 
     /**
+     * The MCP server whose tool a permission request is about, from the
+     * runtime's own data on the request. Only for a runtime whose title
+     * is not "mcp__server__tool". Used to let Eesha Code's own connector
+     * tools run without a card, as on the other runtimes.
+     */
+    mcpServer?(request: unknown): string | undefined;
+
+    /**
      * How this runtime marks the lines its sub agents send in the main
      * session (Kiro's `agentSubtaskId`, claude-agent-acp's
      * `parentToolUseId`). With it, the chat shows a sub agent's text and

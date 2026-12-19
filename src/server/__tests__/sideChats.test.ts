@@ -15,7 +15,9 @@ import { type KiroMessage, turnEndOf } from "../../core/agent/providers/kiroSess
 import { eventsRoot } from "../../core/events/eventFile";
 import type { RunEvent } from "../../core/events/runEvents";
 import type { ChatController } from "../../chat/ChatController";
-import { Connectors } from "../connectors/Connectors";
+import { Connectors } from "../connectors/base/Connectors";
+import { SIGN_IN_CONNECTORS } from "../connectors/list";
+import { memoryConnector } from "../memory/connector";
 import { sideMessage } from "../eeshaServer/sideRoutes";
 import { FileStore } from "../fileStore";
 import { Memory } from "../memory/Memory";
@@ -127,12 +129,14 @@ describe("a side chat's host", () => {
         const folder = temporaryFolder();
         const changed: string[] = [];
 
+        const memory = new Memory({ store: new MemoryStore(":memory:"), readChoices: () => ({ access: "off", askOnSave: false, claudeMemoryOff: false }) });
+
         const server = {
             store: new FileStore(path.join(temporaryFolder(), "state.json")),
             sessions: new AgentSessions(),
             answers: new AnswerBook(path.join(temporaryFolder(), "permissions.json")),
-            connectors: new Connectors({ folders: () => [], onSignIn: () => undefined, readConfig: () => ({}) }),
-            memory: new Memory({ store: new MemoryStore(":memory:"), readChoices: () => ({ access: "off", askOnSave: false, claudeMemoryOff: false }) }),
+            connectors: new Connectors({ list: [...SIGN_IN_CONNECTORS, memoryConnector(memory)], folders: () => [], onSignIn: () => undefined, readConfig: () => ({}) }),
+            memory,
             sideChanged: (mainId: string) => { changed.push(mainId); }
         } as unknown as HostServer;
 

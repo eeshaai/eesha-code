@@ -13,20 +13,19 @@
 import type { ThemeChoice, WindowChoice } from "./protocol/settings";
 import type { ChatInfo } from "./protocol/chats";
 import type { UpgradedView } from "./protocol/updates";
-import type { ConnectorId } from "./protocol/connectors";
 import type { DiffFrom, ReviewFile } from "./protocol/git";
 import type { SideChatsView } from "./protocol/sides";
 
 export { type GitRepo, type GitFile, type GitOperation, type GitStatus, type GitBranch, type GitLists, type GitCommit, type GitGraphRefs, type GitCommitPage, type GitCommitFile, type GitCommitDetails, type DiffFrom, type ToolTextAsk, type GitDiffAsk, type GitDiff, type GitAction, type GitBlame, type GitBlameCommit, type ReviewFile } from "./protocol/git";
 export { type ThemeChoice, type WindowChoice, type SettingsView, type RuntimeToolsView, type HookView, type SettingsChange } from "./protocol/settings";
 export { type ChatInfo, type ChatRow, type AskTool, type ListAnswer, type ChatRowAsk, ALREADY_ANSWERED, type KiroRow, type SearchHit, type ChatMark, folderKey, ALIAS_LIMIT, isChatMark, type AiOptions, type SessionInfo } from "./protocol/chats";
-export { type Workspace, type WorkspaceWorktree, type WorktreeSetup, type WorktreeSetupView, type WorktreeFolderView, worktreeOpen, isWorktree, sessionBranchName, branchNameFor, type WorktreeOffer, type WorktreeView, type WorkspaceLink, workspaceKey, newestAt, placeKey, mainFolderOf, workFoldersOf } from "./protocol/workspaces";
+export { type Workspace, type WorkspaceWorktree, type WorktreeSetup, type WorktreeSetupView, type WorktreeFolderView, worktreeOpen, isWorktree, sessionBranchName, branchNameFor, type WorktreeOffer, type WorktreeView, type WorkspaceLink, linkWord, linkTag, workspaceKey, newestAt, placeKey, mainFolderOf, workFoldersOf } from "./protocol/workspaces";
 export { type ScheduleView, type ScheduleAsk } from "./protocol/schedules";
 export { type SpecRowView, type SpecListView, type SpecSort, type SpecPhaseView, type SpecWidgetDoc, type SpecWidgetNext, type SpecWidgetView, type SpecTreeRow, type SpecFolderView, type SpecExplorerView, type RecentSpecView, type RecentSpecsView, type SpecSessionView, type NewSpecOffers, type NativeOffer, type NewSpecAnswer, type NewSpecAsk, type CopyStylePlace, type CopyStyleOffers, type CopyStyleAsk, type WriteStyleAsk, type StyleChat, type WriteStyleAnswer, type StyleCheck } from "./protocol/sdd";
 export { type FolderEntry, type FolderListing, type FileItem } from "./protocol/files";
 export { API } from "./protocol/api";
 export { type EvalTask, type EvalFinding, type EvalVariantAsk, type EvalRow, type EvalVariantView, type EvalPick, type EvalView, type EvalToolReport, type EvalTurnReport, type EvalFileChange, type EvalVariantReport, type EvalReport, EVAL_VARIANTS_MAX, EVAL_TEXT_MAX, EVAL_NAME } from "./protocol/evals";
-export { type ConnectorId, type ConnectorAccess, type AdoProject, type AdoChoices, type GithubChoices, type OfferedGroup, type ConnectorCard } from "./protocol/connectors";
+export { type ConnectorAccess, type ConnectorChoices, type OfferedGroup, type ReachTexts, type ConnectorCard } from "./protocol/connectors";
 export { type MemoryLevel, type MemoryAuthor, type MemoryRow, type MemoryChoices, type MemoryGroup, type MemoryView, type MemoryEdit } from "./protocol/memory";
 export { type SideChatRow, type SideChatsView } from "./protocol/sides";
 export { type UpdateCheckView, type UpgradedView, isNewerVersion } from "./protocol/updates";
@@ -63,7 +62,7 @@ export type ToPage =
      * A connector sign-in printed a line, gave GitHub's one-time code,
      * or ended (`done`). Sent to every tab - the settings page shows it.
      */
-    | { type: "eesha.connectorSignIn"; id: ConnectorId; line?: string; code?: string; url?: string; done?: { ok: true; account?: string } | { problem: string } }
+    | { type: "eesha.connectorSignIn"; id: string; line?: string; code?: string; url?: string; done?: { ok: true; account?: string } | { problem: string } }
 
     /**
      * One changed file: before the turn against now - or, with `turn`,
@@ -225,10 +224,11 @@ export type PromptRequest =
     /** One of several answers, each its own button: answered with the choice clicked. */
     | { kind: "choose"; text: string; detail?: string; choices: string[] }
     /**
-     * The AI asks to change something through a connector.
+     * The AI asks to change something through a connector. `title`: the
+     * connector's name, as the question says it.
      * Answered "allow"; anything else, or no answer, is a no.
      */
-    | { kind: "write"; connector: string; tool: string; text: string };
+    | { kind: "write"; connector: string; title: string; tool: string; text: string };
 
 /** After a confirm's action: its Keep tick box was left ticked. */
 export const KEEP_FOLDER = "\nkeep folder";

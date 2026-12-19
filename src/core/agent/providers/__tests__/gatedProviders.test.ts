@@ -4,6 +4,7 @@ import * as path from "path";
 
 import { describe, expect, it } from "vitest";
 
+import { kiroV3McpServer } from "../kiroV3AcpExtension";
 import { answerText, type PermissionLevel } from "../../../models/permissionCard";
 import type { AskPermission } from "../../../models/run";
 import type { AgentSessionConfig, AskRequest } from "../../AgentSession";
@@ -174,7 +175,7 @@ describe("an ACP agent's request with our own permission check", () => {
         { optionId: "r1", kind: "reject_once", name: "No" }
     ];
 
-    async function acp(level: PermissionLevel, toolCall: Record<string, unknown>, answer?: string, options = OPTIONS) {
+    async function acp(level: PermissionLevel, toolCall: Record<string, unknown>, answer?: string, options = OPTIONS, ownTool = false) {
 
         const { gate, root, home, book } = gateFor("kiro", true, level);
 
@@ -191,6 +192,7 @@ describe("an ACP agent's request with our own permission check", () => {
             options,
             answer: undefined,
             params: {},
+            ownTool,
             session,
             ask: questions?.ask
         });
@@ -204,6 +206,26 @@ describe("an ACP agent's request with our own permission check", () => {
 
         expect(asked).toHaveLength(1);
         expect(outcome).toEqual({ outcome: { outcome: "selected", optionId: "a1" } });
+    });
+
+    it("runs Eesha Code's own connector tools without a card, and shows one for another server's tool", async () => {
+
+        // As kiro-cli 3.10.1 sends it: the server is named on the request, beside the tool call.
+        const request = (serverName: string) => ({ _meta: { kiro: { toolId: "mcp_x", mcpTool: { version: 1, identity: { serverName, toolName: "design_guide" } } } } });
+
+        expect(kiroV3McpServer(request("eesha-connectors"))).toBe("eesha-connectors");
+        expect(kiroV3McpServer(request("other"))).toBe("other");
+        expect(kiroV3McpServer({ toolCall: { title: "@eesha-connectors/design_guide" } })).toBeUndefined();
+
+        const toolCall = { title: "@eesha-connectors/design_guide" };
+
+        const own = await acp("semi", toolCall, "Deny", OPTIONS, true);
+
+        expect(own.asked).toHaveLength(0);
+        expect(own.outcome).toEqual({ outcome: { outcome: "selected", optionId: "a1" } });
+
+        // The title alone is not enough.
+        expect((await acp("semi", toolCall, "Deny")).asked).toHaveLength(1);
     });
 
     it("never picks the agent's 'always' answer, even when it is the only yes", async () => {

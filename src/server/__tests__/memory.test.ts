@@ -9,7 +9,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { CLAUDE_MEMORY_HELD, claudeWaits, memoryEnv } from "../memory/claudeMemory";
 import { checkMemoryChange, DEFAULT_MEMORY, memoryFrom, readMemoryChoices, saveMemoryChoices } from "../memory/config";
-import { Memory, scopesOf, type MemoryQuestion, type SessionPlace } from "../memory/Memory";
+import type { SessionPlace } from "../connectors/base/connector";
+import { Connectors } from "../connectors/base/Connectors";
+import { memoryConnector } from "../memory/connector";
+import { Memory, scopesOf, type MemoryQuestion } from "../memory/Memory";
 import { MemoryStore, TEXT_LIMIT, textProblem, TITLE_LIMIT, titleProblem } from "../memory/memoryStore";
 import { eeshaPath } from "../paths";
 import { folderKey, type MemoryChoices, type Workspace } from "../protocol";
@@ -468,17 +471,25 @@ describe("what a new session is told about memory", () => {
 
 describe("the >memory rows", () => {
 
-    it("offers memory at the first level only when it is on and matches", () => {
+    it("offers memory at the first level only when it is on and matches", async () => {
 
         const { memory, state } = setUp();
 
-        expect(memory.rootRow("")).toEqual([{ name: "memory", detail: "Saved memories" }]);
-        expect(memory.rootRow("MEM")).toHaveLength(1);
-        expect(memory.rootRow("ado")).toEqual([]);
+        const rows = (query: string) => new Connectors({
+            list: [memoryConnector(memory)],
+            folders: () => [],
+            onSignIn: () => undefined,
+            readConfig: () => ({ memory: { enabled: state.choices.access !== "off" } }),
+            cacheFile: false
+        }).search([], query, { session: { chatId: "chat-1", place: NOWHERE } });
+
+        expect(await rows("")).toEqual([{ name: "memory", detail: "Saved memories" }]);
+        expect(await rows("MEM")).toHaveLength(1);
+        expect((await rows("ado")).filter(row => !row.disabled)).toEqual([]);
 
         state.choices = { ...WRITE, access: "off" };
 
-        expect(memory.rootRow("")).toEqual([]);
+        expect((await rows("")).filter(row => !row.disabled)).toEqual([]);
         expect(memory.search([], "", NOWHERE)).toEqual([{ name: "off", detail: expect.stringContaining("Memory is off"), disabled: true }]);
     });
 

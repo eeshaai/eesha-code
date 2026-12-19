@@ -139,13 +139,16 @@ test("\"Folder moved\" gives a folder's memory to another folder", async ({ page
     expect(errors).toEqual([]);
 });
 
-test("the memory settings on the Memory page save what the agent may do", async ({ page }) => {
+test("Memory's switch and its window on the Connectors page save what the agent may do", async ({ page }) => {
 
     const errors = consoleErrors(page);
 
     await openMemoryPage(page);
+    await page.getByRole("link", { name: "Change it on the Connectors page" }).click();
 
-    const memory = page.getByRole("region", { name: "Memory", exact: true });
+    await page.getByRole("button", { name: "Memory settings" }).click();
+
+    const memory = page.getByRole("dialog");
     const ask = memory.locator("[aria-labelledby=\"eesha-memory-ask\"]");
 
     await expect(memory).toContainText("Ask me before the agent saves, changes or deletes a memory");
@@ -160,14 +163,24 @@ test("the memory settings on the Memory page save what the agent may do", async 
     // Asking is only about changes, so it cannot be set while the agent may only read.
     await expect(ask).toBeDisabled();
 
-    await memory.getByText("Off", { exact: true }).click();
-    await expect.poll(() => savedChoices().access).toBe("off");
-
     await memory.getByText("Read and write", { exact: true }).click();
     await expect.poll(() => savedChoices().access).toBe("write");
 
     await ask.dispatchEvent("click");
     await expect.poll(() => savedChoices().askOnSave).toBe(false);
+
+    await memory.getByRole("button", { name: "Close" }).last().click();
+    await expect(memory).toBeHidden();
+
+    // Off keeps the other choices. On again leaves no mark in the file.
+    const on = page.getByRole("switch", { name: "Use Memory" }).or(page.getByRole("checkbox", { name: "Use Memory" })).first();
+
+    await on.dispatchEvent("click");
+    await expect.poll(() => savedChoices()).toMatchObject({ enabled: false, access: "write" });
+    await expect(on).toBeEnabled();
+
+    await on.dispatchEvent("click");
+    await expect.poll(() => "enabled" in savedChoices()).toBe(false);
 
     expect(errors).toEqual([]);
 });

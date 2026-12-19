@@ -1,9 +1,8 @@
-import { type Access, type AdoSource } from "../config";
-import { adoTool as tool, API_VERSION, branchRef, enc, matches, orgApi, PROJECT, projectApi, projectFor, projectLabel, projectNamed, releaseApi, web, type AdoTool } from "../adoBase";
-import { ADO_CODE_MODULES } from "../adoCode";
-import { ADO_DOCS_MODULES } from "../adoDocs";
-import { capped, count, htmlOf, plainText, schema, text, ToolError, whole } from "../tools";
-import { COMMENTS_VERSION, itemLink, itemOrFail, itemRow, person, pipelines, searchItems, type WorkItem } from "../ado";
+import { adoTool as tool, API_VERSION, branchRef, enc, matches, orgApi, PROJECT, projectApi, projectFor, projectLabel, projectNamed, releaseApi, web, type AdoTool } from "./base";
+import { ADO_CODE_MODULES } from "./code";
+import { ADO_DOCS_MODULES } from "./docs";
+import { capped, count, htmlOf, plainText, schema, said, text, ToolError, whole } from "../base/toolInput";
+import { COMMENTS_VERSION, itemLink, itemOrFail, itemRow, person, pipelines, searchItems, type WorkItem } from "./workItems";
 import { QUERIES, buildRow, buildRuns, releases, type BuildRun, type Release, type ReleaseStage } from "./queries";
 
 /*
@@ -126,6 +125,7 @@ export const ADO_TOOLS: readonly AdoTool[] = [
 
     tool("workitems", true, {
         name: "ado_update_work_item",
+        makes: "changes",
         description: "Change fields of an Azure DevOps work item, like System.State, System.AssignedTo or System.Title. The person is asked first.",
         inputSchema: schema({
             project: PROJECT,
@@ -153,6 +153,17 @@ export const ADO_TOOLS: readonly AdoTool[] = [
 
     tool("workitems", true, {
         name: "ado_create_work_item",
+        makes: {
+            kind: "workItem",
+            title: (input, result) => {
+
+                const item = (result.item ?? {}) as Record<string, unknown>;
+                const title = said(item.title) ?? said(input.title);
+                const id = said(item.id);
+
+                return title && id ? `${said(item.type) ?? said(input.type) ?? "Work item"} ${id}: ${title}` : title;
+            }
+        },
         description: "Create an Azure DevOps work item of a type like Bug, Task or User Story. The person is asked first.",
         inputSchema: schema({
             project: PROJECT,
@@ -266,6 +277,7 @@ export const ADO_TOOLS: readonly AdoTool[] = [
 
     tool("builds", true, {
         name: "ado_start_build_run",
+        makes: { kind: "build", title: (_input, result) => [said(result.pipeline) ?? "Build", said(result.number) ?? said(result.id)].filter(Boolean).join(" ") },
         description: "Start a new run of an Azure DevOps build pipeline. The person is asked first.",
         inputSchema: schema({
             project: PROJECT,
@@ -387,6 +399,7 @@ export const ADO_TOOLS: readonly AdoTool[] = [
 
     tool("releases", true, {
         name: "ado_start_release",
+        makes: { kind: "release", title: (_input, result) => said(result.name) ?? (said(result.id) ? `Release ${said(result.id)}` : undefined) },
         description: "Create and start a new Azure DevOps release from a release pipeline, with its default artifact versions. The person is asked first.",
         inputSchema: schema({ project: PROJECT, pipelineId: { type: "integer" }, description: { type: "string" } }, ["pipelineId"]),
         describe: (args, context) => `Start a new release of release pipeline ${String(args.pipelineId)} in ${projectNamed(context.config, args.project)}${args.description ? `: ${String(args.description)}` : ""}`,
@@ -421,9 +434,5 @@ export const ADO_TOOLS: readonly AdoTool[] = [
     })
 ];
 
-/** The tools the choices allow: none for a source that is off, the read ones for Read. */
-export function adoToolsFor(sources: Record<AdoSource, Access>): AdoTool[] {
-
-    return [QUERIES, ...ADO_CODE_MODULES, ...ADO_DOCS_MODULES].reduce<AdoTool[]>((all, one) => [...all, ...one.tools], [...ADO_TOOLS])
-        .filter(one => sources[one.source as AdoSource] === "write" || (sources[one.source as AdoSource] === "read" && !one.write));
-}
+/** Every Azure DevOps tool, in the order the AI sees them. */
+export const ALL_ADO_TOOLS: readonly AdoTool[] = [...ADO_TOOLS, ...[QUERIES, ...ADO_CODE_MODULES, ...ADO_DOCS_MODULES].flatMap(one => one.tools)];

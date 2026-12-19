@@ -7,8 +7,10 @@ import * as path from "path";
 
 import { describe, expect, it } from "vitest";
 
-import { connectorsNote, readInstructionFile, standingInstructions, toolsNote } from "../instructions";
+import { insteadOfNote } from "../connectors/base/Connectors";
+import { readInstructionFile, standingInstructions, toolsNote } from "../instructions";
 import { serverSettingsFrom } from "../settings";
+import { connector } from "./connectorKit";
 
 /*
  * The standing instructions from `.eesha/system.md`
@@ -70,15 +72,15 @@ describe("the connectors line", () => {
 
     it("names only the connectors connected, their tools and their command line", () => {
 
-        expect(connectorsNote(["ado"])).toBe(`For Azure DevOps, use Eesha Code's ado_ tools, not the az command line. ${CARD}`);
-        expect(connectorsNote(["github"])).toBe(`For GitHub, use Eesha Code's gh_ tools, not the gh command line. ${CARD}`);
-        expect(connectorsNote(["ado", "github"]))
+        expect(insteadOfNote([connector("ado")])).toBe(`For Azure DevOps, use Eesha Code's ado_ tools, not the az command line. ${CARD}`);
+        expect(insteadOfNote([connector("github")])).toBe(`For GitHub, use Eesha Code's gh_ tools, not the gh command line. ${CARD}`);
+        expect(insteadOfNote([connector("ado"), connector("github")]))
             .toBe(`For Azure DevOps and GitHub, use Eesha Code's ado_ and gh_ tools, not the az or gh command line. ${CARD}`);
     });
 
     it("is nothing when no connector is connected", () => {
 
-        expect(connectorsNote([])).toBeUndefined();
+        expect(insteadOfNote([])).toBeUndefined();
     });
 });
 

@@ -5,7 +5,7 @@ import type { ChatStore } from "../chat/chatStore";
 import { isAcpRuntime } from "../chat/permissionLevels";
 import { evalDir, evalScratchDir, type EvalVariant, type SavedEval } from "./evals";
 import { claudeWaits } from "./memory/claudeMemory";
-import type { SessionPlace } from "./memory/Memory";
+import type { SessionPlace } from "./connectors/base/connector";
 import { workspaceKey } from "./protocol";
 import { type HostServer, ServerChatHost } from "./ServerChatHost";
 import { sessionWorkspace } from "./workspaces";

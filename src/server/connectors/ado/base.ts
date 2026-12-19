@@ -1,15 +1,24 @@
-import type { PathMatch } from "../../shared/composeFiles";
-import { pathKey, pathName, sameText, type AdoConfig, type AdoProject, type AdoSource } from "./config";
-import type { Api } from "./http";
-import { ToolError, type ToolDef, type ItemReference } from "./tools";
+import type { PathMatch } from "../../../shared/composeFiles";
+import { pathKey, pathName, sameText } from "../base/names";
+import type { AdoConfig, AdoProject, AdoSource } from "./choices";
+import type { Api } from "../base/webApi";
+import type { ItemReference as Reference, ToolDef } from "../base/connector";
+import { ToolError } from "../base/toolInput";
+
+export { matches } from "../base/names";
 
 /*
  * What every Azure DevOps source shares: the web addresses, which project
  * a tool means, and the shape of one source (`AdoSourceModule`) - its
- * `>ado>...` levels, its reference line and its tools. ado.ts holds work
- * items, saved queries, builds and releases; adoCode.ts repos and pull
- * requests; adoDocs.ts the wiki and test plans.
+ * `>ado>...` levels, its reference line and its tools. The sources are in
+ * the files beside this one.
  */
+
+/** A work item, as a workspace's link is made from it. `project`: its name as a `>` level. */
+export interface WorkItemSubject { number: number; title: string; project: string }
+
+/** What a `>ado>` path points at. */
+export type ItemReference = Reference<WorkItemSubject>;
 
 export interface AdoContext {
 
@@ -78,19 +87,13 @@ export function projectNamed(config: AdoConfig, given: unknown): string {
     return projectLabel(projectFor(config, given));
 }
 
-/** Whether a name holds what is typed, with dashes, spaces and case not counting. */
-export function matches(name: string, query: string): boolean {
-
-    return !query || pathKey(name).includes(pathKey(query));
-}
-
 export const PROJECT = { type: "string", description: "The ADO project as org/project. Leave it out when only one project is in reach." };
 
 export type AdoTool = ToolDef<AdoContext>;
 
-export function adoTool(source: AdoSource, write: boolean, def: Omit<AdoTool, "connector" | "source" | "write">): AdoTool {
+export function adoTool(source: AdoSource, write: boolean, def: Omit<AdoTool, "source" | "write">): AdoTool {
 
-    return { ...def, connector: "ado", source, write };
+    return { ...def, source, write };
 }
 
 /** A branch as ADO wants it: `refs/heads/main` for `main`. */

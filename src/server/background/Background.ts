@@ -1,4 +1,5 @@
 import { logger } from "../../core/logging/logger";
+import type { CommandVerdict } from "../connectors/base/connector";
 import type { BackgroundAction, BackgroundItem } from "../../shared/chatMessages";
 import { CommandRuns, type Shell } from "../commands";
 import { type BackgroundState, type JobRecord, readBackground, type Schedule, type Wakeup, writeBackground } from "./backgroundStore";
@@ -83,7 +84,7 @@ export { AUTOMATIC_HEADER, OUT_LINE_START };
 export const BACKGROUND_TOOLS = ["wakeup_set", "wakeup_list", "wakeup_cancel", "job_start", "job_list", "job_output", "job_stop"] as const;
 
 /** What a command check says - our permission check, as the session's own shell gets it. */
-export type CommandVerdict = { verdict: "allow" } | { verdict: "deny"; reason: string } | { verdict: "ask" };
+export type { CommandVerdict };
 
 /** The chat a tool call comes from. */
 export interface BackgroundCaller {

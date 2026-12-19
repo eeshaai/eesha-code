@@ -19,8 +19,8 @@ The rest of this note is the idea as it was written before it was taken out.
 ## 3. What exists already
 
 1. Background work can send a message into a chat (wakeups) and start a new session in a workspace (schedules): `src/server/background/Background.ts`, `startSchedule` in `src/server/EeshaServer.ts:3164`.
-2. Connector reads already send ETags (`src/server/connectors/http.ts:127`), so asking GitHub "anything new?" costs almost nothing: GitHub says an answer of "nothing changed" (304) does not count against its rate limit.
-3. Every connector write goes through one place (`src/server/connectors/Connectors.ts`), so a pull request the agent opens can be watched from the moment it is made.
+2. Connector reads already send ETags (`src/server/connectors/base/webApi.ts`), so asking GitHub "anything new?" costs almost nothing: GitHub says an answer of "nothing changed" (304) does not count against its rate limit.
+3. Every connector write goes through one place (`src/server/connectors/base/Connectors.ts`), so a pull request the agent opens can be watched from the moment it is made.
 4. The "10 automatic messages in a row" limit already stops a loop of wakeups from spending your credits. Events would count the same way.
 
 ## 4. The hard point

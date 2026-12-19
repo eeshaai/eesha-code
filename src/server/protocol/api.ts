@@ -503,7 +503,12 @@ export const API = {
      */
     updateStart: "/api/update/start",
 
-    /** `{}` → `{ cards: ConnectorCard[] }`. The Connectors section of the settings page. */
+    /**
+     * `{ kept?, quick? }` → `{ cards: ConnectorCard[] }`. The Connectors section of
+     * the settings page. `kept: true`: who is signed in may be up to ten
+     * minutes old, so the answer comes faster. `quick: true`: answered at
+     * once, without asking az and gh who is signed in.
+     */
     connectors: "/api/connectors",
 
     /**
@@ -515,7 +520,10 @@ export const API = {
     /** `{ id, config: ConnectorChoices }` → `{ cards }` or `{ problem }`. Saves what is in reach and each source's access. */
     connectorSave: "/api/connectors/save",
 
-    /** `{ id }` → `{ cards }` or `{ problem }`. Disconnect: forgets the choices. The CLI stays signed in. */
+    /** `{ id, on }` → `{ ok }` or `{ problem }`. Turns a connector on or off. Its choices stay. */
+    connectorTurn: "/api/connectors/turn",
+
+    /** `{ id }` → `{ ok }` or `{ problem }`. Disconnect: forgets the choices. The CLI stays signed in. */
     connectorRemove: "/api/connectors/remove",
 
     /** `{}` → MemoryView. Every memory, grouped, with the choices - the Memory section and the Connectors row. */

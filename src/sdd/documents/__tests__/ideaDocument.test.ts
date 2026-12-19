@@ -82,7 +82,7 @@ describe("the ask", () => {
         const text = idea({ source: "ado", workItem: "4471" });
 
         expect(text).toContain("work item 4471");
-        expect(text).toContain("Azure DevOps MCP server");
+        expect(text).toContain("Azure DevOps tools (ado_...)");
     });
 
     it("calls a GitHub item an issue, not a work item", () => {

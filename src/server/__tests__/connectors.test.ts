@@ -5,12 +5,15 @@ import * as fs from "fs";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { accessAllowed, ADO_SOURCES, checkConnector, GITHUB_SOURCES, readConnectors, saveConnector, type ConnectorsConfig } from "../connectors/config";
-import type { AdoChoices, ConnectorAccess, GithubChoices } from "../protocol";
-import { adoToolsFor } from "../connectors/ado";
-import { Connectors, pathsIn } from "../connectors/Connectors";
-import { githubToolsFor } from "../connectors/github";
-import { parseRemote } from "../connectors/remotes";
+import { adoRepoOf } from "../connectors/ado";
+import type { AdoConfig } from "../connectors/ado/choices";
+import { Connectors, pathsIn } from "../connectors/base/Connectors";
+import { readChoices, removeChoices, saveChoices } from "../connectors/base/settings";
+import { githubRepoOf } from "../connectors/github";
+import type { GithubConfig } from "../connectors/github/choices";
+import { SIGN_IN_CONNECTORS } from "../connectors/list";
+import type { ConnectorAccess } from "../protocol";
+import { accessAllowed, ADO_SOURCES, checkConnector, connector, type ConnectorsConfig, GITHUB_SOURCES, toolsOf } from "./connectorKit";
 import { eeshaPath } from "../paths";
 
 /*
@@ -44,15 +47,15 @@ function fakeFetch(routes: [RegExp, unknown, number?][]) {
 const tokens = { get: async () => "token", forget: () => undefined };
 
 /** Every ADO source off but the ones given. */
-function adoSources(given: Partial<Record<string, ConnectorAccess>>): AdoChoices["sources"] {
+function adoSources(given: Partial<Record<string, ConnectorAccess>>): AdoConfig["sources"] {
 
-    return { ...Object.fromEntries(ADO_SOURCES.map(source => [source, "off"])), ...given } as AdoChoices["sources"];
+    return { ...Object.fromEntries(ADO_SOURCES.map(source => [source, "off"])), ...given } as AdoConfig["sources"];
 }
 
 /** Every GitHub source off but the ones given. */
-function githubSources(given: Partial<Record<string, ConnectorAccess>>): GithubChoices["sources"] {
+function githubSources(given: Partial<Record<string, ConnectorAccess>>): GithubConfig["sources"] {
 
-    return { ...Object.fromEntries(GITHUB_SOURCES.map(source => [source, "off"])), ...given } as GithubChoices["sources"];
+    return { ...Object.fromEntries(GITHUB_SOURCES.map(source => [source, "off"])), ...given } as GithubConfig["sources"];
 }
 
 const ADO_ONE: ConnectorsConfig = {
@@ -70,20 +73,21 @@ function connectors(config: ConnectorsConfig, routes: [RegExp, unknown, number?]
 
     return {
         ...fake,
-        service: new Connectors({ folders: () => [], onSignIn: () => undefined, readConfig: () => config, fetcher: fake.fetcher, tokens, cacheFile: false })
+        service: new Connectors({ list: SIGN_IN_CONNECTORS, folders: () => [], onSignIn: () => undefined, readConfig: () => config, fetcher: fake.fetcher, tokens, cacheFile: false })
     };
 }
 
-describe("parseRemote", () => {
+describe("git remotes", () => {
 
     it("reads the ADO and GitHub remote forms", () => {
 
-        expect(parseRemote("https://contoso@dev.azure.com/contoso/Web%20App/_git/web")).toEqual({ kind: "ado", org: "contoso", project: "Web App", repo: "web" });
-        expect(parseRemote("https://contoso.visualstudio.com/DefaultCollection/Web/_git/web")).toEqual({ kind: "ado", org: "contoso", project: "Web", repo: "web" });
-        expect(parseRemote("git@ssh.dev.azure.com:v3/contoso/Web/web")).toEqual({ kind: "ado", org: "contoso", project: "Web", repo: "web" });
-        expect(parseRemote("https://github.com/octocat/hello.git")).toEqual({ kind: "github", owner: "octocat", repo: "hello" });
-        expect(parseRemote("git@github.com:octocat/hello.git")).toEqual({ kind: "github", owner: "octocat", repo: "hello" });
-        expect(parseRemote("https://gitlab.com/a/b.git")).toBeUndefined();
+        expect(adoRepoOf("https://contoso@dev.azure.com/contoso/Web%20App/_git/web")).toEqual({ org: "contoso", project: "Web App", repo: "web" });
+        expect(adoRepoOf("https://contoso.visualstudio.com/DefaultCollection/Web/_git/web")).toEqual({ org: "contoso", project: "Web", repo: "web" });
+        expect(adoRepoOf("git@ssh.dev.azure.com:v3/contoso/Web/web")).toEqual({ org: "contoso", project: "Web", repo: "web" });
+        expect(githubRepoOf("https://github.com/octocat/hello.git")).toBe("octocat/hello");
+        expect(githubRepoOf("git@github.com:octocat/hello.git")).toBe("octocat/hello");
+        expect(adoRepoOf("https://gitlab.com/a/b.git")).toBeUndefined();
+        expect(githubRepoOf("https://gitlab.com/a/b.git")).toBeUndefined();
     });
 });
 
@@ -108,16 +112,16 @@ describe("connector choices", () => {
         expect(checkConnector("ado", { reach: [{ org: "contoso" }], sources: {} })).toHaveProperty("problem");
     });
 
-    it("saves into eesha.connectors and removes again, keeping the rest", async () => {
+    it("saves into eesha.connectors and removes again, keeping the rest and the switch", async () => {
 
         fs.mkdirSync(eeshaPath(), { recursive: true });
         fs.writeFileSync(eeshaPath("settings.json"), JSON.stringify({ eesha: { theme: "light" } }));
 
-        expect(await saveConnector("github", { reach: ["octocat"], sources: githubSources({ pulls: "read" }) })).toEqual({ ok: true });
-        expect(readConnectors().github).toEqual({ reach: ["octocat"], sources: githubSources({ pulls: "read" }) });
+        expect(await saveChoices(connector("github"), { reach: ["octocat"], sources: githubSources({ pulls: "read" }) })).toEqual({ ok: true });
+        expect(readChoices(SIGN_IN_CONNECTORS).github).toEqual({ reach: ["octocat"], sources: githubSources({ pulls: "read" }) });
 
-        expect(await saveConnector("github", undefined)).toEqual({ ok: true });
-        expect(JSON.parse(fs.readFileSync(eeshaPath("settings.json"), "utf8"))).toEqual({ eesha: { theme: "light" } });
+        expect(await removeChoices(connector("github"))).toEqual({ ok: true });
+        expect(JSON.parse(fs.readFileSync(eeshaPath("settings.json"), "utf8"))).toEqual({ eesha: { theme: "light", connectors: { github: { enabled: true } } } });
     });
 });
 
@@ -158,7 +162,7 @@ describe("Connectors", () => {
         expect(await service.item(["ado", "workitems", "12345"])).toEqual({
             line: found.lines[0],
             link: "https://dev.azure.com/contoso/Web%20App/_workitems/edit/12345",
-            subject: { kind: "workitem", number: 12345, title: "Login fails", project: "contoso/Web-App" }
+            subject: { number: 12345, title: "Login fails", project: "contoso/Web-App" }
         });
     });
 
@@ -199,7 +203,7 @@ describe("Connectors", () => {
 
         const no = await service.call("ado_add_work_item_comment", { id: 12345, text: "Fixed <b>it</b>\nin 1.2" }, async question => {
 
-            expect(question).toEqual({ connector: "ado", tool: "ado_add_work_item_comment", text: "Add a comment to work item 12345 in contoso/Web App:\n\nFixed <b>it</b>\nin 1.2" });
+            expect(question).toEqual({ connector: "ado", title: "Azure DevOps", tool: "ado_add_work_item_comment", text: "Add a comment to work item 12345 in contoso/Web App:\n\nFixed <b>it</b>\nin 1.2" });
 
             return false;
         });
@@ -275,6 +279,7 @@ describe("Connectors", () => {
         const fresh: boolean[] = [];
         const fake = fakeFetch([[/wit\/workitems\/12345/, { message: "expired" }, 401]]);
         const service = new Connectors({
+            list: SIGN_IN_CONNECTORS,
             folders: () => [],
             onSignIn: () => undefined,
             readConfig: () => ADO_ONE,
@@ -651,14 +656,14 @@ describe("connector writes", () => {
 
     it("are exactly the tools listed here", () => {
 
-        const writes = [...adoToolsFor(ADO_ALL.ado!.sources), ...githubToolsFor(GITHUB_ALL.github!.sources)].filter(one => one.write).map(one => one.name);
+        const writes = [...toolsOf("ado", ADO_ALL.ado!.sources), ...toolsOf("github", GITHUB_ALL.github!.sources)].filter(one => one.write).map(one => one.name);
 
         expect([...writes].sort()).toEqual([...WRITE_TOOLS].sort());
     });
 
     it("are never offered when every source is on Read", () => {
 
-        expect([...adoToolsFor(readOnly(ADO_SOURCES)), ...githubToolsFor(readOnly(GITHUB_SOURCES))].filter(one => one.write)).toEqual([]);
+        expect([...toolsOf("ado", readOnly(ADO_SOURCES)), ...toolsOf("github", readOnly(GITHUB_SOURCES))].filter(one => one.write)).toEqual([]);
     });
 
     it("each asks the person first, and sends nothing on a no", async () => {
@@ -671,7 +676,7 @@ describe("connector writes", () => {
 
             expect(await service.call(name, {}, ask), name).toEqual({ text: "The person said no. Nothing was changed.", isError: true });
             expect(ask, name).toHaveBeenCalledTimes(1);
-            expect(ask, name).toHaveBeenCalledWith({ connector: ado ? "ado" : "github", tool: name, text: expect.stringMatching(/\S/) });
+            expect(ask, name).toHaveBeenCalledWith({ connector: ado ? "ado" : "github", title: ado ? "Azure DevOps" : "GitHub", tool: name, text: expect.stringMatching(/\S/) });
             expect(calls, name).toEqual([]);
         }
     });

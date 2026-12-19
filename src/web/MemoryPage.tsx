@@ -2,19 +2,18 @@ import { useCallback, useEffect, useState } from "react";
 import { Button, ChoiceButtons, ConfirmModal, Input, Modal, Select, Textarea } from "../view/ui";
 import { API, type MemoryEdit, type MemoryGroup, type MemoryLevel, type MemoryRow, type MemoryView } from "../server/protocol";
 import { bridge } from "./bridge";
-import { MemoryChoicesList } from "./memoryPage/MemoryChoicesList";
+import { ACCESS_WORDS } from "./memoryPage/MemoryChoicesList";
+import { settingsAddress } from "./pageRoute";
 
 /*
- * The Memory section of Settings, one page: under its intro, the memory
- * settings (what the agent may do, whether its saves ask first, and
- * Claude Code's own memory), then every memory, grouped as Global, each
+ * The Memory section of Settings, one page: every memory, grouped as Global, each
  * workspace and each folder. Add, Edit (the text, or where it belongs),
  * Delete, and for a folder that was moved, give its memories to the
  * folder it is now.
  *
  * It asks the server for the MemoryView and shows what comes back.
- * The memory settings and the Add a memory line carry `data-setting`
- * marks (`memory:settings`, `memory:add`) for the settings search.
+ * Memory's on/off switch and its settings are on the Connectors page. The
+ * Add a memory line carries a `data-setting` mark for the settings search.
  */
 
 const LEVELS: { value: MemoryLevel; label: string }[] = [
@@ -191,9 +190,9 @@ export default function MemoryPage() {
                 <p>
                     Memories are short facts kept between sessions. Every runtime gets the same ones: the titles are told to each new session, and the agent reads the rest with its memory tools.
                 </p>
-                <div data-setting="memory:settings">
-                    <MemoryChoicesList choices={view.choices} busy={busy} onChange={choices => void send(API.memoryChoices, { choices })} />
-                </div>
+                <p>
+                    {view.on ? ACCESS_WORDS[view.choices.access] : ACCESS_WORDS.off} <a href={settingsAddress("connectors")}>Change it on the Connectors page</a>
+                </p>
                 <p className="ee-settings__quiet">
                     In the message box, <code>&gt;memory</code> puts one memory into a message.
                 </p>

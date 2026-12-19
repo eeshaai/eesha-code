@@ -1,18 +1,11 @@
-import { pathKey, pathName, sameText, type AdoProject, type AdoSource } from "./config";
-import { API_VERSION, orgApi, projectApi, projectFor, projectLabel, releaseApi, web, type AdoContext, type AdoSourceModule } from "./adoBase";
-import { ADO_CODE_MODULES } from "./adoCode";
-import { ADO_DOCS_MODULES } from "./adoDocs";
-import { ApiError } from "./http";
-import { ToolError } from "./tools";
-import { QUERIES } from "./ado/queries";
-
-export { adoLevels, adoReference } from "./ado/paths";
-export { ADO_TOOLS, adoToolsFor } from "./ado/tools";
-
-
-
-export type { AdoContext };
-export { projectFor, projectLabel };
+import { pathKey, pathName, sameText } from "../base/names";
+import type { AdoProject } from "./choices";
+import { API_VERSION, orgApi, projectApi, projectFor, projectLabel, releaseApi, web, type AdoContext, type AdoSourceModule } from "./base";
+import { ADO_CODE_MODULES } from "./code";
+import { ADO_DOCS_MODULES } from "./docs";
+import { ApiError } from "../base/webApi";
+import { ToolError } from "../base/toolInput";
+import { QUERIES } from "./queries";
 
 /*
  * Azure DevOps: work items, build pipelines and release pipelines.
@@ -26,17 +19,6 @@ export { projectFor, projectLabel };
  */
 
 export const COMMENTS_VERSION = "api-version=7.1-preview.4";
-
-export const SOURCE_LABEL: Record<AdoSource, string> = {
-    workitems: "Work items",
-    queries: "Saved queries",
-    repos: "Repos",
-    pulls: "Pull requests",
-    builds: "Build pipelines",
-    releases: "Release pipelines",
-    wiki: "Wiki",
-    testplans: "Test plans"
-};
 
 /** The sources in other files, and saved queries below. */
 export function moduleOf(source: string): AdoSourceModule | undefined {

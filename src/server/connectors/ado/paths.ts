@@ -1,9 +1,10 @@
 import type { PathMatch } from "../../../shared/composeFiles";
-import { pathKey, pathName, sameText, type AdoConfig, type AdoProject, type AdoSource } from "../config";
-import { matches, projectLabel, web, type AdoContext } from "../adoBase";
-import { adoMineLevels, adoMineReference, MINE, mineRow } from "../adoMine";
-import { type ItemReference } from "../tools";
-import { SOURCE_LABEL, itemIn, itemLink, itemRow, moduleOf, pipelineAt, pipelines, searchItems, type WorkItem } from "../ado";
+import { pathKey, pathName, sameText } from "../base/names";
+import { SOURCE_LABEL, type AdoConfig, type AdoProject, type AdoSource } from "./choices";
+import { matches, projectLabel, web, type AdoContext } from "./base";
+import { adoMineLevels, adoMineReference, MINE, mineRow } from "./mine";
+import type { ItemReference } from "./base";
+import { itemIn, itemLink, itemRow, moduleOf, pipelineAt, pipelines, searchItems, type WorkItem } from "./workItems";
 import { buildRuns, releases, stagesLine } from "./queries";
 
 /*
@@ -188,7 +189,7 @@ export async function adoReference(context: AdoContext, path: readonly string[])
         return {
             line: `ADO ${row.type} ${row.id} ${where} - ${row.title} - ${row.state} - ${itemLink(project, row.id)} - read it with ado_read_work_item.`,
             link: itemLink(project, row.id),
-            subject: { kind: "workitem", number: Number(row.id), title: String(row.title ?? ""), project: pathName(projectLabel(project)) }
+            subject: { number: Number(row.id), title: String(row.title ?? ""), project: pathName(projectLabel(project)) }
         };
     }
 

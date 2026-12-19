@@ -12,6 +12,23 @@ import { runtimeToolsChange } from "./runtimes";
  * Writing settings.json: one change from a simple control, an environment variable, an edit, or the whole file from the text box.
  */
 
+/** The last change to settings.json that was asked for. */
+let lastChange: Promise<unknown> = Promise.resolve();
+
+/**
+ * One change at a time: each reads the file, changes its own copy and
+ * writes it whole, so two at once would lose one. Everything from the
+ * read to the write goes in `work`. Never called from inside another `work`.
+ */
+export function inTurn<T>(work: () => Promise<T>): Promise<T> {
+
+    const done = lastChange.then(work);
+
+    lastChange = done.catch(() => undefined);
+
+    return done;
+}
+
 /** A section of the file as an object to change - a new one when it is missing. */
 export function section(json: Record<string, unknown>, key: string): Record<string, unknown> {
 
@@ -21,7 +38,12 @@ export function section(json: Record<string, unknown>, key: string): Record<stri
 }
 
 /** One change from a simple control, written into settings.json. A problem when it cannot be. */
-export async function changeSettings(change: SettingsChange): Promise<{ problem: string } | { ok: true }> {
+export function changeSettings(change: SettingsChange): Promise<{ problem: string } | { ok: true }> {
+
+    return inTurn(() => applyChange(change));
+}
+
+async function applyChange(change: SettingsChange): Promise<{ problem: string } | { ok: true }> {
 
     let json: Record<string, unknown>;
 
@@ -210,7 +232,7 @@ export async function changeSettings(change: SettingsChange): Promise<{ problem:
             return { problem };
     }
 
-    return saveSettingsText(JSON.stringify(json, undefined, 2) + "\n");
+    return checkAndWrite(JSON.stringify(json, undefined, 2) + "\n");
 }
 
 /**
@@ -253,10 +275,15 @@ export function envChange(json: Record<string, unknown>, value: unknown): string
 /**
  * Reads settings.json, lets `edit` change it, then checks and writes it
  * the same way a control's change is. `edit` returns a problem to stop
- * without writing. Used by the connectors' choices (connectors/config.ts)
+ * without writing. Used by the connectors' choices (connectors/base/settings.ts)
  * and by the hooks below.
  */
-export async function editSettingsJson(edit: (json: Record<string, unknown>) => string | undefined): Promise<{ problem: string } | { ok: true }> {
+export function editSettingsJson(edit: (json: Record<string, unknown>) => string | undefined): Promise<{ problem: string } | { ok: true }> {
+
+    return inTurn(() => applyEdit(edit));
+}
+
+async function applyEdit(edit: (json: Record<string, unknown>) => string | undefined): Promise<{ problem: string } | { ok: true }> {
 
     let json: Record<string, unknown>;
 
@@ -274,11 +301,17 @@ export async function editSettingsJson(edit: (json: Record<string, unknown>) => 
     if (problem)
         return { problem };
 
-    return saveSettingsText(JSON.stringify(json, undefined, 2) + "\n");
+    return checkAndWrite(JSON.stringify(json, undefined, 2) + "\n");
 }
 
 /** The whole file from the text box: checked, then written. */
-export async function saveSettingsText(text: string): Promise<{ problem: string } | { ok: true }> {
+export function saveSettingsText(text: string): Promise<{ problem: string } | { ok: true }> {
+
+    return inTurn(() => checkAndWrite(text));
+}
+
+/** The file's new text, checked and written. Only from inside {@link inTurn}. */
+export async function checkAndWrite(text: string): Promise<{ problem: string } | { ok: true }> {
 
     if (typeof text !== "string")
         return { problem: "Send the file's text." };
@@ -288,7 +321,33 @@ export async function saveSettingsText(text: string): Promise<{ problem: string 
     if (problem)
         return { problem };
 
-    writeAtomic(settingsFile(), text);
+    await writeSettings(text);
 
     return { ok: true };
+}
+
+/**
+ * Writes settings.json. Windows refuses to replace a file that is open,
+ * and this server itself may be reading it at that moment. So wait a
+ * little and try again, for two seconds at most. The wait must not block
+ * the server: the read that holds the file could then never finish.
+ */
+async function writeSettings(text: string): Promise<void> {
+
+    for (let tries = 1; ; tries++) {
+
+        try {
+
+            return writeAtomic(settingsFile(), text);
+
+        } catch (error) {
+
+            const code = (error as NodeJS.ErrnoException).code;
+
+            if (tries >= 40 || (code !== "EPERM" && code !== "EBUSY" && code !== "EACCES"))
+                throw error;
+
+            await new Promise(resolve => setTimeout(resolve, 50));
+        }
+    }
 }
