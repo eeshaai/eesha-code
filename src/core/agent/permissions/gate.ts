@@ -164,6 +164,14 @@ export interface GateOptions {
      */
     readable?: readonly string[];
 
+    /**
+     * Folders whose files the agent may read and change without asking, at
+     * every level: the session's artifacts folder. Only a call that names
+     * its files, all of them inside; a shell command still asks. They
+     * must be among the session's folders too.
+     */
+    free?: readonly string[];
+
     /** Injected so a test does not depend on this machine's home folder. */
     home?: string;
 

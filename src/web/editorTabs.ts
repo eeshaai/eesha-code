@@ -19,6 +19,13 @@ export type TabWhat =
     /** A file of the chat's folders, read from disk each time it is shown. Its full path. */
     | { kind: "file"; path: string }
 
+    /**
+     * The design the AI made: every page in the session's artifacts folder,
+     * in one tab. `path`: one of the pages. `asked`: when the person
+     * clicked a link to that page, so the tab goes to it.
+     */
+    | { kind: "design"; path: string; asked?: number }
+
     /** A git diff, read again when the repository changes. */
     | { kind: "git"; root: string; ask: GitDiffAsk }
 
@@ -84,6 +91,9 @@ export function tabId(what: TabWhat): string {
 
         case "file":
             return `file:${what.path}`;
+
+        case "design":
+            return `design:${what.path.replace(/[\\/][^\\/]*$/, "")}`;
 
         case "git":
             return `git:${what.root}|${what.ask.side}|${what.ask.commit ?? ""}|${what.ask.path}`;

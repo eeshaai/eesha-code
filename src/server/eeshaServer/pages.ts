@@ -3,6 +3,8 @@ import * as http from "http";
 import * as path from "path";
 
 import { chatPath, type PageRoute, workspaceParts, workspacePath } from "../../shared/pageAddress";
+import { DESIGN_POLICY, designPage } from "../artifacts";
+import { versionPage } from "../designVersions";
 import { readWorkspaces } from "../workspaces";
 import type { EeshaServer } from "../EeshaServer";
 import { addressedChats } from "./chatList";
@@ -131,6 +133,25 @@ export function asset(server: EeshaServer, response: http.ServerResponse, relati
     });
 
     response.end(bytes);
+}
+
+/** A design, for its frame. Its rules are its own, not the page's - see DESIGN_POLICY. */
+export function design(response: http.ServerResponse, file: string | null, version: string | null): void {
+
+    const html = version === null ? designPage(file) : versionPage(file, Number(version));
+
+    if (html === undefined)
+        return sendText(response, 404, "This design is not there any more, or is larger than 10 MB.");
+
+    response.writeHead(200, {
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Security-Policy": DESIGN_POLICY,
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+        "Cache-Control": "no-store"
+    });
+
+    response.end(html);
 }
 
 /** Text safe inside an HTML attribute in double quotes. */

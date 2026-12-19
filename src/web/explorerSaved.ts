@@ -1,4 +1,5 @@
 import type { ExplorerState } from "../server/explorerState";
+import { DESIGN_TITLE, isDesignPath } from "../shared/design";
 import { type TabsState, tabId } from "./editorTabs";
 import { realPath } from "./explorerTree";
 
@@ -11,29 +12,36 @@ import { realPath } from "./explorerTree";
 /** What to keep: the file tabs in order, the one in front, and the folders open in the tree. */
 export function savedOf(tabs: TabsState, expanded: Readonly<Record<string, boolean>>): ExplorerState {
 
-    const files = tabs.tabs.flatMap(tab => tab.what.kind === "file" ? [{ path: tab.what.path, ...(tab.preview ? { preview: true as const } : {}) }] : []);
+    // A design and its HTML can both be open: kept once.
+    const files = tabs.tabs
+        .flatMap(tab => tab.what.kind === "file" || tab.what.kind === "design" ? [{ path: tab.what.path, ...(tab.preview ? { preview: true as const } : {}) }] : [])
+        .filter((one, at, all) => all.findIndex(other => other.path === one.path) === at);
     const active = tabs.tabs.find(tab => tab.id === tabs.active)?.what;
 
     return {
         tabs: files,
-        ...(active?.kind === "file" ? { active: active.path } : {}),
+        ...(active?.kind === "file" || active?.kind === "design" ? { active: active.path } : {}),
         folders: Object.keys(expanded).filter(folder => expanded[folder])
     };
 }
 
-/** The tabs, as they were kept. */
-export function tabsOf(state: ExplorerState): TabsState {
+/** The tabs, as they were kept. `designs`: a session's page, which draws a design; File explorer shows every file as its text. */
+export function tabsOf(state: ExplorerState, designs = false): TabsState {
+
+    const whatOf = (path: string) => designs && isDesignPath(path) ? { kind: "design" as const, path } : { kind: "file" as const, path };
 
     const tabs = state.tabs.map(one => {
 
-        const what = { kind: "file" as const, path: one.path };
+        const what = whatOf(one.path);
 
-        return { id: tabId(what), title: one.path.split(/[\\/]/).pop() || one.path, tip: one.path, what, preview: one.preview === true };
-    });
+        return { id: tabId(what), title: what.kind === "design" ? DESIGN_TITLE : one.path.split(/[\\/]/).pop() || one.path, tip: one.path, what, preview: one.preview === true };
+
+    // All of a session's designs are one tab.
+    }).filter((one, at, all) => all.findIndex(other => other.id === one.id) === at);
 
     const active = state.active ?? state.tabs[0]?.path;
 
-    return active ? { tabs, active: tabId({ kind: "file", path: active }) } : { tabs };
+    return active ? { tabs, active: tabId(whatOf(active)) } : { tabs };
 }
 
 /**
@@ -44,7 +52,7 @@ export function tabsOf(state: ExplorerState): TabsState {
  */
 export function withFileTabs(current: TabsState, kept: TabsState): TabsState {
 
-    const others = current.tabs.filter(tab => tab.what.kind !== "file");
+    const others = current.tabs.filter(tab => tab.what.kind !== "file" && tab.what.kind !== "design");
     const tabs = [...others, ...kept.tabs];
     const front = others.some(tab => tab.id === current.active) ? current.active : kept.active ?? tabs[0]?.id;
 

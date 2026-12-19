@@ -81,6 +81,16 @@ export type ToPage =
      */
     | { type: "eesha.file"; path: string; text?: string; problem?: string; asks?: true }
 
+    /**
+     * A design in this session's artifacts folder is new or changed: it
+     * opens as a tab, or its tab draws it again. `show`: its link in the
+     * thread was clicked, so its tab comes to the front.
+     */
+    | { type: "eesha.design"; path: string; show?: true }
+
+    /** The designs in this folder have a new version: the end of the AI's turn kept them. */
+    | { type: "eesha.designKept"; folder: string }
+
     /** The chat on this tab is another one now, or its folders or name changed. */
     | { type: "eesha.chat"; chat: ChatInfo }
 

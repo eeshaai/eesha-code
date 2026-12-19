@@ -1,4 +1,5 @@
 import * as fs from "fs";
+import * as path from "path";
 
 import { AgentSessions } from "../core/agent";
 import { AnswerBook, type PermissionGate, samePath } from "../core/agent/permissions";
@@ -21,13 +22,16 @@ import { CLAUDE_MEMORY_ACTION, CLAUDE_MEMORY_HELD, CLAUDE_MEMORY_QUESTION, claud
 import { saveMemoryChoices } from "./memory/config";
 import { type Memory, type SessionPlace } from "./memory/Memory";
 import type { Skills } from "./skills/Skills";
-import { APP_INSTRUCTIONS, BACKGROUND_NOTE, connectorsNote, isKiroRuntime, KIRO_PLACE, NO_FOLDER_NOTE, standingInstructions } from "./instructions";
+import { APP_INSTRUCTIONS, artifactsNote, BACKGROUND_NOTE, connectorsNote, isKiroRuntime, KIRO_PLACE, NO_FOLDER_NOTE, standingInstructions } from "./instructions";
 import { readServerSettings } from "./settings";
 import { eeshaPath } from "./paths";
 import { KEEP_FOLDER, type PromptRequest, type ToPage, workspaceKey } from "./protocol";
 import { readSession, rememberFolders, SavedSession, sessionBranchOf, writeSession } from "./sessions";
 import { workspaceByKey } from "./workspaces";
 import { readMade } from "./sessionMade";
+import { SYSTEM_FILE } from "../shared/design";
+import { artifactsDir, designsIn } from "./artifacts";
+import { hasVersions, keepVersion, versionText } from "./designVersions";
 import { closedText } from "./worktrees";
 import type { WorktreeSetups } from "./worktreeSetup";
 import { ownSkills, pathReferences, plugins, searchFiles, searchPaths, sessionToolHooks, sessions, workItemLink } from "./serverChatHost/sessionSetup";
@@ -225,6 +229,12 @@ export class ServerChatHost implements ChatHost {
     listedFiles: string[] = [];
     listedFor?: string;
 
+    /** The designs in the artifacts folder as last seen - see {@link showDesigns}. */
+    private designs?: { folder: string; seen: Map<string, string> };
+
+    /** The first message of the running turn, which names the version it makes of the designs. */
+    private asked?: string;
+
     /** Our own permission check. Answers are the server's, shared by every chat. */
     readonly permissions: ChatPermissions;
 
@@ -409,6 +419,49 @@ export class ServerChatHost implements ChatHost {
         return eeshaPath("scratch", this.scratchOf ?? this.chat?.chatId ?? "none");
     }
 
+    /** The person changed this design by hand: as it is now, it is not news. */
+    designSeen(file: string): void {
+
+        const mark = this.designs && designsIn(this.designs.folder).get(file);
+
+        if (mark)
+            this.designs!.seen.set(file, mark);
+    }
+
+    /**
+     * ~/.eesha/sessions/<chat id>-artifacts - where the AI keeps the
+     * designs it makes, see artifacts.ts. A copy made by going back uses
+     * the folder of the chat it was copied from, as with the scratch
+     * folder. Nothing: this chat makes no designs.
+     */
+    artifactsFolder(): string | undefined {
+
+        const owner = this.scratchOf ?? this.chat?.chatId;
+
+        return owner ? artifactsDir(owner) : undefined;
+    }
+
+    /**
+     * Tells the page of each design that is new or changed since the last
+     * look. Looked at after every tool call and at the end of a turn, so a
+     * design written with a shell command shows too.
+     */
+    private showDesigns(): void {
+
+        const before = this.designs;
+
+        if (!this.chat || !before || before.folder !== this.artifactsFolder())
+            return;
+
+        const seen = designsIn(before.folder);
+
+        this.designs = { folder: before.folder, seen };
+
+        for (const [file, mark] of seen)
+            if (before.seen.get(file) !== mark)
+                this.server.toPage(this.chat, { type: "eesha.design", path: file });
+    }
+
     /** See plugins in serverChatHost/sessionSetup.ts. */
     plugins(): PluginHost {
         return plugins(this);
@@ -441,11 +494,41 @@ export class ServerChatHost implements ChatHost {
 
     /** See turnOver in serverChatHost/chatBackground.ts. */
     turnOver(): void {
+        this.showDesigns();
+
+        // The next turn may run already: listing this one's files can take minutes. Its start kept the designs, and its message must not be lost.
+        if (!this.chat?.busy)
+            this.keepDesigns();
+
         return turnOver(this);
     }
 
+    /** The designs as the AI left them are a version. At the end of a turn, and before a new turn or a change by hand that comes sooner. */
+    keepDesigns(): void {
+
+        const text = this.asked === undefined ? undefined : versionText(this.asked);
+
+        this.asked = undefined;
+
+        const folder = this.designs?.folder;
+
+        if (this.chat && folder && !this.readOnly() && keepVersion(path.join(folder, SYSTEM_FILE), { kind: "ai", ...(text ? { text } : {}) }))
+            this.server.toPage(this.chat, { type: "eesha.designKept", folder });
+    }
+
     /** See personSent in serverChatHost/chatBackground.ts. */
-    personSent(): void {
+    personSent(text?: string): void {
+
+        if (this.chat?.busy)
+            this.asked ??= text;
+
+        else {
+
+            // A new turn starts. What the last one made is its own version.
+            this.keepDesigns();
+            this.asked = text;
+        }
+
         return personSent(this);
     }
 
@@ -478,6 +561,22 @@ export class ServerChatHost implements ChatHost {
         if (!this.chat)
             return undefined;
 
+        const artifacts = this.artifactsFolder();
+
+        // The designs there before the agent starts are not news.
+        if (artifacts && this.designs?.folder !== artifacts) {
+
+            const any = path.join(artifacts, SYSTEM_FILE);
+
+            this.designs = { folder: artifacts, seen: designsIn(artifacts) };
+
+            // Made before versions were kept: the AI may change them now.
+            if (!this.readOnly() && !hasVersions(any))
+                keepVersion(any, { kind: "start" });
+        }
+
+        const hooks = sessionToolHooks(this, provider, workingDirectory);
+
         return levelGate({
             store: this.store,
             provider,
@@ -486,7 +585,13 @@ export class ServerChatHost implements ChatHost {
             book: this.server.answers,
             addFolder: folder => this.addFolderFromCard(folder),
             readable: claudeMemoryFolders(provider, this.server.memory.choices(), workingDirectory),
-            ...sessionToolHooks(this, provider, workingDirectory)
+            ...(artifacts ? { free: [artifacts] } : {}),
+            ...hooks,
+            afterTool: (call, outcome) => {
+
+                this.showDesigns();
+                hooks.afterTool?.(call, outcome);
+            }
         });
     }
 
@@ -534,7 +639,8 @@ export class ServerChatHost implements ChatHost {
      * Eesha Code; Eesha Code's own text about its chat page and the
      * connectors connected; with background work on, when to use it -
      * not in an evaluation's variant, which may not; in a chat with no
-     * folder picked, the text that says it has no folder on disk;
+     * folder picked, the text that says it has no folder on disk; where
+     * designs go, in a chat that may make them;
      * `.eesha/system.md` in each
      * folder of the chat, `kiro.md` beside it on a Kiro runtime, and a
      * line naming the tools turned off; the workspace's work item; the
@@ -542,12 +648,14 @@ export class ServerChatHost implements ChatHost {
      */
     systemInstructions(provider: string): string | undefined {
 
+        const artifacts = this.readOnly() ? undefined : this.artifactsFolder();
         const app = [
             isKiroRuntime(provider) ? KIRO_PLACE : undefined,
             APP_INSTRUCTIONS,
             connectorsNote(this.server.connectors.connectedIds()),
             this.server.background?.tools().length && !this.unattended() && !this.readOnly() ? BACKGROUND_NOTE : undefined,
-            this.folderList.length ? undefined : NO_FOLDER_NOTE
+            this.folderList.length ? undefined : NO_FOLDER_NOTE,
+            artifacts ? artifactsNote(artifacts, !this.folderList.length) : undefined
         ].filter(Boolean).join("\n\n");
         const standing = standingInstructions(this.folderList, provider, readServerSettings().runtimes[provider]);
         const link = workItemLink(this);

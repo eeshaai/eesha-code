@@ -560,6 +560,63 @@ describe("other cards", () => {
     });
 });
 
+describe("the artifacts folder", () => {
+
+    function withArtifacts(level: PermissionLevel, acp = false) {
+
+        const repo = temporaryFolder("eesha-gate-repo-");
+        const artifacts = temporaryFolder("eesha-gate-artifacts-");
+
+        const gate = createPermissionGate({
+            provider: acp ? "kiro-cli" : "claude",
+            acp,
+            chatId: "chat-1",
+            workingFolder: repo,
+            level: () => level,
+            book: new AnswerBook(path.join(temporaryFolder("eesha-gate-book-"), "permissions.json")),
+            addFolder: () => undefined,
+            free: [artifacts]
+        });
+
+        return { gate, jail: createJail(repo, [artifacts]), repo, artifacts };
+    }
+
+    const edit = (...paths: string[]): GateCall => ({ tool: "Write", what: "edit", paths, writes: true, acpKind: "edit" });
+
+    it("runs a write in it at the levels that ask for every other write", () => {
+
+        for (const [level, acp] of [["manual", false], ["agent", true]] as const) {
+
+            const { gate, jail, repo, artifacts } = withArtifacts(level, acp);
+
+            expect(gate.decide(edit(path.join(artifacts, "login.html")), jail)).toEqual({ verdict: "allow", note: "ran without asking: this session's artifacts folder" });
+            expect(gate.decide(edit(path.join(repo, "login.html")), jail).verdict).toBe("ask");
+        }
+    });
+
+    it("asks when a call also names a file elsewhere, steps out of it, or may reach elsewhere", () => {
+
+        const { gate, jail, repo, artifacts } = withArtifacts("manual");
+        const design = path.join(artifacts, "login.html");
+
+        expect(gate.decide(edit(design, path.join(repo, "a.ts")), jail).verdict).toBe("ask");
+        expect(gate.decide(edit(`${design}, ${path.join(repo, "a.ts")}`), jail).verdict).toBe("ask");
+        expect(gate.decide(edit(path.join(artifacts, "..", path.basename(repo), "a.ts")), jail).verdict).toBe("ask");
+        expect(gate.decide({ ...edit(design), acpKind: "move" }, jail).verdict).toBe("ask");
+        expect(gate.decide(edit(), jail).verdict).toBe("ask");
+        expect(gate.decide({ tool: "Bash", what: "command", command: `rm ${design}`, paths: [design] }, jail).verdict).toBe("ask");
+    });
+
+    it("asks for a file behind a link in it", () => {
+
+        const { gate, jail, repo, artifacts } = withArtifacts("manual");
+
+        fs.symlinkSync(repo, path.join(artifacts, "link"), "junction");
+
+        expect(gate.decide(edit(path.join(artifacts, "link", "a.ts")), jail).verdict).toBe("ask");
+    });
+});
+
 describe("matching helpers", () => {
 
     it("file patterns: a file, a folder and below, or every file", () => {

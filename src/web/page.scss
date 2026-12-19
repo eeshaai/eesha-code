@@ -390,6 +390,419 @@ body {
     }
 }
 
+// A design's tab (DesignTab.tsx): a canvas with the design's screens on it,
+// and a panel with the comment box and the controls. In a narrow tab the
+// panel goes under the canvas.
+.eesha-design {
+    flex: 1 1 auto;
+    min-height: 0;
+    container-type: size;
+}
+
+.eesha-design__body {
+    display: flex;
+    height: 100%;
+}
+
+.eesha-design__stage {
+    display: flex;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    padding: 32px;
+    box-sizing: border-box;
+    overflow: auto;
+    background: var(--eesha-bar-bg) radial-gradient(var(--eesha-border) 1px, transparent 1px) 0 0 / 20px 20px;
+}
+
+// `margin: auto` keeps it in the middle, and all of it can be reached when it is larger than the canvas.
+.eesha-design__canvas {
+    position: relative;
+    flex: none;
+    margin: auto;
+}
+
+.eesha-design__board {
+    position: absolute;
+}
+
+// The page's name, over its screen.
+.eesha-design__name {
+    position: absolute;
+    bottom: 100%;
+    left: 0;
+    // On a narrow screen it may go over the room beside it.
+    max-width: calc(100% + 64px);
+    padding: 4px 0;
+    overflow: hidden;
+    border: none;
+    background: none;
+    color: var(--eesha-text-muted);
+    font: inherit;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+
+    &:disabled {
+        cursor: default;
+    }
+
+    &:hover:enabled,
+    .eesha-design__board--on > & {
+        color: var(--eesha-text);
+    }
+}
+
+.eesha-design__screen {
+    position: relative;
+    height: 100%;
+    // Not "hidden": that can still be scrolled by a focus or a script, and the design would be drawn off its screen.
+    overflow: clip;
+    border-radius: 8px;
+    box-shadow: 0 0 0 1px var(--eesha-border), 0 12px 40px rgb(0 0 0 / 35%);
+
+    .eesha-design__board--on > & {
+        box-shadow: 0 0 0 2px #7c5cff, 0 12px 40px rgb(0 0 0 / 35%);
+    }
+}
+
+// The links between pages. The same purple as the mark round a picked part.
+.eesha-design__arrows {
+    position: absolute;
+    inset: 0;
+    overflow: visible;
+    pointer-events: none;
+
+    marker path {
+        fill: #7c5cff;
+    }
+}
+
+.eesha-design__arrow {
+    fill: none;
+    stroke: #7c5cff;
+    stroke-width: 2;
+}
+
+// White, as in a browser: a page that sets no background expects it. Made
+// smaller with `zoom`, not `transform`: after a `transform` changed, Chrome
+// could go on giving the clicks on the frame to the page around it.
+.eesha-design__frame {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: block;
+    border: none;
+    background: #fff;
+}
+
+// It is being drawn: the one before it shows until it is ready.
+.eesha-design__frame--next {
+    visibility: hidden;
+}
+
+// The prototype (DesignPlayer.tsx): the pages that were opened lie on each
+// other on one screen, the last on top.
+.eesha-design-player {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--eesha-bg);
+}
+
+.eesha-design__device {
+    position: relative;
+    flex: none;
+    margin: auto;
+    overflow: clip;
+    border-radius: 8px;
+    background: #fff;
+    box-shadow: 0 12px 40px rgb(0 0 0 / 35%);
+}
+
+// The dark edge of a real phone or tablet.
+.eesha-design__device--phone,
+.eesha-design__device--tablet {
+    border-radius: 28px;
+    box-shadow: 0 0 0 10px #17171a, 0 0 0 11px #4a4a52, 0 16px 48px rgb(0 0 0 / 45%);
+}
+
+.eesha-design__layer {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+}
+
+.eesha-design__layer--waits,
+.eesha-design__layer--covered {
+    visibility: hidden;
+}
+
+.eesha-design__layer--in,
+.eesha-design__layer--out {
+    animation: 280ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.eesha-design__layer--out {
+    animation-direction: reverse;
+}
+
+.eesha-design__layer--dissolve {
+    animation-name: eesha-design-dissolve;
+}
+
+.eesha-design__layer--from-right {
+    animation-name: eesha-design-from-right;
+}
+
+.eesha-design__layer--from-left {
+    animation-name: eesha-design-from-left;
+}
+
+.eesha-design__layer--from-bottom {
+    animation-name: eesha-design-from-bottom;
+}
+
+// A page that is there has no animation left: its clicks go by its real place.
+.eesha-design__layer--there,
+.eesha-design__layer--waits {
+    animation: none;
+}
+
+// `left` and `top`, not `transform`: see .eesha-design__frame.
+@keyframes eesha-design-dissolve {
+    from { opacity: 0; }
+}
+
+@keyframes eesha-design-from-right {
+    from { left: 100%; }
+}
+
+@keyframes eesha-design-from-left {
+    from { left: -100%; }
+}
+
+@keyframes eesha-design-from-bottom {
+    from { top: 100%; }
+}
+
+// Not "none": the end of the animation is what says the page is there.
+@media (prefers-reduced-motion: reduce) {
+
+    .eesha-design__layer--in,
+    .eesha-design__layer--out {
+        animation-duration: 1ms;
+    }
+}
+
+// The lists in the head: the page, the version and the screen.
+.eesha-design-pick {
+    flex: 0 1 180px;
+    min-width: 96px;
+
+    .ee-select {
+        width: 100%;
+    }
+}
+
+.eesha-design-pick--screen {
+    flex-basis: 112px;
+}
+
+// Beside a page that the other version has, when this one does not have it.
+.eesha-design__missing {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    height: 100%;
+    margin: 0;
+    padding: 12px;
+    border: 1px dashed var(--eesha-border);
+    border-radius: 8px;
+    color: var(--eesha-text-muted);
+    text-align: center;
+}
+
+.eesha-design__panel {
+    flex: 0 0 264px;
+    box-sizing: border-box;
+    padding: 12px;
+    overflow: auto;
+    border-left: 1px solid var(--eesha-border);
+}
+
+@container (max-width: 560px) {
+
+    .eesha-design__stage {
+        flex-basis: 55%;
+    }
+
+    .eesha-design__panel {
+        flex: 0 1 45%;
+        border-left: none;
+        border-top: 1px solid var(--eesha-border);
+    }
+
+    .eesha-design__body {
+        flex-direction: column;
+    }
+}
+
+.eesha-design__part {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+
+    > span {
+        flex: 1;
+        color: var(--eesha-text-muted);
+    }
+}
+
+.eesha-design__note {
+    margin: 0;
+    color: var(--eesha-text-muted);
+    line-height: 1.6;
+}
+
+.eesha-design__panel .ee-comment + .eesha-design__note {
+    margin-top: 12px;
+}
+
+.eesha-design__controls {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: none;
+
+    h3 {
+        margin: 16px 0 6px;
+        font-size: inherit;
+        font-weight: 600;
+    }
+
+    > .eesha-design__note {
+        margin-top: 12px;
+    }
+}
+
+.eesha-design__row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+
+    > span:first-child {
+        flex: 1;
+        color: var(--eesha-text-muted);
+    }
+
+    .ee-input {
+        flex: none;
+        width: 72px;
+    }
+
+    .ee-input[type="color"] {
+        width: 40px;
+        padding: 2px;
+        cursor: pointer;
+    }
+
+    .ee-select {
+        flex: none;
+        width: 120px;
+    }
+}
+
+.eesha-design__none {
+    color: var(--eesha-text-muted);
+}
+
+// The named values of the design system, under the control they are for.
+.eesha-design__named {
+    display: flex;
+    padding-bottom: 4px;
+
+    .ee-select {
+        flex: 1;
+        min-width: 0;
+    }
+}
+
+.eesha-design__use {
+    margin-bottom: 8px;
+}
+
+.eesha-design__later {
+    margin-top: 12px;
+}
+
+// The pages that are only read, for the list below: they are never seen.
+.eesha-design__check {
+    position: absolute;
+    width: 0;
+    height: 0;
+    overflow: clip;
+    visibility: hidden;
+}
+
+// What the pages have that is not in the design system.
+.eesha-design__loose {
+
+    h3 {
+        margin: 16px 0 6px;
+        font-size: inherit;
+        font-weight: 600;
+    }
+
+    button {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        padding: 6px 4px;
+        border: none;
+        border-radius: 4px;
+        background: none;
+        color: var(--eesha-text);
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+
+        &:hover {
+            background: var(--eesha-list-hover-bg);
+        }
+    }
+
+    i {
+        flex: none;
+        width: 14px;
+        height: 14px;
+        border: 1px solid var(--eesha-border);
+        border-radius: 3px;
+    }
+
+    small {
+        flex: 1;
+        overflow: hidden;
+        color: var(--eesha-text-muted);
+        font-size: inherit;
+        text-align: right;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+}
+
+.eesha-design-zoom {
+    display: inline-flex;
+    align-items: center;
+}
+
 // A grey line in place of a tab's body: "Reading...", why it could not be read.
 .eesha-editor-notes {
     padding: 8px 16px;

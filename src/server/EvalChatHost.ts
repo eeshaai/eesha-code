@@ -79,6 +79,12 @@ export class EvalChatHost extends ServerChatHost {
         return evalScratchDir(this.saved.name, this.variant.name);
     }
 
+    /** A variant makes no designs: nothing of it is kept in `sessions/`, and no tab beside it shows one. */
+    override artifactsFolder(): undefined {
+
+        return undefined;
+    }
+
     /**
      * Every call inside the copy runs without a card; one outside it is
      * refused. No saved answer is read or written: nobody is asked.

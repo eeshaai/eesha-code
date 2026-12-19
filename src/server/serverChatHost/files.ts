@@ -7,6 +7,7 @@ import { logger } from "../../core/logging/logger";
 import { openFolder, openWithSystem, runsWhenOpened, showInFolder } from "../../core/process/openWithSystem";
 import type { TurnChanges } from "../../core/models/run";
 import { contentAt } from "../../chat/turnSnapshot";
+import { isHtmlName } from "../../shared/design";
 import { isInside } from "../folders";
 import { eeshaHome } from "../paths";
 import { type DiffFrom, type ReviewFile } from "../protocol";
@@ -45,6 +46,12 @@ export function openFile(chatHost: ServerChatHost, file: string, listed = false)
     // A folder, wherever it is, opens in Explorer or Finder.
     if (openIfFolder(absolute))
         return;
+
+    // A design of this session: its own tab, which draws it.
+    const artifacts = chatHost.artifactsFolder();
+
+    if (artifacts && samePath(path.dirname(absolute), artifacts) && isHtmlName(absolute) && fs.existsSync(absolute))
+        return chatHost.server.toPage(chat, { type: "eesha.design", path: absolute, show: true });
 
     const read = allowed || isInside(eeshaHome(), absolute) ? readShown(absolute) : undefined;
 

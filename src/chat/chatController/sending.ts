@@ -244,7 +244,7 @@ export async function send(controller: ChatController,
             controller.post({ type: "log", text: `${typed.note}\n`, stream: "system" });
 
         // It reached the running turn.
-        controller.host.personSent?.();
+        controller.host.personSent?.(text);
 
         return controller.post({
             type: "log", text: `${text}\n`, stream: "stdout",
@@ -273,7 +273,7 @@ export async function send(controller: ChatController,
     // The person's message starts a turn. Before it, so nothing waits
     // between the busy check and the turn's start - see `wake`.
     if (!automatic)
-        controller.host.personSent?.();
+        controller.host.personSent?.(text);
 
     await runTurn(controller, {
 

@@ -61,6 +61,9 @@ export function levelGate(options: {
     /** Folders in a protected place it may read. @see GateOptions.readable */
     readable?: readonly string[];
 
+    /** Folders whose files it may read and change without asking. @see GateOptions.free */
+    free?: readonly string[];
+
     /** The person's `beforeTool` hooks. @see PermissionGate.beforeTool */
     beforeTool?: PermissionGate["beforeTool"];
 
@@ -77,6 +80,7 @@ export function levelGate(options: {
         book: options.book,
         addFolder: options.addFolder,
         ...(options.readable?.length ? { readable: options.readable } : {}),
+        ...(options.free?.length ? { free: options.free } : {}),
         ...(options.beforeTool ? { beforeTool: options.beforeTool } : {}),
         ...(options.afterTool ? { afterTool: options.afterTool } : {})
     });

@@ -497,7 +497,7 @@ export default function FilesPane({ place, session, hidden, current, reveal, run
             onFindFile={place?.folders.length ? onFindFile : undefined}
             onRefresh={refresh}
             onCollapseAll={collapseAll}
-            editors={tabs.tabs.map(tab => ({ id: tab.id, title: tab.title, tip: tab.tip, kind: tab.what.kind === "file" ? "file" : "diff", preview: tab.preview }))}
+            editors={tabs.tabs.map(tab => ({ id: tab.id, title: tab.title, tip: tab.tip, kind: tab.what.kind === "file" || tab.what.kind === "design" ? "file" : "diff", preview: tab.preview }))}
             activeEditor={tabs.active}
             onShowEditor={onShowTab}
             onKeepEditor={onKeepTab}

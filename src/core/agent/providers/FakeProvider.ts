@@ -38,6 +38,12 @@ import { checkPlan, markTaskDone } from "./planTools";
  *      with long old and new texts. Nothing runs and no file
  *      changes - it is for checking how long tool texts are shown.
  *
+ *   7. A chat message with the words "fake design", or a comment on a
+ *      design, writes the page fake-design.html in the session's
+ *      artifacts folder, with the turn's number in it. "fake prototype"
+ *      writes two linked pages for a phone instead, and "fake system"
+ *      two pages that share a design system.
+ *
  * Every file it writes goes through the host's permission check first,
  * like a real runtime's edit. At a level that asks, the person gets a
  * permission card; a refused write is skipped.
@@ -56,6 +62,18 @@ export const FAKE_WRITE_WORDS = "fake write";
 
 /** The file a "fake write" message writes, in the working folder. */
 export const FAKE_NOTE = "fake-note.txt";
+
+/** The words in a chat message that make the fake write {@link FAKE_DESIGN}. A comment on a design has them in its file's name. */
+export const FAKE_DESIGN_WORDS = /fake[ -]design/i;
+
+/** The words in a chat message that make the fake write two linked pages. */
+export const FAKE_PROTOTYPE_WORDS = "fake prototype";
+
+/** The words in a chat message that make the fake write a design system and two pages that use it. */
+export const FAKE_SYSTEM_WORDS = "fake system";
+
+/** The page a "fake design" message writes, in the session's artifacts folder. */
+export const FAKE_DESIGN = "fake-design.html";
 
 /** The words in a chat message that make the fake work slowly, until it is stopped or about a minute has passed. */
 export const FAKE_SLOW_WORDS = "fake slow";
@@ -207,6 +225,26 @@ class FakeSession implements AgentSession {
                     return;
                 }
 
+                if (FAKE_DESIGN_WORDS.test(message.prompt)) {
+
+                    await this.writeDesign(live, FAKE_DESIGN, fakeDesign(this.turns));
+                    return;
+                }
+
+                if (message.prompt.toLowerCase().includes(FAKE_SYSTEM_WORDS)) {
+
+                    for (const [name, page] of Object.entries(FAKE_SYSTEM))
+                        await this.writeDesign(live, name, page);
+                }
+
+                if (message.prompt.toLowerCase().includes(FAKE_PROTOTYPE_WORDS)) {
+
+                    for (const [name, page] of Object.entries(FAKE_PROTOTYPE))
+                        await this.writeDesign(live, name, page);
+
+                    return;
+                }
+
                 if (message.prompt.toLowerCase().includes(FAKE_RUN_WORDS)) {
 
                     await this.runCommand(live);
@@ -294,6 +332,28 @@ class FakeSession implements AgentSession {
         this.wrote(note, FAKE_NOTE);
 
         this.say(`Wrote ${FAKE_NOTE}.`);
+    }
+
+    /** Writes a page in the session's artifacts folder, when there is one and the write is allowed. */
+    private async writeDesign(live: () => boolean, name: string, page: string): Promise<void> {
+
+        const folder = this.deps.directories?.().find(one => one.endsWith("-artifacts"));
+        const file = folder ? path.join(folder, name) : undefined;
+
+        if (!file || !await this.mayWrite(file)) {
+
+            this.say(`Did not write ${name}, because ${file ? "the write was not allowed" : "this session has no artifacts folder"}.`);
+            return;
+        }
+
+        if (!live())
+            return;
+
+        fs.writeFileSync(file, page, "utf8");
+
+        this.wrote(file, name);
+
+        this.say(`Wrote \`${file}\`.`);
     }
 
     /**
@@ -467,6 +527,109 @@ export function handedTasks(prompt: string): string[] {
     }
 
     return ids;
+}
+
+const fakePage = (place: number, title: string, body: string) => `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="eesha-page" content="${place}">
+<meta name="eesha-screen" content="phone">
+<title>${title}</title>
+<style>
+body { margin: 0; padding: 24px; font: 16px sans-serif; background: #f4f4f8; }
+input, button, a { display: block; width: 100%; box-sizing: border-box; margin-top: 16px; padding: 14px; }
+</style>
+</head>
+<body>
+<h1>${title}</h1>
+${body}
+</body>
+</html>
+`;
+
+/** Two linked pages: the first has a form that must be filled in, the second a way back and a link to a page that is not there. */
+const FAKE_PROTOTYPE: Readonly<Record<string, string>> = {
+    "fake-login.html": fakePage(1, "Log in", `<form><input required placeholder="Email"><button data-go="fake-home.html" data-go-with="from-right">Continue</button></form>`),
+    "fake-home.html": fakePage(2, "Home", `<button data-go="back">Log out</button>
+<a href="fake-reports.html">Reports</a>
+<div style="height: 120px"></div>`)
+};
+
+const systemPage = (place: number, title: string, style: string, body: string) => `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="eesha-page" content="${place}">
+<title>${title}</title>
+<style>${style}</style>
+</head>
+<body>
+<div data-use="menu-bar"></div>
+${body}
+</body>
+</html>
+`;
+
+/** A design system with three components, and two pages that use it. The first page has a colour and a size that are not in it. */
+const FAKE_SYSTEM: Readonly<Record<string, string>> = {
+    "design-system.html": `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Design system</title>
+<style data-system>
+:root {
+  --color-primary: #3b5bdb;
+  --color-text: #1f2430;
+  --color-surface: #ffffff;
+  --text-body: 16px;
+  --text-title: 28px;
+  --space-small: 8px;
+  --space-large: 24px;
+  --corner-soft: 8px;
+}
+body { margin: 0; color: var(--color-text); background: var(--color-surface); font: 16px sans-serif; }
+.button { padding: var(--space-small) var(--space-large); border: 0; border-radius: var(--corner-soft); background: var(--color-primary); color: var(--color-surface); font-size: var(--text-body); transition: background-color .2s; }
+.quiet-button { background: transparent; color: var(--color-primary); }
+.menu-bar { display: flex; gap: var(--space-large); padding: var(--space-large); }
+</style>
+<style>section { padding: 24px; }</style>
+</head>
+<body>
+<section><h2>Button</h2><button class="button" data-part="button">Save</button></section>
+<section><h2>Quiet button</h2><button class="button quiet-button" data-part="quiet-button">Cancel</button></section>
+<section><h2>Menu bar</h2><nav class="menu-bar" data-part="menu-bar"><a href="sign-in.html">Start</a><button class="button">Help</button></nav></section>
+</body>
+</html>
+`,
+    "sign-in.html": systemPage(1, "Sign in", "main { padding: var(--space-large); } .hint { color: #cc3300; font-size: 13px; }", `<main><h1>Sign in</h1><p class="hint">Use your work email.</p><button class="button" data-go="account.html">Continue</button> <button class="button quiet-button">Cancel</button></main>`),
+    "account.html": systemPage(2, "Account", "main { padding: var(--space-large); }", `<main><h1>Account</h1><button class="button">Save</button></main>`)
+};
+
+/** A small login page that says which turn wrote it. Its button counts clicks, to show that scripts run. */
+function fakeDesign(turn: number): string {
+
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fake design</title>
+<style>
+body { margin: 0; font: 16px sans-serif; background: #f4f4f8; }
+main { width: 320px; margin: 60px auto 900px; padding: 24px; background: #fff; border: 1px solid #ddd; border-radius: 8px; }
+input, button { display: block; width: 100%; box-sizing: border-box; margin-top: 12px; padding: 10px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Version ${turn}</h1>
+<input placeholder="Email">
+<button id="sign-in" onclick="this.textContent = 'Clicked'">Sign in</button>
+</main>
+</body>
+</html>
+`;
 }
 
 /** The phase's name from its file name: requirements.md is "Requirements". */

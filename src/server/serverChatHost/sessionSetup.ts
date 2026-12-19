@@ -72,7 +72,7 @@ export function sessions(chatHost: ServerChatHost): AgentSessions {
     return chatHost.server.sessions;
 }
 
-/** Every folder a session of this chat may use: its folders, its scratch folder, and the system temp folder when its workspace allows it. */
+/** Every folder a session of this chat may use: its folders, its scratch folder, its artifacts folder, and the system temp folder when its workspace allows it. */
 export function sessionDirectories(chatHost: ServerChatHost): string[] {
 
     const scratch = chatHost.scratchFolder();
@@ -80,7 +80,15 @@ export function sessionDirectories(chatHost: ServerChatHost): string[] {
     fs.mkdirSync(scratch, { recursive: true });
 
     const folders = chatHost.folders();
-    const all = folders.includes(scratch) ? folders : [...folders, scratch];
+    const all = folders.includes(scratch) ? [...folders] : [...folders, scratch];
+
+    const artifacts = chatHost.artifactsFolder();
+
+    if (artifacts) {
+
+        fs.mkdirSync(artifacts, { recursive: true });
+        all.push(artifacts);
+    }
 
     // The workspace allowed the system temp folder when this session was made.
     return chatHost.tempFolder ? [...all, os.tmpdir()] : all;

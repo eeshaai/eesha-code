@@ -2,7 +2,7 @@ import * as os from "os";
 import * as path from "path";
 import { logger } from "../../../logging/logger";
 import { AnswerScope, LEVEL_NAMES, PermissionCard, PermissionLevel, RememberChoice, SavedAnswer, SCOPE_NAMES, readAnswer } from "../../../models/permissionCard";
-import type { PathJail } from "../../providers/pathJail";
+import { createJail, type PathJail } from "../../providers/pathJail";
 import { samePath } from "../answers";
 import { cdTarget, cleanCommand, commandChoices, commandMatches, onlyReads, pathsNamedIn } from "../command";
 import { folderChoices, protectedReason, secretPlaceReason } from "../protectedPaths";
@@ -14,6 +14,9 @@ import { ANY_FILE, WEB_SEARCH, agentName, fileMatches, isUnder, relativeShown, s
 
 /** The note on a row a level let through without asking. */
 export const READ_NOTE = "ran without asking: a read inside the chat's folders";
+
+/** The note on a row that only touched the session's artifacts folder. */
+export const FREE_NOTE = "ran without asking: this session's artifacts folder";
 
 /** The note on a row a side chat refused. */
 export const READ_ONLY_NOTE = "refused: a side chat only reads";
@@ -38,6 +41,24 @@ export function createPermissionGate(options: GateOptions): PermissionGate {
     const mayRead = (call: GateCall, absolute: string): boolean =>
         (options.readable ?? []).some(folder => isUnder(absolute, folder))
         && (call.what === "command" ? onlyReads(call.command ?? "") : call.what === "read" && call.writes === false);
+
+    /**
+     * Whether the call reads or changes files in a free folder and nowhere
+     * else - see `GateOptions.free`. Links are followed, so a link in the
+     * folder frees nothing it points to. Two calls always ask: a move,
+     * whose other end may not be among its paths, and a path with ", " in
+     * it, which can be several joined into one.
+     */
+    const onlyFree = (call: GateCall): boolean => {
+
+        const files = call.paths ?? [];
+
+        if ((call.what !== "edit" && call.what !== "read") || call.acpKind === "move" || !files.length)
+            return false;
+
+        return files.every(one => typeof one === "string" && one.length > 0 && !one.includes(", ")
+            && (options.free ?? []).some(folder => createJail(folder).allows(path.resolve(options.workingFolder, one), true)));
+    };
 
     /** The first path the call names outside the chat's folders, resolved. */
     const outside = (call: GateCall, jail: PathJail): string | undefined => {
@@ -506,6 +527,9 @@ export function createPermissionGate(options: GateOptions): PermissionGate {
                         note: READ_ONLY_NOTE,
                         reason: "Denied: this is a side chat. It can read files and search, but it cannot change files, run commands or use other tools. Answer from what you can read."
                     };
+
+            if (onlyFree(call))
+                return { verdict: "allow", note: FREE_NOTE };
 
             const level = options.level();
 

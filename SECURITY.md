@@ -38,8 +38,9 @@ The agents (Claude, Copilot, Kiro and others) are separate programs. Eesha Code 
 7. **No stored tokens for connectors.** Tokens come from `az` and `gh`, which you already use. They are kept in memory only and never written to disk. No personal access token is ever asked for.
 8. **One session cannot use another session's memory, skills or jobs.** Each session's connector process gets a proof of which session it belongs to, and every call is checked against it.
 9. **User plugins run in a sandbox.** Each one runs in its own process, can read only its own folder, and has no network.
-10. **Copied repositories cannot run programs through git.** Every git command Eesha Code runs by itself turns off `core.fsmonitor`. Remote addresses that start with `ext::` or `fd::` are refused.
-11. **The key is kept out of links you share.** The key is taken out of the address as soon as the page opens. Copy link gives the address without it, and the upgrade's output file hides it.
+10. **Designs run in a closed frame.** A design is a page the AI wrote. It has an origin of its own, so it cannot reach Eesha Code's page, its cookie or its server, and it can load nothing from the network. It can tell the page which part you clicked, ask to change a text, a link or one of a fixed list of styles in its own file or in the session's design system, as your changes by hand do, and ask to open another page of the same session while you play it. The AI may change files in the session's artifacts folder without asking, and nowhere else.
+11. **Copied repositories cannot run programs through git.** Every git command Eesha Code runs by itself turns off `core.fsmonitor`. Remote addresses that start with `ext::` or `fd::` are refused.
+12. **The key is kept out of links you share.** The key is taken out of the address as soon as the page opens. Copy link gives the address without it, and the upgrade's output file hides it.
 
 ## 4. Known holes
 

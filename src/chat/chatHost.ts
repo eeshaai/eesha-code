@@ -196,9 +196,9 @@ export interface ChatHost {
      * A message the person sent went to the agent: a new turn started
      * with it, or it reached the running one. Its AI may wake the chat
      * again, and background work from before it is said to be older.
-     * Not for a message refused, nor for Eesha Code's own.
+     * Not for a message refused, nor for Eesha Code's own. `text`: what they typed.
      */
-    personSent?(): void;
+    personSent?(text?: string): void;
 
     /** The live agent conversations the server holds. */
     sessions(): AgentSessions;

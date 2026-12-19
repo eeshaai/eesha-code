@@ -1,4 +1,5 @@
 import { API, GitStatus } from "../../server/protocol";
+import { designComment } from "../../shared/design";
 import { bridge } from "../bridge";
 import EditorArea, { type EditorHelp } from "../EditorArea";
 import { tabNames } from "../diffTabs";
@@ -64,6 +65,14 @@ function useEditorHelp(): EditorHelp {
             bridge.toView({ type: "addText", text });
             addToast(picked.start === picked.end ? `Line ${picked.start} is in the message box.` : `Lines ${picked.start}–${picked.end} are in the message box.`);
         },
+        // Sent as if typed. While a question waits, the chat takes no
+        // message: the comment waits in the message box.
+        onDesignComment: (file, part, comment, width) => {
+            const waits = prompts.length > 0 || chats.find(row => row.chatId === chatId)?.waiting !== undefined;
+            bridge.toView({ type: waits ? "addText" : "sendText", text: designComment(file, part, comment, width) });
+            addToast(waits ? "A question waits in the chat, so the comment is in the message box." : "The comment is sent to the chat.");
+        },
+        say: text => addToast(text),
         onCompare: (tab, diff) => {
             if (!diff.from)
                 return;

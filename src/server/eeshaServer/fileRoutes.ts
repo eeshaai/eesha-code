@@ -3,6 +3,8 @@ import * as http from "http";
 import * as path from "path";
 
 import { ServerChatHost, readShown } from "../ServerChatHost";
+import { changeDesign, designPages, designParts, undoDesign } from "../artifacts";
+import { bringBack, designVersions, keepVersion } from "../designVersions";
 import { isInside, listFiles } from "../folders";
 import { openInApp, showFileInFolder } from "../serverChatHost/files";
 import { chatAboutPlace, repoRootOf } from "../chatAbout";
@@ -110,6 +112,45 @@ export async function fileRoutes(server: EeshaServer, response: http.ServerRespo
             // shown, wherever it is.
             return sendFile(response, body, "session's workspace", file =>
                 entry.host.mayShow(file) || entry.host.folders().some(folder => isInside(folder, file)));
+        }
+
+        case API.designPages:
+            return sendJson(response, 200, { pages: designPages(body.path), parts: designParts(body.path), versions: designVersions(body.path) });
+
+        case API.changeDesign:
+        case API.undoDesign: {
+
+            // What the AI made last is kept apart from the change: the end of its turn may not be here yet.
+            tabOf(server, body.view)?.chat?.host.keepDesigns();
+            keepVersion(body.path, { kind: "ai" });
+
+            const answer = route === API.undoDesign ? undoDesign(body.path) : changeDesign(body.path, body.stamp, body.change);
+
+            // The person's own change is not news to their page.
+            if (!("problem" in answer)) {
+
+                keepVersion(body.path, { kind: "hand" });
+                tabOf(server, body.view)?.chat?.host.designSeen(body.path as string);
+            }
+
+            return sendJson(response, 200, answer);
+        }
+
+        case API.bringBackDesign: {
+
+            // It writes every page, and the AI may be writing one of them now.
+            if (tabOf(server, body.view)?.chat?.controller.busy)
+                return sendJson(response, 200, { problem: "The AI is working. Wait until it is done." });
+
+            const answer = bringBack(body.path, body.version);
+
+            if ("problem" in answer)
+                return sendJson(response, 200, answer);
+
+            for (const file of answer.pages)
+                tabOf(server, body.view)?.chat?.host.designSeen(file);
+
+            return sendJson(response, 200, { ok: true });
         }
 
         case API.openInApp:

@@ -4,6 +4,7 @@ import type { AgentFile } from "../../view/chat/pendingChanges";
 import { type FileSelection } from "../../view/ui";
 import { type PickedLines } from "../../view/diff/partApply";
 import { API, GitAction, GitDiff, GitDiffAsk, type GitStatus } from "../../server/protocol";
+import type { DesignPart } from "../../shared/design";
 import { bridge } from "../bridge";
 import type { EditorTab, TabWhat, TurnDiff } from "../editorTabs";
 import { type GitMark } from "../fileMarks";
@@ -64,6 +65,12 @@ export interface EditorHelp {
     onAddFile(path: string): void;
 
     onAddLines(path: string, picked: FileSelection): void;
+
+    /** A comment on a clicked part of a design: sent to the AI in this session's chat. */
+    onDesignComment(path: string, part: DesignPart, comment: string, width: number): void;
+
+    /** Says something in a toast. */
+    say(text: string): void;
 
     /** A turn's diff: the other comparison, in place of this tab. */
     onCompare(tab: EditorTab, diff: TurnDiff): void;

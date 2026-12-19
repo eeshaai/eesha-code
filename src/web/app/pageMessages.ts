@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react";
 
+import { fromServer } from "../../view/hostApi";
 import { bridge } from "../bridge";
+import { DESIGN_TITLE } from "../../shared/design";
 import { closeTab, tabId } from "../editorTabs";
 import { pathKey } from "../fileMarks";
 import { FIRST_TEXT_KEY, firstTextValue } from "../firstText";
@@ -44,6 +46,11 @@ export function usePageMessages(
     const sddShowing = useRef<(string | undefined)[]>([]);
 
     sddShowing.current = [listOpen && (panelState.view === "sessions" || panelState.view === "specs") ? sddShown?.key : undefined, ...tabs.tabs.flatMap(tab => tab.what.kind === "spec" ? [tab.what.workspace] : [])];
+
+    /** The tabs open now, for the same reason. */
+    const openIds = useRef<string[]>([]);
+
+    openIds.current = tabs.tabs.map(tab => tab.id);
 
     useEffect(() => {
 
@@ -163,6 +170,19 @@ export function usePageMessages(
                         return addToast(message.problem ?? `Could not read ${message.path}.`);
 
                     return open({ kind: "file", path: message.path }, fileName(message.path), message.path, false);
+
+                // A design is new or changed. An open one draws itself again
+                // (DesignTab.tsx) and stays where it is, so it never takes
+                // the place of the tab you are reading.
+                case "eesha.design": {
+
+                    const what = { kind: "design" as const, path: message.path, ...(message.show ? { asked: Date.now() } : {}) };
+
+                    if (!message.show && openIds.current.includes(tabId(what)))
+                        return;
+
+                    return open(what, DESIGN_TITLE, message.path, true);
+                }
             }
         });
 
@@ -182,6 +202,9 @@ export function usePageMessages(
         // ends. "history": sent after a rename or a delete, so the list is
         // read again.
         const onView = (event: MessageEvent) => {
+
+            if (!fromServer(event))
+                return;
 
             const data = event.data as { type?: unknown; running?: unknown } | undefined;
 

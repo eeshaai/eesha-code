@@ -25,10 +25,14 @@ import { openFolder, openWithSystem, showInFolder } from "../../core/process/ope
 import type { ConnectorsConfig } from "../connectors/config";
 import { Connectors } from "../connectors/Connectors";
 import type { Background } from "../background/Background";
-import { APP_INSTRUCTIONS, BACKGROUND_NOTE, connectorsNote, KIRO_PLACE, NO_FOLDER_NOTE } from "../instructions";
+import { APP_INSTRUCTIONS, artifactsNote, BACKGROUND_NOTE, connectorsNote, KIRO_PLACE, NO_FOLDER_NOTE } from "../instructions";
+import { createJail } from "../../core/agent/providers/pathJail";
+import { writeLevel } from "../../chat/permissionLevels";
+import { sessionDirectories } from "../serverChatHost/sessionSetup";
 import { openInApp, showFileInFolder } from "../serverChatHost/files";
 import { Memory } from "../memory/Memory";
 import { MemoryStore } from "../memory/memoryStore";
+import { designVersions } from "../designVersions";
 import { ServerChatHost, HostServer, readShown } from "../ServerChatHost";
 import { FileStore } from "../fileStore";
 import { eeshaPath } from "../paths";
@@ -98,6 +102,9 @@ function setUp(folders: string[], chatId = "chat-1", answer?: string, scratch = 
 }
 
 beforeEach(() => contentAtMock.mockReset());
+
+/** What chat-1 is told about designs. */
+const designs = (onlyPlace = false) => artifactsNote(eeshaPath("sessions", "chat-1-artifacts"), onlyPlace);
 
 describe("the chat on screen deleted", () => {
 
@@ -606,6 +613,93 @@ describe("questions and notices", () => {
     });
 });
 
+describe("designs", () => {
+
+    const write = (folder: string, name: string, text: string) => {
+
+        fs.mkdirSync(folder, { recursive: true });
+        fs.writeFileSync(path.join(folder, name), text);
+
+        return path.join(folder, name);
+    };
+
+    const call = (file: string) => ({ tool: "Write", what: "edit" as const, paths: [file], writes: true });
+
+    it("a new or changed one is told to the page after a tool call or at the turn's end, and one there before is not", () => {
+
+        const { host, sent } = setUp([temporaryFolder()], "chat-design");
+        const folder = eeshaPath("sessions", "chat-design-artifacts");
+        const old = write(folder, "old.html", "old");
+        const gate = host.gate("claude", temporaryFolder())!;
+
+        const login = write(folder, "login.html", "one");
+
+        write(folder, "notes.md", "not a design");
+        gate.afterTool!(call(login), "done");
+        gate.afterTool!(call(login), "done");
+
+        expect(sent).toEqual([{ type: "eesha.design", path: login }]);
+
+        write(folder, "old.html", "changed by a command");
+        host.turnOver();
+
+        // The turn's end keeps a version of them, and those there before are the first one.
+        expect(sent.slice(1)).toEqual([{ type: "eesha.design", path: old }, { type: "eesha.designKept", folder }]);
+        expect(designVersions(old).map(({ kind, pages }) => [kind, pages.length])).toEqual([["start", 1], ["ai", 2]]);
+
+        // The next message comes while the end of the last turn is not done yet, and a second one while its turn runs.
+        const chat = host.chat as unknown as { busy: boolean };
+
+        host.personSent("Make it smaller");
+        write(folder, "login.html", "two");
+        host.personSent("and blue");
+        expect(designVersions(old).at(-1)).toMatchObject({ n: 3, kind: "ai", text: "Make it smaller" });
+
+        write(folder, "login.html", "three");
+        chat.busy = true;
+        host.personSent("now");
+        host.turnOver();
+        expect(designVersions(old)).toHaveLength(3);
+
+        chat.busy = false;
+        host.turnOver();
+        expect(designVersions(old).at(-1)).toMatchObject({ n: 4, kind: "ai", text: "and blue" });
+    });
+
+    it("the agent may write one without a card at Manual, and nothing else", async () => {
+
+        const work = temporaryFolder();
+        const { host, server } = setUp([work], "chat-manual");
+
+        await writeLevel(server.store, "claude", "manual");
+
+        const gate = host.gate("claude", work)!;
+        const jail = createJail(work, sessionDirectories(host));
+
+        expect(gate.decide(call(path.join(eeshaPath("sessions", "chat-manual-artifacts"), "a.html")), jail).verdict).toBe("allow");
+        expect(gate.decide(call(path.join(work, "a.html")), jail).verdict).toBe("ask");
+
+        // The folder beside it, with every session's own file, stays closed, and so do the versions.
+        expect(gate.decide(call(eeshaPath("sessions", "chat-manual.json")), jail).verdict).toBe("deny");
+        expect(gate.decide(call(eeshaPath("design-versions", "chat-manual", "list.json")), jail).verdict).toBe("deny");
+    });
+
+    it("a link to one opens its tab, and a copy made by going back has the same folder", () => {
+
+        writeSession("chat-copy", { folders: [], scratch: false, scratchOf: "chat-1" });
+
+        const login = write(eeshaPath("sessions", "chat-1-artifacts"), "login.html", "one");
+        const { host, sent, server } = setUp([temporaryFolder()]);
+
+        host.openFile(login);
+        expect(sent).toEqual([{ type: "eesha.design", path: login, show: true }]);
+
+        const copy = new ServerChatHost(server, readSession("chat-copy")!);
+
+        expect(copy.artifactsFolder()).toBe(host.artifactsFolder());
+    });
+});
+
 describe("plugins", () => {
 
     it("builds the registry once per chat", () => {
@@ -702,9 +796,9 @@ describe("what a new session is told", () => {
         }
     };
 
-    it("is Eesha Code's own text alone in a chat with no files, no connector and memory off", () => {
+    it("is Eesha Code's own text and where designs go in a chat with no files, no connector and memory off", () => {
 
-        expect(setUp([temporaryFolder()]).host.systemInstructions("claude")).toBe(APP_INSTRUCTIONS);
+        expect(setUp([temporaryFolder()]).host.systemInstructions("claude")).toBe(`${APP_INSTRUCTIONS}\n\n${designs()}`);
     });
 
     it("puts Eesha Code's own text and the connectors line in front of system.md", () => {
@@ -740,8 +834,8 @@ describe("what a new session is told", () => {
 
     it("tells a chat with no folder picked that it has no folder, and no chat with one", () => {
 
-        expect(setUp([]).host.systemInstructions("claude")).toBe(`${APP_INSTRUCTIONS}\n\n${NO_FOLDER_NOTE}`);
-        expect(setUp([]).host.systemInstructions("kiro-cli")).toBe(`${KIRO_PLACE}\n\n${APP_INSTRUCTIONS}\n\n${NO_FOLDER_NOTE}`);
+        expect(setUp([]).host.systemInstructions("claude")).toBe(`${APP_INSTRUCTIONS}\n\n${NO_FOLDER_NOTE}\n\n${designs(true)}`);
+        expect(setUp([]).host.systemInstructions("kiro-cli")).toBe(`${KIRO_PLACE}\n\n${APP_INSTRUCTIONS}\n\n${NO_FOLDER_NOTE}\n\n${designs(true)}`);
 
         // A folder picked, or one added to a chat that started in scratch: it has a folder.
         expect(setUp([temporaryFolder()]).host.systemInstructions("claude")).not.toContain(NO_FOLDER_NOTE);
@@ -752,8 +846,8 @@ describe("what a new session is told", () => {
 
         const { host } = setUp([temporaryFolder()]);
 
-        expect(host.systemInstructions("kiro-cli")).toBe(`${KIRO_PLACE}\n\n${APP_INSTRUCTIONS}`);
-        expect(host.systemInstructions("Kiro-work")).toBe(`${KIRO_PLACE}\n\n${APP_INSTRUCTIONS}`);
+        expect(host.systemInstructions("kiro-cli")).toBe(`${KIRO_PLACE}\n\n${APP_INSTRUCTIONS}\n\n${designs()}`);
+        expect(host.systemInstructions("Kiro-work")).toBe(`${KIRO_PLACE}\n\n${APP_INSTRUCTIONS}\n\n${designs()}`);
         expect(host.systemInstructions("claude")).not.toContain(KIRO_PLACE);
         expect(host.systemInstructions("copilot")).not.toContain(KIRO_PLACE);
     });
@@ -797,7 +891,7 @@ describe("memory in a chat", () => {
         fs.mkdirSync(path.join(work, ".eesha"));
         fs.writeFileSync(path.join(work, ".eesha", "system.md"), "Be brief.");
 
-        expect(setUp([work]).host.systemInstructions("kiro-cli")).toBe(`${KIRO_PLACE}\n\n${APP_INSTRUCTIONS}\n\nBe brief.`);
+        expect(setUp([work]).host.systemInstructions("kiro-cli")).toBe(`${KIRO_PLACE}\n\n${APP_INSTRUCTIONS}\n\n${designs()}\n\nBe brief.`);
 
         const { host, server } = await inWorkspace(work);
 
@@ -805,7 +899,7 @@ describe("memory in a chat", () => {
 
         const told = host.systemInstructions("kiro-cli")!;
 
-        expect(told.startsWith(`${KIRO_PLACE}\n\n${APP_INSTRUCTIONS}\n\nBe brief.\n\nEesha Code keeps a memory`)).toBe(true);
+        expect(told.startsWith(`${KIRO_PLACE}\n\n${APP_INSTRUCTIONS}\n\n${designs()}\n\nBe brief.\n\nEesha Code keeps a memory`)).toBe(true);
         expect(told).toContain("- 1 (workspace Login bug) Cause");
     });
 

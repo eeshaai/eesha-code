@@ -21,7 +21,7 @@ import { entryFromLine } from "../templates/logEntry";
 import { readDraft, readSeen, writeDraft, writeSeen } from "./chatSaved";
 import { hasNew } from "../chatView/newSince";
 import LogPanel from "../templates/LogPanel";
-import { host } from "../hostApi";
+import { fromServer, host } from "../hostApi";
 
 /*
  * The chat's view on the page: `ChatView` fed from one chat's lines.
@@ -312,6 +312,9 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
         };
 
         const onMessage = (event: MessageEvent<ToChatView>) => {
+
+            if (!fromServer(event))
+                return;
 
             const message = event.data;
 

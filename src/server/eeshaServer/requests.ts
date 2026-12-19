@@ -8,7 +8,7 @@ import { evalApi } from "./evalRoutes";
 import { scheduleRoutes } from "./scheduleRoutes";
 import { readJsonBody, sendJson, sendRedirect, sendText } from "./replies";
 import { SOCKET_PATH, events } from "./socket";
-import { asset, missingRoute, newAddressOf, page, sameAddress } from "./pages";
+import { asset, design, missingRoute, newAddressOf, page, sameAddress } from "./pages";
 import { addressedChats, chatListRoutes } from "./chatList";
 import { connectorApi, connectorControl, memoryApi, settingsRoutes } from "./settingsRoutes";
 import { tabRoutes } from "./tabRoutes";
@@ -81,6 +81,9 @@ export async function handle(server: EeshaServer, request: http.IncomingMessage,
 
         if (url.pathname.startsWith("/assets/"))
             return asset(server, response, decodeURIComponent(url.pathname.slice("/assets/".length)));
+
+        if (url.pathname === API.design)
+            return design(response, url.searchParams.get("path"), url.searchParams.get("version"));
 
         // An older address of a session or a workspace page moves to
         // its new one, once (shared/pageAddress.ts).
@@ -246,6 +249,10 @@ export async function api(server: EeshaServer, response: http.ServerResponse, ro
 
         case API.files:
         case API.file:
+        case API.designPages:
+        case API.changeDesign:
+        case API.undoDesign:
+        case API.bringBackDesign:
         case API.openInApp:
         case API.showInFolder:
         case API.explorerFiles:

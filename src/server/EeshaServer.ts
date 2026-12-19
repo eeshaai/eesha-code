@@ -487,7 +487,7 @@ export class EeshaServer implements HostServer, SddServer {
 
         // A side chat has no editor of its own: a file opens in its session's page.
         if (tab)
-            send(this, entry.host instanceof SideChatHost && message.type === "eesha.file" ? tab.via ?? tab : tab, message);
+            send(this, entry.host instanceof SideChatHost && (message.type === "eesha.file" || message.type === "eesha.design") ? tab.via ?? tab : tab, message);
     }
 
     ask(chat: ChatController, prompt: PromptRequest): Promise<string | undefined> {

@@ -40,7 +40,7 @@ export function useSessionTabs(
                 if (moved)
                     return;
 
-                setTabs(current => withFileTabs(current, kept.state ? tabsOf(kept.state) : NO_TABS));
+                setTabs(current => withFileTabs(current, kept.state ? tabsOf(kept.state, true) : NO_TABS));
                 setTabsFor(chatId);
 
                 if (kept.gone)

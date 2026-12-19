@@ -5,6 +5,7 @@ import type { EditorTab } from "../editorTabs";
 import SddEditor from "../SddEditor";
 import type { TabHelp } from "./shared";
 import { ToolTab } from "./ToolTab";
+import { DesignTab } from "./DesignTab";
 import { FileTab } from "./FileTab";
 import { GitTab } from "./GitTab";
 import { MergeTab } from "./MergeTab";
@@ -19,6 +20,9 @@ export function TabBody({ tab, help }: { tab: EditorTab; help: TabHelp }) {
 
     if (what.kind === "file")
         return <FileTab path={what.path} help={help} />;
+
+    if (what.kind === "design")
+        return <DesignTab key={tab.id} path={what.path} asked={what.asked} help={help} />;
 
     if (what.kind === "git")
         return <GitTab root={what.root} ask={what.ask} help={help} />;

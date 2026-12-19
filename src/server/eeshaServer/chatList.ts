@@ -9,6 +9,7 @@ import { PICK_PREFIX, TITLES_KEY } from "../../chat/ChatController";
 import { forgetChat } from "../../chat/chatKeys";
 import { listChats, searchChats } from "../../chat/chatHistory";
 import { defaultRuntimeOf, startRuntime } from "../../chat/chatRules";
+import { dropArtifacts } from "../artifacts";
 import { serverAiEnv } from "../ServerChatHost";
 import { CONNECTORS_SERVER_NAME } from "../connectors/mcpBridge";
 import { INSTRUCTIONS_FOLDER } from "../instructions";
@@ -639,11 +640,16 @@ export function emptiedFolder(all: readonly ChatRow[], deleting: readonly ChatRo
     return folder;
 }
 
-/** Removes a chat's folder list, and its scratch folder when that is empty. */
+/** Removes a chat's folder list, its scratch folder when that is empty, and moves its designs to the trash - see dropArtifacts. */
 export function dropSaved(chatId: string): void {
+
+    const artifactsOwner = readSession(chatId)?.scratchOf ?? chatId;
 
     removeSession(chatId);
     removeMade(chatId);
+
+    if (isChatId(artifactsOwner))
+        void dropArtifacts(artifactsOwner);
 
     try {
 

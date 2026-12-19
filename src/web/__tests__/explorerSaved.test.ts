@@ -51,6 +51,23 @@ describe("what File explorer keeps", () => {
         expect(withFileTabs(openTab(NO_TABS, file("D:/old.ts"), true), NO_TABS)).toEqual({ tabs: [] });
     });
 
+    it("brings a design back drawn in a session, once when its HTML was open too, and as its text in File explorer", () => {
+
+        const design = "D:/me/.eesha/sessions/c1-artifacts/login.html";
+        const open = openTab(openTab(NO_TABS, file(design), true), { ...file(design), what: { kind: "design", path: design } }, true);
+
+        // Every page of a session is in one tab.
+        expect(openTab(open, { ...file(design), what: { kind: "design", path: design.replace("login", "home") } }, true).tabs).toHaveLength(2);
+        expect(tabsOf({ tabs: [{ path: design }, { path: design.replace("login", "home") }], folders: [] }, true).tabs.map(tab => tab.title)).toEqual(["Design"]);
+
+        const back = tabsOf(savedOf(open, {}), true);
+
+        expect(back.tabs.map(tab => tab.what)).toEqual([{ kind: "design", path: design }]);
+        expect(back.active).toBe(back.tabs[0]!.id);
+        expect(tabsOf(savedOf(open, {})).tabs.map(tab => tab.what.kind)).toEqual(["file"]);
+        expect(withFileTabs(open, NO_TABS)).toEqual({ tabs: [] });
+    });
+
     it("opens the folders above first, whatever the order they were kept in, marked ones too", () => {
 
         expect(foldersInOrder(["D:/Work/eesha", WORKING_MARK + "D:/Work", "D:/", "D:/Work"]))

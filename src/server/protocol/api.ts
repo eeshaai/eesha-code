@@ -264,6 +264,19 @@ export const API = {
     files: "/api/files",
     /** `{ view, path }` → `{ text }` or `{ problem }`. One file's text for a file tab. Outside the chat's folders or large: `outside` or `large` too, until `openOutside` or `openLarge` is sent. */
     file: "/api/file",
+    /** A GET, for a design's frame: `?path=` the design's full path, and `version=` the number of an older version. Its page, under rules of its own - see DESIGN_POLICY in artifacts.ts. */
+    design: "/api/design",
+    /** `{ path }` → `{ pages, parts, versions }`: every design beside this one, in order, each a `DesignPage`, and how often each component of their design system is used, each a `PartUse`, and each `DesignVersion` there is. */
+    designPages: "/api/design/pages",
+    /**
+     * `{ view, path, stamp, change }` → `DesignSaved` (artifacts.ts). A change
+     * by hand in a design's file: `change` is one `DesignChange` (designSource.ts).
+     */
+    changeDesign: "/api/design/change",
+    /** `{ view, path }` → `{ undo }`, the number of the change before it or 0, or `{ problem }`. Takes back the last change by hand. */
+    undoDesign: "/api/design/undo",
+    /** `{ view, path, version }` → `{ ok }` or `{ problem }`. Makes all pages what they were in that version. What they are now is kept as a version too. */
+    bringBackDesign: "/api/design/back",
 
     /**
      * `{ path }` → `{ ok }` or `{ problem }`. Opens a file a tab cannot show

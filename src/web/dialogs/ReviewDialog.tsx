@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { LibraryReviewDialog } from "../../view/ui";
+import { fromServer } from "../../view/hostApi";
 import { codeDiffSections } from "../../view/diff/editorDiff";
 import { type ReviewFile } from "../../server/protocol";
 
@@ -23,6 +24,9 @@ export function ReviewDialog({ files, onUndo, onClose }: { files: ReviewFile[]; 
     useEffect(() => {
 
         const onMessage = (event: MessageEvent) => {
+
+            if (!fromServer(event))
+                return;
 
             const message = event.data as { type?: string; meta?: { kind?: string; changed?: { root: string; files: { path: string }[] } } } | undefined;
             const changed = message?.type === "log" && message.meta?.kind === "files.undone" ? message.meta.changed : undefined;

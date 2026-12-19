@@ -431,7 +431,7 @@ Memory is a connector too, with nothing to sign in to. It keeps short facts betw
    - **Denied tools** - a box under the row: the runtime's own tools to take away, by name, separated by commas, for example `fs_write,fs_read` (`eesha.runtimes.<id>.toolsOff`). Copy a name from the log: each tool call's line shows it in brackets after the title. Saved when you leave the box or press Enter. Used from the next session start or reopen. A runtime not found has the box only when tools are already denied for it.
    - **Add a runtime** takes an id, a command and its arguments. Before it is saved, the program is started once and sent ACP's first message; it is added only if it answers as an ACP agent within 20 seconds. It is stopped right after, and no session is opened. It is saved in `ai.acpAgents`. Environment values go in the settings.json text box.
    - Runtimes you added ("Yours") can be removed. Built-in ones cannot.
-5. Hooks - one row per hook (when it runs, which kinds of tool call, the command, the timeout), **Add a hook** below them, and Remove on each. See 3.15. Writes go only to `~/.eesha/settings.json`, and the server uses the new list at once.
+5. Hooks - one row per hook (when it runs, which kinds of tool call, the command, the timeout), **Add a hook** below them, and Remove on each. See 3.16. Writes go only to `~/.eesha/settings.json`, and the server uses the new list at once.
 6. Machines - the other computers a command block can run on (3.5). **Add a machine**: under Start from, pick SSH to Windows, SSH to Linux, Vagrant box or Docker container; it fills the shell, the command and its arguments. Put your host or container in place of HOST or CONTAINER, give it a name, and set the folders only if needed. Add writes it to settings.json and runs **Test** once. **Edit** opens the same window; **Test** runs again and shows the machine's answer in green, or "Not reached" in red with what came back. Rules:
    - The command is a program on this computer that opens a shell on the machine and reads what to run from its input. `shell` is `sh` (Linux, macOS) or `powershell` (Windows, which needs Windows' OpenSSH server).
    - It must not ask for a password (use an SSH key; `-o BatchMode=yes` makes `ssh` fail at once instead of waiting) and must not open a terminal there (Vagrant needs `--no-tty`, Docker needs `-i` without `-t`).
@@ -630,7 +630,37 @@ File explorer is a page of its own, at `/explorer`, to read any folder's code wi
 3. **Chat about this**, in the header, is the one way to an agent from here. Type a question in its popup. **Start chat** starts a new session in the workspace named like the repository folder (made, or brought back from the archive, when needed; the popup says which), opens it in a new window, and sends the question with the open file attached. Pick lines in a file and **Ask about these lines** puts them before the question. Either can be left out with its x.
 4. File explorer brings back its open tabs and open folders after a reload: the Eesha server keeps them.
 
-### 3.15 Hooks
+### 3.15 Designs
+
+1. Ask for a design in any session, on any runtime: "design a login page". The AI also decides by itself when a picture would help. The design opens as a tab beside the chat, on a canvas. Each time the AI changes it, the tab draws it again. All designs of a session are pages in that one tab.
+2. Click a part of the design and say what should change. Ctrl+Enter or Send sends your comment to the same session, with the part you clicked. While a question waits in the chat, the comment goes in the message box instead.
+   1. Double-click a text to retype it. Enter keeps it, Escape does not.
+   2. The panel beside the design changes the clicked part's colours, text size, weight and alignment, round corners and spaces. These changes, and retyped texts, go straight into the design with no AI call. **Undo** takes back your own changes, one by one, until the AI changes the design or the server stops. While the AI works you can only comment.
+   3. What the design's own script makes cannot be changed by hand, only with a comment.
+   4. The list on the right picks the screen size. **Desktop**, **Tablet** and **Phone** show the design at 1280, 768 and 390 px wide, and **All sizes** shows the three side by side. Your changes by hand count for every size. The AI can say which size a design is made for, and the tab starts with that one.
+   5. With more than one page, the list on the left picks one. **All pages** shows them side by side, with an arrow for each link from one to another. Click a page's name to see only that page. Ctrl and the mouse wheel zoom.
+   6. In a session with a folder, the AI is told to look up your project's own colours, fonts and components first, and to use them.
+3. **Design system**: the pages of a session share one set of named colours, text sizes, spaces and round corners, and one set of components, such as a button or a menu bar. The AI makes it before the first page. Designs made without one keep working; ask the AI to add one.
+   1. It is the first page of the tab. It shows every value and component. Click one to change it on every page, or to comment on it.
+   2. Click a component on any page, and the panel says how often it is used. **Everywhere** changes its look on all pages, **Only here** changes just that one. **Reset** takes the look of its own away. A text changes only where you retype it, except in a part that is the same on every page, such as a menu bar.
+   3. Under each colour and size in the panel you can pick a value of the system by name. Another value is allowed, and is marked **Not in the system**.
+   4. **Not in the system** on the design system's page lists the colours and sizes that the pages have and the system does not. Click one to go to it. It cannot find a component that the AI drew by itself instead of using the shared one.
+   5. Undo takes back your last change by hand, also one for every page. The design system belongs to one session, and your own code never changes.
+4. **Versions**: each time the AI changes the design, all its pages are kept as a version, named by what you asked for. Your own changes by hand that follow each other are one version.
+   1. Pick an older one from the list beside the page names to look at it. It cannot be changed there.
+   2. **Compare with now** puts it beside what the design is now. **Bring back** makes every page, and the design system, what they were. What was there before is kept as a version too.
+   3. A session keeps its last 50 versions, in `~/.eesha/design-versions/`. The AI's own file tools cannot write there.
+5. **Play** clicks through the design as a prototype. Its buttons, forms and menus work, and links open the next page.
+   1. It starts at the page you picked a part on, or else at the first one that shows. The bar on top has Back, Start again, the screen sizes and Full screen. **Stop** goes back to the canvas.
+   2. The AI links the pages. To link a part yourself, click it on the canvas and choose the page under **Click › Opens**: another page, the page before, or nowhere. **Comes in** picks how the next page shows: fade in, at once, or from a side.
+   3. A click beside every link shows for a moment where the links are. A link to a page that is not there yet says so.
+   4. Back shows the page as you left it, with what you typed. What you type on one page does not go to the next.
+6. The designs of a session are in `~/.eesha/sessions/<session id>-artifacts/`, beside the session's own file, never in your repository. The AI reads and changes files there without asking, at every permission level. Everything else asks as before, and so does a shell command that touches that folder. Copy a design into your repository yourself, or ask the AI to.
+7. The **<>** button shows the design's code.
+8. A design runs in a closed frame. It cannot reach Eesha Code, your files or the network, so it has no pictures or fonts from the web.
+9. Delete a session, and its designs and their versions move to `~/.eesha/trash`. The Evaluator's variants make no designs, and a side chat can only read them.
+
+### 3.16 Hooks
 
 A hook is your own shell command that Eesha Code runs at a set moment. Hooks belong to Eesha Code, not to a runtime, so the same hook works on every runtime. A hook before a tool call can block it, which gives rules a saved permission answer cannot, like "never run `git push --force`" or "never edit `.env`".
 
@@ -698,7 +728,7 @@ Everything is in `~/.eesha/`. Settings are read only from here, never from a fol
    7. `memory` - the three memory choices (Settings › Connectors › Memory, see 3.6): `access` is `"off"`, `"read"` or `"write"`; `askOnSave` and `claudeMemoryOff` are `true` or `false`. With no entry, memory is on with `"write"` and both others are `false`.
    8. `askBeforeWakeups` - `true` asks you before each wakeup the agent sets (3.12). `false` when not set: it is set with no question.
    9. `windows` - `"app"` (the default) or `"tab"`: where Eesha Code's pages open (Settings › General › Open pages in).
-   10. `hooks` - outside the `eesha` block: your hooks (3.15).
+   10. `hooks` - outside the `eesha` block: your hooks (3.16).
    11. `machines` - outside the `eesha` block: the other computers a command block can run on (3.5, 3.8).
 2. `key` - the secret in the link. Delete it and restart to make a new one; old links and bookmarks then stop working.
 3. `server.json` - the running server's process id and port. It goes when the server stops.
@@ -712,7 +742,7 @@ Everything is in `~/.eesha/`. Settings are read only from here, never from a fol
 11. `eval-tasks/` - your own saved tasks for the Evaluator, one `.md` file each (see 3.11). Not there until you make it.
 12. `evals/<name>/` - one evaluation of the Evaluator (see 3.11): `eval.json` says what it is - its variants and their setup - `state.json` holds its variants' runtime, model, mode and effort, `copies/<variant>/` is each variant's own copy of the folder, and `scratch/<variant>/` its uploaded files. The variants' chats are in `events/`, in a folder of the evaluation's own, apart from your sessions' chats.
 13. `background.json` - background work (3.12): the wakeups waiting, the jobs running, the workspaces' schedules, and for each session how many automatic messages came in a row and when you last sent a message while work was out. A file that cannot be read is kept as `background.json.bad` and a new one is started.
-14. `sessions/`, `events/`, `state.json`, `models/`, `commands/`, `scratch/`, `trash/` - each session's folders, the chat history, saved picks (runtime, tools, names, pins, aliases, workspaces, SDD's saved values, permission levels, each session's and File explorer's open tabs), model lists, each runtime's slash commands, uploaded files and scratch work (with background jobs' output in `scratch/<session id>/jobs/`), and files an Undo or a Git discard removed.
+14. `sessions/`, `events/`, `state.json`, `models/`, `commands/`, `scratch/`, `trash/` - each session's folders and its designs (3.15), the chat history, saved picks (runtime, tools, names, pins, aliases, workspaces, SDD's saved values, permission levels, each session's and File explorer's open tabs), model lists, each runtime's slash commands, uploaded files and scratch work (with background jobs' output in `scratch/<session id>/jobs/`), and files an Undo or a Git discard removed.
 15. `wt/` - the worktrees (3.13), one folder per repository, one inside it per work item or session branch.
 16. `discarded-branches.json` - the last commits of thrown-away worktree branches, each kept for 14 days under `refs/eesha/discarded/` in its repository.
 
