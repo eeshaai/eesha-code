@@ -3,9 +3,11 @@ name: CI
 # Three jobs at the same time, and no test runs twice on one system:
 #   windows  type check and unit tests
 #   linux    browser tests, and makes the npm package
-#   macos    browser tests; a failure here does not stop a release yet
-# A push to master that passes is then published to npm as the next minor
-# version. A push that only changes .md files runs nothing and publishes nothing.
+#   macos    browser tests; a failure here does not stop a release
+# A push only runs these. A release is started by hand, on master: in GitHub,
+# Actions > CI > Run workflow, with "Publish to npm" ticked, or
+#   gh workflow run CI --ref master -f release=true
+# It runs the three jobs, then publishes the next minor version to npm.
 
 on:
   push:
@@ -16,13 +18,18 @@ on:
     paths-ignore:
       - '**/*.md'
   workflow_dispatch:
+    inputs:
+      release:
+        description: Publish to npm as the next minor version (only on master)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  # On master a newer push waits, so a release is never stopped halfway.
+  # A release has its own group, so a push made meanwhile cannot take its place.
+  group: ci-${{ github.ref }}${{ inputs.release && '-release' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -83,7 +90,7 @@ jobs:
       # (3.9.0 -> 3.10.0). To choose another one, such as 4.0.0, put it in
       # package.json: a version higher than npm's is used as it is.
       - name: Make the npm package
-        if: github.event_name == 'push'
+        if: inputs.release && github.ref == 'refs/heads/master'
         shell: bash
         run: |
           published=$(npm view @eeshaai/code version)
@@ -102,16 +109,15 @@ jobs:
           npm pack --pack-destination package
 
       - name: Hand the package to the release job
-        if: github.event_name == 'push'
+        if: inputs.release && github.ref == 'refs/heads/master'
         uses: actions/upload-artifact@v5
         with:
           name: npm-package
           path: package/*.tgz
           if-no-files-found: error
 
-  # Four browser tests fail on macOS today (e2e/shell.spec.ts, e2e/sdd.spec.ts
-  # and two in e2e/specPage.spec.ts). Once they pass, remove continue-on-error
-  # and add macos to the release job's "needs".
+  # A failure here does not stop a release. To make it stop one, remove
+  # continue-on-error and add macos to the release job's "needs".
   macos:
 
     runs-on: macos-latest
@@ -148,7 +154,7 @@ jobs:
   release:
 
     needs: [windows, linux]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    if: inputs.release && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
 
     # GitHub lets only master use this environment, and npm accepts a release
