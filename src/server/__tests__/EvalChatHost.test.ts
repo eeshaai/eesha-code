@@ -34,7 +34,7 @@ function temporaryFolder(): string {
     return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "eesha-evalhost-")));
 }
 
-const MEMORY_OFF: MemoryChoices = { access: "off", askOnSave: false, claudeMemoryOff: false };
+const MEMORY_OFF: MemoryChoices = { access: "off", askOnSave: false, use: {} };
 
 function setUp(memoryChoices: MemoryChoices = MEMORY_OFF) {
 
@@ -56,6 +56,8 @@ function setUp(memoryChoices: MemoryChoices = MEMORY_OFF) {
         chatProof: () => "unused",
         toPage: (_chat, message) => { sent.push(message); },
         ask: async () => { throw new Error("A variant never asks."); },
+        shown: () => true,
+        offer: async () => false,
         toAll: message => { sent.push(message); },
         holder: () => undefined,
         chatChanged: () => undefined,
@@ -167,7 +169,7 @@ describe("a variant's permission check", () => {
 
 describe("a variant and the memory", () => {
 
-    const MEMORY_ON: MemoryChoices = { access: "write", askOnSave: false, claudeMemoryOff: true };
+    const MEMORY_ON: MemoryChoices = { access: "write", askOnSave: false, use: { claude: "eesha" } };
 
     it("reads what a session in the source folder reads, not what belongs to its copy", () => {
 
@@ -193,7 +195,7 @@ describe("a variant and the memory", () => {
 
     it("runs a Claude variant on Claude's own memory, without ours, while Claude's is still on", async () => {
 
-        const { host } = setUp({ access: "write", askOnSave: false, claudeMemoryOff: false });
+        const { host } = setUp({ access: "write", askOnSave: false, use: {} });
 
         // Never held back, and never asked.
         expect(await host.beforeTurn("claude")).toBeUndefined();

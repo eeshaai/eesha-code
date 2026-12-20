@@ -269,7 +269,10 @@ export const KIRO_V3_STEERING_NAME = "eesha";
  * permission request instead (see {@link kiroV3ToolName}).
  *
  * Kiro drops the whole `_meta.kiro` when one field in it is wrong, so
- * only `steering` is sent, inside its limit of 1,000,000 characters.
+ * only two are sent: `steering`, inside its limit of 1,000,000
+ * characters, and the switch for Kiro's own memory, when the host says
+ * what it may do. `reflection` stays off: it is Kiro saving memories by
+ * itself after a turn (its own code), which nobody would be told of.
  *
  * Exported for tests.
  */
@@ -277,10 +280,16 @@ export function kiroV3SessionMeta(setup: AcpSessionSetup): Record<string, unknow
 
     const content = setup.instructions.trim().slice(0, KIRO_STEERING_LIMIT);
 
-    return content
-        ? { kiro: { steering: [{ name: KIRO_V3_STEERING_NAME, inclusion: "always", content }] } }
-        : {};
+    const kiro = {
+        ...(content ? { steering: [{ name: KIRO_V3_STEERING_NAME, inclusion: "always", content }] } : {}),
+        ...(setup.runtimeMemory ? { settings: { memory: { mode: KIRO_MEMORY_MODES[setup.runtimeMemory], reflection: false } } } : {})
+    };
+
+    return Object.keys(kiro).length ? { kiro } : {};
 }
+
+/** Kiro's own words for what it may do with its memory. */
+const KIRO_MEMORY_MODES = { off: "disabled", read: "read_only", write: "read_write" } as const;
 
 const KIRO_STEERING_LIMIT = 1_000_000;
 

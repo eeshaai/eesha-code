@@ -14,7 +14,7 @@ import { AGENT_CAPABILITIES } from "../acpNotes";
 import { claudeCliExtension } from "../claudeCliAcpExtension";
 import { KIRO_V3_COMPACT, KIRO_V3_MCP_RESET, KIRO_V3_OPEN_URL, KIRO_V3_QUESTION, kiroV3Extension } from "../kiroV3AcpExtension";
 import {
-    COPILOT_AGENT, COPILOT_AUTOPILOT, COPILOT_PATH_REQUEST, copilotCliExtension, copilotPathRequest
+    COPILOT_AGENT, COPILOT_AUTOPILOT, COPILOT_PATH_REQUEST, copilotCliExtension, copilotMcpServer, copilotPathRequest
 } from "../copilotCliAcpExtension";
 import { copilotRequestPaths, copilotRequestWrites, createJail } from "../pathJail";
 import { AgentEvent } from "../../AgentSession";
@@ -204,6 +204,28 @@ describe("copilotPathRequest", () => {
         const rewritten = copilotPathRequest({ title: COPILOT_PATH_REQUEST, kind: "read", rawInput: { path: joined } }, { kind: "read" });
 
         expect(jail.escape(rewritten, undefined, false)?.asked).toBe(outside);
+    });
+});
+
+describe("copilotMcpServer", () => {
+
+    const server = (asked: object, earlier?: object) =>
+        copilotMcpServer({ toolCall: { toolCallId: "call-1", title: "memory_save", kind: "other", ...asked } }, earlier && { toolCallId: "call-1", ...earlier });
+
+    it("knows Eesha Code's own tool by the call it is about", () => {
+
+        expect(server({}, { title: "eesha-connectors-memory_save", kind: "other" })).toBe("eesha-connectors");
+    });
+
+    it("does not take anything else for one", () => {
+
+        expect(server({})).toBeUndefined();
+        expect(server({}, { title: "other-server-memory_save" })).toBeUndefined();
+        expect(server({}, { title: "eesha-connectors-memory_save", toolCallId: "call-2" })).toBeUndefined();
+        // Server "eesha" with a tool "connectors-memory_save".
+        expect(server({ title: "connectors-memory_save" }, { title: "eesha-connectors-memory_save" })).toBeUndefined();
+        expect(server({ kind: "execute" }, { title: "eesha-connectors-memory_save" })).toBeUndefined();
+        expect(copilotMcpServer(undefined, undefined)).toBeUndefined();
     });
 });
 

@@ -84,7 +84,7 @@ function fakeServer() {
         connectors: { serves: () => false } as unknown as Connectors,
 
         // Off: these tests are about other things.
-        memory: new Memory({ store: new MemoryStore(":memory:"), readChoices: () => ({ access: "off", askOnSave: false, claudeMemoryOff: false }) }),
+        memory: new Memory({ store: new MemoryStore(":memory:"), readChoices: () => ({ access: "off", askOnSave: false, use: {} }) }),
         cliPath: "unused",
         chatProof: () => "unused",
         pluginNonce: "test-nonce",

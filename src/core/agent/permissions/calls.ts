@@ -100,6 +100,20 @@ const COPILOT_HOUSEKEEPING = new Set([
     "update_todo", "report_intent", "task", "read_agent", "list_agents", "fetch_copilot_cli_documentation", "skill"
 ]);
 
+/** Copilot's tool that saves to its own memory. */
+const COPILOT_MEMORY_SAVES = new Set(["store_memory"]);
+
+/**
+ * Whether an ACP call saves to the runtime's own memory: Copilot's
+ * `store_memory`, or Kiro's memory tool, told by its input - `command`
+ * add, update or delete, with the memory's `title` (kiro-cli 3.11.1's own code).
+ */
+function savesOwnMemory(title: string, args: Record<string, unknown>): boolean {
+
+    return COPILOT_MEMORY_SAVES.has(title.toLowerCase())
+        || ((args.command === "add" || args.command === "update" || args.command === "delete") && typeof args.title === "string");
+}
+
 /**
  * One Copilot tool call, as its pre-tool hook is handed it: a name and
  * the tool's own arguments. The hook only uses this to refuse what is
@@ -131,6 +145,9 @@ export function copilotToolCall(tool: string, toolArgs: unknown): GateCall {
 
     if (name === "web_search")
         return { tool, what: "web", search: text(args.query) ?? "", writes: false };
+
+    if (COPILOT_MEMORY_SAVES.has(name))
+        return { tool, what: "tool", name: tool, writes: true, savesMemory: true };
 
     if (!copilotWrites(name))
         return { tool, what: "read", paths, writes: false };
@@ -245,7 +262,7 @@ export function acpCall(toolCall: AcpToolCallShape | undefined): GateCall {
 
     const paths = [...new Set([...located, ...pathsIn(input)])];
 
-    const base = { tool: title || kind || "tool", acpKind: kind };
+    const base = { tool: title || kind || "tool", acpKind: kind, ...(savesOwnMemory(title, args) ? { savesMemory: true as const } : {}) };
 
     switch (kind) {
 

@@ -508,6 +508,27 @@ export class EeshaServer implements HostServer, SddServer {
         });
     }
 
+    shown(chat: ChatController): boolean {
+
+        return !!entryOf(this, chat)?.tab;
+    }
+
+    offer(chat: ChatController, text: string, action: string): Promise<boolean> {
+
+        const tab = entryOf(this, chat)?.tab;
+
+        if (!tab)
+            return Promise.resolve(false);
+
+        const id = this.nextPrompt++;
+
+        return new Promise(resolve => {
+
+            tab.prompts.set(id, answer => resolve(answer === action));
+            send(this, tab, { type: "eesha.offer", id, text, action });
+        });
+    }
+
     toAll(message: ToPage): void {
 
         for (const tab of this.tabs.values())

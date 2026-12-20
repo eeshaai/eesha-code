@@ -26,7 +26,7 @@ export { type FolderEntry, type FolderListing, type FileItem } from "./protocol/
 export { API } from "./protocol/api";
 export { type EvalTask, type EvalFinding, type EvalVariantAsk, type EvalRow, type EvalVariantView, type EvalPick, type EvalView, type EvalToolReport, type EvalTurnReport, type EvalFileChange, type EvalVariantReport, type EvalReport, EVAL_VARIANTS_MAX, EVAL_TEXT_MAX, EVAL_NAME } from "./protocol/evals";
 export { type ConnectorAccess, type ConnectorChoices, type OfferedGroup, type ReachTexts, type ConnectorCard } from "./protocol/connectors";
-export { type MemoryLevel, type MemoryAuthor, type MemoryRow, type MemoryChoices, type MemoryGroup, type MemoryView, type MemoryEdit } from "./protocol/memory";
+export { type MemoryLevel, type MemoryAuthor, type MemoryRow, type MemoryChoices, type MemoryPick, type MemoryRuntime, type MemoryGroup, type MemoryView, type MemoryEdit } from "./protocol/memory";
 export { type SideChatRow, type SideChatsView } from "./protocol/sides";
 export { type UpdateCheckView, type UpgradedView, isNewerVersion } from "./protocol/updates";
 
@@ -57,6 +57,9 @@ export type ToPage =
 
     /** A question the chat needs answered before it goes on: a line of text, or yes/no. */
     | { type: "eesha.prompt"; id: number; prompt: PromptRequest }
+
+    /** A notice with one button. Nothing waits for it. The button, or closing it, is answered like a question (`API.reply`). */
+    | { type: "eesha.offer"; id: number; text: string; action: string }
 
     /**
      * A connector sign-in printed a line, gave GitHub's one-time code,

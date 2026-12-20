@@ -222,6 +222,14 @@ export interface ProviderDeps {
     sessionEnv?(provider: string): Record<string, string>;
 
     /**
+     * What the runtime may do with a memory of its own in a session: off,
+     * only read it, or read and save. Undefined: left as it is. Read when
+     * a session starts. Kiro v3 and Copilot (both ways) follow it; Claude's
+     * is turned off through {@link sessionEnv}.
+     */
+    runtimeMemory?(provider: string): "off" | "read" | "write" | undefined;
+
+    /**
      * The runtime's own tools to take away from a session, by the
      * runtime's own names (Kiro's `str_replace`) - the settings'
      * `eesha.runtimes.<id>.toolsOff`. Read when a session starts. A

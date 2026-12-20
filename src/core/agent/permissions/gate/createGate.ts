@@ -18,6 +18,9 @@ export const READ_NOTE = "ran without asking: a read inside the chat's folders";
 /** The note on a row that only touched the session's artifacts folder. */
 export const FREE_NOTE = "ran without asking: this session's artifacts folder";
 
+/** The note on a row that only touched the runtime's own memory. */
+export const MEMORY_NOTE = "ran without asking: the runtime's own memory";
+
 /** The note on a row a side chat refused. */
 export const READ_ONLY_NOTE = "refused: a side chat only reads";
 
@@ -37,19 +40,19 @@ export function createPermissionGate(options: GateOptions): PermissionGate {
     const insideChat = (absolute: string, jail: PathJail): boolean =>
         jail.allows(absolute, true) || inAdded(absolute);
 
-    /** Whether the call only reads a folder the session was given to read - see `GateOptions.readable`. */
-    const mayRead = (call: GateCall, absolute: string): boolean =>
-        (options.readable ?? []).some(folder => isUnder(absolute, folder))
-        && (call.what === "command" ? onlyReads(call.command ?? "") : call.what === "read" && call.writes === false);
+    /** Whether the call may touch this path as part of the runtime's own memory - see `GateOptions.memory`. Links are followed. */
+    const inMemory = (call: GateCall, absolute: string): boolean =>
+        (options.memory ?? []).some(folder => createJail(folder).allows(absolute, true))
+        && (call.what === "command" ? onlyReads(call.command ?? "") : call.what === "read" || (call.what === "edit" && call.acpKind !== "move"));
 
     /**
-     * Whether the call reads or changes files in a free folder and nowhere
+     * Whether the call reads or changes files in these folders and nowhere
      * else - see `GateOptions.free`. Links are followed, so a link in the
      * folder frees nothing it points to. Two calls always ask: a move,
      * whose other end may not be among its paths, and a path with ", " in
      * it, which can be several joined into one.
      */
-    const onlyFree = (call: GateCall): boolean => {
+    const onlyIn = (folders: readonly string[], call: GateCall): boolean => {
 
         const files = call.paths ?? [];
 
@@ -57,7 +60,7 @@ export function createPermissionGate(options: GateOptions): PermissionGate {
             return false;
 
         return files.every(one => typeof one === "string" && one.length > 0 && !one.includes(", ")
-            && (options.free ?? []).some(folder => createJail(folder).allows(path.resolve(options.workingFolder, one), true)));
+            && folders.some(folder => createJail(folder).allows(path.resolve(options.workingFolder, one), true)));
     };
 
     /** The first path the call names outside the chat's folders, resolved. */
@@ -70,7 +73,7 @@ export function createPermissionGate(options: GateOptions): PermissionGate {
 
             const escape = jail.escape({ paths: [asked] }, undefined, call.writes !== false);
 
-            if (escape && !inAdded(escape.resolved) && !mayRead(call, escape.resolved))
+            if (escape && !inAdded(escape.resolved) && !inMemory(call, escape.resolved))
                 return escape.resolved;
         }
 
@@ -93,7 +96,7 @@ export function createPermissionGate(options: GateOptions): PermissionGate {
             const resolved = path.resolve(named);
 
             // The chat's own scratch folder and worktree sit under the profile folder.
-            if (jail.allows(resolved, false) || inAdded(resolved) || mayRead(call, resolved))
+            if (jail.allows(resolved, false) || inAdded(resolved) || inMemory(call, resolved))
                 continue;
 
             const reason = secretPlaceReason(resolved, home);
@@ -528,8 +531,11 @@ export function createPermissionGate(options: GateOptions): PermissionGate {
                         reason: "Denied: this is a side chat. It can read files and search, but it cannot change files, run commands or use other tools. Answer from what you can read."
                     };
 
-            if (onlyFree(call))
+            if (onlyIn(options.free ?? [], call))
                 return { verdict: "allow", note: FREE_NOTE };
+
+            if (onlyIn(options.memory ?? [], call))
+                return { verdict: "allow", note: MEMORY_NOTE };
 
             const level = options.level();
 

@@ -2,7 +2,7 @@ import * as fs from "fs";
 import * as path from "path";
 
 import { AgentSessions } from "../core/agent";
-import { AnswerBook, type PermissionGate, samePath } from "../core/agent/permissions";
+import { AnswerBook, type GateCall, isUnder, type PermissionGate, samePath } from "../core/agent/permissions";
 import { type HookSetting } from "../core/hooks/hooks";
 import { EnvService } from "../core/env/envService";
 import { logger } from "../core/logging/logger";
@@ -19,9 +19,10 @@ import type { FileMatch, PathMatch } from "../shared/composeFiles";
 import type { Session, SessionPlace } from "./connectors/base/connector";
 import type { Connectors } from "./connectors/base/Connectors";
 import { foundOnly } from "./doctor";
-import { CLAUDE_MEMORY_ACTION, CLAUDE_MEMORY_HELD, CLAUDE_MEMORY_QUESTION, claudeMemoryFolders, claudeWaits, memoryEnv } from "./memory/claudeMemory";
+import { claudeMemoryFolders, claudeWaits, memoryEnv } from "./memory/claudeMemory";
 import { saveMemoryChoices } from "./memory/config";
 import { type Memory, MEMORY_PATH } from "./memory/Memory";
+import { memoryHeld, memoryQuestion, memoryWaits, ownMemoryName, pickFrom, runtimeMemoryUse, SAVE_HERE_MESSAGE, SAVE_HERE_TOO, savedOnlyThere } from "./memory/runtimeMemory";
 import type { Skills } from "./skills/Skills";
 import { APP_INSTRUCTIONS, isKiroRuntime, KIRO_PLACE, NO_FOLDER_NOTE, standingInstructions } from "./instructions";
 import { readServerSettings } from "./settings";
@@ -111,6 +112,12 @@ export interface HostServer {
     /** Asks the tab showing this chat. Nothing when no tab does, or the person backs out. */
     ask(chat: ChatController, prompt: PromptRequest): Promise<string | undefined>;
 
+    /** Whether a tab shows this chat now. */
+    shown(chat: ChatController): boolean;
+
+    /** A notice with one button in the tab showing this chat. True once the button is pressed; false when it is closed, or no tab shows the chat. */
+    offer(chat: ChatController, text: string, action: string): Promise<boolean>;
+
     /** Every tab, for a chat with no tab of its own that needs the person. */
     toAll(message: ToPage): void;
 
@@ -164,6 +171,12 @@ export interface HostServer {
 
     /** What going back to the how-manyth message deletes of the session's side chats, as a sentence. Nothing: none. */
     sideGoBackNote(mainId: string, index: number): string | undefined;
+}
+
+/** Whether a call changed a file in one of these folders. */
+function savesIn(folders: readonly string[], call: GateCall, workingFolder: string): boolean {
+
+    return call.what === "edit" && (call.paths ?? []).some(one => folders.some(folder => isUnder(path.resolve(workingFolder, one), folder)));
 }
 
 /** The largest file the page shows - from a thread link or the files pane. */
@@ -586,6 +599,11 @@ export class ServerChatHost implements ChatHost {
         }
 
         const hooks = sessionToolHooks(this, provider, workingDirectory);
+        const choices = this.server.memory.choices();
+        const memory = claudeMemoryFolders(provider, choices, workingDirectory);
+
+        // Made once for a session, when it starts: what it was started with.
+        this.runtimeMemoryName = ownMemoryName(provider, choices);
 
         return levelGate({
             store: this.store,
@@ -594,12 +612,16 @@ export class ServerChatHost implements ChatHost {
             workingFolder: workingDirectory,
             book: this.server.answers,
             addFolder: folder => this.addFolderFromCard(folder),
-            readable: claudeMemoryFolders(provider, this.server.memory.choices(), workingDirectory),
+            memory,
             ...(artifacts ? { free: [artifacts] } : {}),
             ...hooks,
             afterTool: (call, outcome) => {
 
                 this.showDesigns();
+
+                if (outcome === "done" && (call.savesMemory || savesIn(memory, call, workingDirectory)))
+                    this.savedThere = true;
+
                 hooks.afterTool?.(call, outcome);
             }
         });
@@ -638,7 +660,55 @@ export class ServerChatHost implements ChatHost {
         return this.server.memory.on();
     }
 
-    /** What is added to the runtime's environment: Claude's own memory, off while ours is on - see claudeMemory.ts. */
+    /** The runtime's name when the session open now also uses a memory of its own - see memory/runtimeMemory.ts. */
+    private runtimeMemoryName?: string;
+
+    /** In the turn running now: the agent saved to the runtime's own memory. */
+    private savedThere = false;
+
+    /** In the turn running now: the agent changed Eesha Code's memory, or the person was asked and said no. */
+    private savedHere = false;
+
+    /** The agent's save, change or delete in Eesha Code's memory was made, or refused by the person. */
+    memoryHandled(): void {
+
+        this.savedHere = true;
+    }
+
+    /**
+     * A turn ended. When the agent saved to the runtime's own memory and
+     * did not save to ours, the page says so and offers to have it done.
+     */
+    private offerMissedSave(): void {
+
+        const missed = this.savedThere && !this.savedHere && this.runtimeMemoryName && this.server.memory.choices().access === "write";
+        const chat = this.chat;
+
+        this.savedThere = false;
+        this.savedHere = false;
+
+        if (!missed || !chat)
+            return;
+
+        void this.server.offer(chat, savedOnlyThere(this.runtimeMemoryName!), SAVE_HERE_TOO).then(pressed => {
+
+            if (!pressed)
+                return;
+
+            if (chat.working)
+                return this.note("The agent is working. Ask it to save that in Eesha Code's memory when it is done.");
+
+            chat.receive({ type: "send", text: SAVE_HERE_MESSAGE });
+        });
+    }
+
+    /** What the runtime may do with its own memory here - see `ProviderDeps.runtimeMemory`. */
+    runtimeMemory(provider: string): "off" | "read" | "write" | undefined {
+
+        return runtimeMemoryUse(provider, this.server.memory.choices(), !this.readOnly() && !this.unattended());
+    }
+
+    /** What is added to the runtime's environment: Claude's own memory, off unless the person picked it - see claudeMemory.ts. */
     sessionEnv(provider: string): Record<string, string> {
 
         return memoryEnv(provider, this.server.memory.choices());
@@ -656,7 +726,7 @@ export class ServerChatHost implements ChatHost {
      */
     systemInstructions(provider: string): string | undefined {
 
-        const session = this.session();
+        const session = this.session(ownMemoryName(provider, this.server.memory.choices()));
         const { first, last } = this.server.connectors.instructions(session);
         const link = workItemLink(this);
 
@@ -671,8 +741,8 @@ export class ServerChatHost implements ChatHost {
         ].filter(Boolean).join("\n\n") || undefined;
     }
 
-    /** What the connectors know about this session. */
-    session(): Session {
+    /** What the connectors know about this session. `runtimeMemory`: for a session about to start, the runtime's own memory it will use. */
+    session(runtimeMemory: string | undefined = this.runtimeMemoryName): Session {
 
         const artifacts = this.artifactsFolder();
 
@@ -683,6 +753,7 @@ export class ServerChatHost implements ChatHost {
             noFolder: !this.folderList.length,
             unattended: this.unattended(),
             readOnly: this.readOnly(),
+            ...(runtimeMemory ? { runtimeMemory } : {}),
             without: this.ownMemory() ? [] : [MEMORY_PATH]
         };
     }
@@ -706,8 +777,11 @@ export class ServerChatHost implements ChatHost {
     }
 
     /**
-     * Before a typed turn on Claude while memory is on: Claude's own
-     * memory has to be off first. Asked once; the answer is saved.
+     * Before a typed turn on a runtime with a memory of its own, while
+     * Eesha Code's is on: the person picks which one it uses. Asked once;
+     * the answer is saved. With no tab open nobody can pick: Kiro and
+     * Copilot run on Eesha Code's, and Claude waits, because its own
+     * memory is on until someone turns it off.
      */
     async beforeTurn(provider: string): Promise<string | undefined> {
 
@@ -727,15 +801,20 @@ export class ServerChatHost implements ChatHost {
                 return `The worktree's setup (${ended.command}) failed, so nothing was sent. Its last lines are on the ${own ? "session branch" : "work item"} line; use Run again there, then send again.`;
         }
 
-        if (!this.chat || !claudeWaits(provider, this.server.memory.choices()))
+        const choices = this.server.memory.choices();
+
+        if (!this.chat || !memoryWaits(provider, choices))
             return undefined;
 
-        const answer = await this.server.ask(this.chat, { kind: "confirm", text: CLAUDE_MEMORY_QUESTION, action: CLAUDE_MEMORY_ACTION });
+        if (!this.server.shown(this.chat))
+            return claudeWaits(provider, choices) ? memoryHeld(provider) : undefined;
 
-        if (answer !== CLAUDE_MEMORY_ACTION)
-            return CLAUDE_MEMORY_HELD;
+        const change = pickFrom(provider, await this.server.ask(this.chat, memoryQuestion(provider)));
 
-        const saved = await saveMemoryChoices({ claudeMemoryOff: true });
+        if (!change)
+            return memoryHeld(provider);
+
+        const saved = await saveMemoryChoices(change);
 
         return "problem" in saved ? saved.problem : undefined;
     }
@@ -875,6 +954,9 @@ export class ServerChatHost implements ChatHost {
 
             await chat.foldersChanged();
         }
+
+        if (!chat.working)
+            this.offerMissedSave();
 
         this.server.chatChanged(chat);
     }

@@ -6,6 +6,7 @@ import { loadEngineSettings } from "../../settings/engineSettings";
 import { cliBinary, plainStartError, requireCli } from "./copilotCli";
 import { resolveMcpServers, withHostServers } from "./mcpConfig";
 import { copilotCharge } from "./copilotCharge";
+import { COPILOT_MEMORY_TOOLS } from "./copilotCliAcpExtension";
 
 import { homeDirectory } from "../../runner/runContext";
 import { AgentSession, AgentSessionConfig, AskHook } from "../AgentSession";
@@ -122,9 +123,16 @@ export class CopilotProvider implements AgentProvider {
                 gate,
                 (toolName, args) => session?.takeStoppedResult(toolName, args));
 
-            // The tools the settings take away: added to the excluded
-            // list, never replacing it.
-            const off = this.deps.toolsOff?.("ghcp") ?? [];
+            // Copilot's own memory, when the host says what it may do with it.
+            const runtimeMemory = this.deps.runtimeMemory?.("ghcp");
+
+            if (runtimeMemory)
+                options.memory = { enabled: runtimeMemory !== "off" };
+
+            // The tools the settings take away, and those that change
+            // Copilot's memory when it may only read it: added to the
+            // excluded list, never replacing it.
+            const off = [...this.deps.toolsOff?.("ghcp") ?? [], ...(runtimeMemory === "read" ? COPILOT_MEMORY_TOOLS : [])];
 
             // A tool set (not a list) from elsewhere is left as it is.
             if (off.length && (options.excludedTools === undefined || Array.isArray(options.excludedTools)))

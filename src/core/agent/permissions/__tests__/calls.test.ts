@@ -107,3 +107,21 @@ describe("acpCall", () => {
         expect(acpCall(undefined).what).toBe("unknown");
     });
 });
+
+describe("a save to the runtime's own memory", () => {
+
+    it("is told for Kiro's and Copilot's memory tools, and for nothing else", () => {
+
+        const kiro = (command: string, more: object = { title: "tabs" }) => acpCall({ title: "Memory", kind: "other", rawInput: { command, ...more } }).savesMemory;
+
+        expect(kiro("add")).toBe(true);
+        expect(kiro("update")).toBe(true);
+        expect(kiro("delete")).toBe(true);
+        expect(kiro("get")).toBeUndefined();
+        expect(kiro("add", { value: "a file" })).toBeUndefined();
+
+        expect(acpCall({ title: "store_memory" }).savesMemory).toBe(true);
+        expect(copilotToolCall("store_memory", { fact: "x" }).savesMemory).toBe(true);
+        expect(copilotToolCall("vote_memory", {}).savesMemory).toBeUndefined();
+    });
+});

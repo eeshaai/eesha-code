@@ -397,15 +397,21 @@ They let the agent read Azure DevOps and GitHub, and change them where you allow
 Memory is a connector too, with nothing to sign in to. It keeps short facts between sessions: a preference of yours, a decision and its reason, a fact about some code. It is Eesha Code's own, so Kiro, Claude and Copilot sessions all get the same memories.
 
 1. **Three levels.** A global memory goes to every session. A workspace memory goes only to sessions of that workspace. A folder memory goes to any session that has that folder. A folder is known by its path on disk.
-2. **What a session gets.** Every new session is told the titles of the memories it can use, and gets tools to list, search and read them, and to save, change and delete them. A session reaches only global, its own workspace and its own folders. A session with no folder reaches only global.
-3. **Settings › Connectors › Memory** has the on/off switch. Its Settings button opens three choices:
+2. **What a session gets.** Every new session is told the titles of the memories it can use, up to 60, the global ones first, each with the day it was last changed. It gets tools to list, search and read them, and to save, change and delete them. A search finds memories with any of its words, the best match first. The agent is told to save when you correct it, confirm a way of working, make a decision or ask it to remember something; to write the fact itself as the title, then why and how to apply it; and to check an old memory before it relies on it. When it saves one that looks like another, it is told which, so it can keep just one. A session reaches only global, its own workspace and its own folders. A session with no folder reaches only global.
+3. **Settings › Connectors › Memory** has the on/off switch. Its Settings button opens these choices:
    1. What the agent may do: Read, or Read and write. It starts on Read and write. Used from the next session start.
    2. Ask me before the agent saves, changes or deletes a memory. Off to start with: the agent does it and the session shows a short notice. On: a window with Deny and Allow, every time, and the change is refused when no tab shows the session.
-   3. Claude's own memory is off in Eesha Code's sessions. Claude Code keeps a memory of its own, and two memories would not agree. While Eesha Code's memory is on, a Claude session starts only when this is on. The first message to Claude asks you, once. It is turned off only for sessions Eesha Code starts; Claude Code in your terminal is not changed. Turn Eesha Code's memory off and Claude's own is left as it is.
+   3. The memory Claude, Kiro and Copilot use. Each keeps a memory of its own. You pick one for each, and it counts from the next session start:
+      - **Eesha Code's**: the runtime's own memory is off in Eesha Code's sessions. Copilot CLI has no switch for a session, so there only its saving is stopped; what it saved before may still be used.
+      - **The runtime's own**: it uses its own, and is told to save everything in Eesha Code's too, so your other runtimes know it. When it saves only in its own, the session says so with a **Save here too** button, which sends the agent a message asking for it. With "What the agent may do" on Read, it saves only in its own.
+      - The first message to each runtime asks you, once. With no tab open (a schedule), Kiro and Copilot go on with Eesha Code's, and Claude waits for your pick.
+      - Copilot keeps its own memory of a repository on GitHub, where others who use Copilot in that repository get it too.
+      - Only Eesha Code's sessions are changed, never the runtime in your terminal. With Eesha Code's memory off, the runtime's own is left as it is.
+      - "Ask me before the agent saves" is for Eesha Code's memory only. Claude saves to its own without a question. A save by Kiro or Copilot to its own follows the permission level you picked.
 4. **Settings › Memory** lists every memory in groups: Global, each workspace, each folder. Add a memory, Edit its text or move it to another level, or Delete it. A memory shows who wrote it: you, or an agent. "Folder moved…" on a folder group gives its memories to the folder it is now, after a move or a rename.
 5. **`>memory` in the message box** puts one memory into a message: `>memory>global>12`, `>memory>workspace>7`, `>memory>folder>3`. The number is the memory's id.
 6. **Where it is kept.** One database file, `memory.db`. Nothing is written into your folders, so git never sees a memory.
-7. **Phases of a spec** get the memory tools, but are not told the titles: a phase runs with the spec's own instructions only.
+7. **Phases of a spec** get the memory tools, but are not told the titles: a phase runs with the spec's own instructions only. They always use Eesha Code's memory alone, whatever you picked for the runtime.
 
 ### 3.7 Instructions, skills and tools turned off
 
@@ -530,7 +536,7 @@ More › Evaluator in the header opens it, in the same browser tab. Its addresse
    3. A shell command is checked only as far as the runtime itself reports the paths it touches. This is the same limit a normal session has.
    4. The memory can be read and not changed. A connector's change is refused; reading through a connector works.
    5. A turn that runs too long is stopped by the runtime's own time limit, as an SDD phase is.
-   6. A Claude variant, while Claude's own memory is still on (Settings › Connectors › Memory, see 3.6): it runs with Claude's own memory and without Eesha Code's. It is not asked and not held back. Once you turn Claude's own memory off for Eesha Code's sessions there, a Claude variant reads Eesha Code's memory like every other variant.
+   6. A Claude variant, before you picked a memory for Claude (Settings › Connectors › Memory, see 3.6): it runs with Claude's own memory and without Eesha Code's. It is not asked and not held back. After that it reads Eesha Code's memory like every other variant, and Claude's own too when you picked that.
 5. **Live** (`/eval/<name>`). **This page only watches; nothing is typed here.** At the top: the folder, the commit the copies started from, and the date; then **Live** and **Report**, **Help**, **Add variant** and **Delete evaluation**. Under it the common message and the saved task exactly as they were sent, read only - empty too, when it was sent empty. They are saved with the evaluation, so you see them when you open it months later. Then one column per variant. Three columns fit a narrow window; with more, the row of columns scrolls sideways.
    1. A column is that variant's own chat: the same thread and tool rows as a session. Its head shows the variant's name, its setup, "own text" when it has one (hover to read it), and Not started, Working or Done.
    2. A column has no message box and no pickers: no second message, no Compact, no Handover, no Go back, and no change of runtime, model, mode or effort.
@@ -724,7 +730,7 @@ Everything is in `~/.eesha/`. Settings are read only from here, never from a fol
          "ado": { "reach": [{ "org": "contoso", "project": "Web" }], "sources": { "workitems": "write", "builds": "read" } },
          "github": { "reach": ["octocat", "contoso/api"], "sources": { "pulls": "read", "repos": "read" } }
        },
-       "memory": { "access": "write", "askOnSave": false, "claudeMemoryOff": true },
+       "memory": { "access": "write", "askOnSave": false, "use": { "claude": "own", "kiro": "eesha" } },
        "askBeforeWakeups": false,
        "windows": "app"
      },
@@ -739,7 +745,7 @@ Everything is in `~/.eesha/`. Settings are read only from here, never from a fol
    4. `workingFolders` - full paths of the folders where you keep your code (Settings › General › Working folders). The folder browser shows them beside the drives. It also lists, under "Git repos", each working folder that is a git repo and each folder right inside one that is, the most recent git activity first. A repo you used before shows only under "Used before". The workspace window's folder list shows these repos after the folders used before.
    5. `runtimes.<id>.toolsOff` - the runtime's own tools to take away (Settings › Runtimes › Denied tools).
    6. `connectors` - what each connector may reach and do (Settings › Connectors). Azure DevOps and GitHub with no entry are not connected. `"enabled": false` turns one off and keeps its other choices; `"enabled": true` alone means turned on but not connected yet; `jobs`, `skills` and `design` have only that. Sign-in is never kept here; it stays in `az` and `gh`.
-   7. `memory` - the three memory choices (Settings › Connectors › Memory, see 3.6): `access` is `"off"`, `"read"` or `"write"`; `askOnSave` and `claudeMemoryOff` are `true` or `false`. `"enabled": false` turns memory off and keeps the others. With no entry, memory is on with `"write"` and both others are `false`.
+   7. `memory` - the memory choices (Settings › Connectors › Memory, see 3.6): `access` is `"off"`, `"read"` or `"write"`; `askOnSave` is `true` or `false`; `use` says which memory `claude`, `kiro` and `copilot` use: `"eesha"` or `"own"`. A runtime not in `use` is asked about at its first message. `"enabled": false` turns memory off and keeps the others. With no entry, memory is on with `"write"`, `askOnSave` is `false` and nothing is picked. An older `"claudeMemoryOff": true` counts as `"claude": "eesha"`.
    8. `askBeforeWakeups` - `true` asks you before each wakeup the agent sets (3.12). `false` when not set: it is set with no question.
    9. `windows` - `"app"` (the default) or `"tab"`: where Eesha Code's pages open (Settings › General › Open pages in).
    10. `hooks` - outside the `eesha` block: your hooks (3.16).

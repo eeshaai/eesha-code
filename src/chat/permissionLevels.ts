@@ -58,8 +58,8 @@ export function levelGate(options: {
     workingFolder: string;
     addFolder(folder: string): void;
 
-    /** Folders in a protected place it may read. @see GateOptions.readable */
-    readable?: readonly string[];
+    /** Where the runtime keeps its own memory. @see GateOptions.memory */
+    memory?: readonly string[];
 
     /** Folders whose files it may read and change without asking. @see GateOptions.free */
     free?: readonly string[];
@@ -79,7 +79,7 @@ export function levelGate(options: {
         level: () => readLevel(options.store, options.provider),
         book: options.book,
         addFolder: options.addFolder,
-        ...(options.readable?.length ? { readable: options.readable } : {}),
+        ...(options.memory?.length ? { memory: options.memory } : {}),
         ...(options.free?.length ? { free: options.free } : {}),
         ...(options.beforeTool ? { beforeTool: options.beforeTool } : {}),
         ...(options.afterTool ? { afterTool: options.afterTool } : {})

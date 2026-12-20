@@ -1,4 +1,5 @@
 import type { AgentEvent } from "../AgentSession";
+import { CONNECTORS_SERVER } from "../permissions/calls";
 import type { AcpPermissionToolCall } from "./acpApproval";
 import { compactByCommand } from "./acpCommands";
 import type { AcpExtension, AcpExtensionTurn, AcpLocalMcpServer, AcpSessionSetup } from "./acpExtensions";
@@ -83,6 +84,8 @@ export const copilotCliExtension: AcpExtension = {
 
     permissionToolCall: (requested, earlier) => copilotPathRequest(requested, earlier),
 
+    mcpServer: (request, earlier) => copilotMcpServer(request, earlier),
+
     clientMeta: { "github.com/copilot": { events: COPILOT_FEED_EVENTS } },
 
     notifications: {
@@ -130,12 +133,24 @@ export function copilotMcpConfig(servers: readonly AcpLocalMcpServer[]): string 
  * cannot run into another option. Copilot has no system prompt over
  * ACP, so the instructions go with the first message instead.
  *
+ * Its own memory has no switch here, so when it may not save, the two
+ * tools that save to it are taken away. What it saved before may still
+ * reach the session.
+ *
  * Exported for tests.
  */
 export function copilotLaunchArgs(setup: AcpSessionSetup): string[] {
 
-    return setup.toolsOff.length ? ["--excluded-tools", ...setup.toolsOff] : [];
+    const off = [...new Set([
+        ...setup.toolsOff,
+        ...(setup.runtimeMemory === "off" || setup.runtimeMemory === "read" ? COPILOT_MEMORY_TOOLS : [])
+    ])];
+
+    return off.length ? ["--excluded-tools", ...off] : [];
 }
+
+/** Copilot's tools that change its own memory (its CLI's own names). */
+export const COPILOT_MEMORY_TOOLS: readonly string[] = ["store_memory", "vote_memory"];
 
 /**
  * One event off Copilot's feed. A model call's price goes on the turn's
@@ -261,6 +276,29 @@ export function copilotTurnUsage(usage: AcpUsage | undefined, turn: AcpExtension
     if (cached) own.cachedInsideTokens = cached;
 
     return own;
+}
+
+/**
+ * Eesha Code's connector server, when a permission request is about one
+ * of its tools. Copilot's request names the tool alone ("memory_save",
+ * kind "other"); the server is only in the title of the call's earlier
+ * `tool_call`, "eesha-connectors-memory_save" (seen on 1.0.124). Both
+ * titles have to fit, so a tool of another server with the same name, or
+ * a server whose name only starts the same, still asks.
+ *
+ * No other server is told: "a-b-c" does not say where its name ends.
+ *
+ * Exported for tests.
+ */
+export function copilotMcpServer(request: unknown, earlier: AcpPermissionToolCall | undefined): string | undefined {
+
+    const asked = (request as { toolCall?: AcpPermissionToolCall } | undefined)?.toolCall;
+
+    return asked?.title && asked.kind === "other"
+        && asked.toolCallId && asked.toolCallId === earlier?.toolCallId
+        && earlier.title === `${CONNECTORS_SERVER}-${asked.title}`
+        ? CONNECTORS_SERVER
+        : undefined;
 }
 
 /**

@@ -300,8 +300,11 @@ export interface AcpExtension {
      * runtime's own data on the request. Only for a runtime whose title
      * is not "mcp__server__tool". Used to let Eesha Code's own connector
      * tools run without a card, as on the other runtimes.
+     *
+     * `earlier`: the `tool_call` the request is about, when it was seen -
+     * for a runtime that names the server only there (Copilot CLI).
      */
-    mcpServer?(request: unknown): string | undefined;
+    mcpServer?(request: unknown, earlier?: AcpPermissionToolCall): string | undefined;
 
     /**
      * How this runtime marks the lines its sub agents send in the main
@@ -327,6 +330,9 @@ export interface AcpSessionSetup {
 
     /** A side chat: the agent may only read - see `GateOptions.readOnly`. */
     readonly readOnly?: boolean;
+
+    /** What it may do with its own memory - see `ProviderDeps.runtimeMemory`. Unset: left as it is. */
+    readonly runtimeMemory?: "off" | "read" | "write";
 }
 
 export type AcpExtensionReader = (params: unknown, turn: AcpExtensionTurn) => AgentEvent | undefined;

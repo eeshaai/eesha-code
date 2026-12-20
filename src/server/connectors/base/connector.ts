@@ -166,6 +166,9 @@ export interface Session {
     /** It may only read: a side chat. */
     readOnly?: boolean;
 
+    /** The runtime's name ("Claude") when it also uses a memory of its own - see memory/runtimeMemory.ts. */
+    runtimeMemory?: string;
+
     /** The connectors, by id, this session goes without. */
     without?: readonly string[];
 }
@@ -298,8 +301,8 @@ export interface ItemReference<Subject = unknown> {
 /** The tools of a connector that runs its own calls and does its own asking. */
 export interface OwnTools {
 
-    /** The tools the choices allow now. */
-    tools(): ToolListing[];
+    /** The tools the choices allow now, as the session that asks is told of them. */
+    tools(session?: Session): ToolListing[];
 
     /** Whether a tool is this connector's, also when it is not allowed now. */
     owns(name: string): boolean;

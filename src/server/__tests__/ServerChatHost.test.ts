@@ -36,6 +36,7 @@ import { createJail } from "../../core/agent/providers/pathJail";
 import { writeLevel } from "../../chat/permissionLevels";
 import { sessionDirectories } from "../serverChatHost/sessionSetup";
 import { openInApp, showFileInFolder } from "../serverChatHost/files";
+import { claudeMemoryFolders } from "../memory/claudeMemory";
 import { Memory } from "../memory/Memory";
 import { MemoryStore } from "../memory/memoryStore";
 import { designVersions } from "../designVersions";
@@ -60,7 +61,7 @@ function temporaryFolder(): string {
 }
 
 /** Memory is off unless a test turns it on, so the tests of other things see none of it. */
-const MEMORY_OFF: MemoryChoices = { access: "off", askOnSave: false, claudeMemoryOff: false };
+const MEMORY_OFF: MemoryChoices = { access: "off", askOnSave: false, use: {} };
 
 function setUp(folders: string[], chatId = "chat-1", answer?: string, scratch = false, memoryChoices: MemoryChoices = MEMORY_OFF, workspace?: string) {
 
@@ -86,6 +87,8 @@ function setUp(folders: string[], chatId = "chat-1", answer?: string, scratch = 
         chatProof: () => "unused",
         toPage: (_chat, message) => { sent.push(message); },
         ask: async (_chat, prompt) => { asked.push(prompt); return answer; },
+        shown: () => true,
+        offer: async () => false,
         toAll: message => { sent.push(message); },
         holder: () => undefined,
         chatChanged: chat => { changed.push(chat.chatId); },
@@ -899,7 +902,7 @@ describe("what a new session is told", () => {
 
 describe("memory in a chat", () => {
 
-    const ON: MemoryChoices = { access: "write", askOnSave: false, claudeMemoryOff: false };
+    const ON: MemoryChoices = { access: "write", askOnSave: false, use: {} };
 
     /** A chat in a workspace on `work`, with memory on. */
     async function inWorkspace(work: string, answer?: string, choices: MemoryChoices = ON) {
@@ -944,7 +947,7 @@ describe("memory in a chat", () => {
         const told = host.systemInstructions("kiro-cli")!;
 
         expect(told.startsWith(`${KIRO_PLACE}\n\n${APP_INSTRUCTIONS}\n\n${designs()}\n\nBe brief.\n\nEesha Code keeps a memory`)).toBe(true);
-        expect(told).toContain("- 1 (workspace Login bug) Cause");
+        expect(told).toMatch(/^- 1 \(workspace Login bug, \d{4}-\d\d-\d\d\) Cause$/m);
     });
 
     it("lists memory in the > list beside the connectors, and its rows below", async () => {
@@ -983,27 +986,114 @@ describe("memory in a chat", () => {
         expect(await host.pathReferences("no path here")).toEqual({ lines: [] });
     });
 
-    it("asks to turn Claude's own memory off before a Claude turn, and saves a yes", async () => {
+    it("asks once which memory a runtime uses, and saves the answer", async () => {
 
         const settings = eeshaPath("settings.json");
 
         fs.rmSync(settings, { force: true });
 
         const work = temporaryFolder();
-        const { host, asked } = await inWorkspace(work, "Turn off");
+        const picks = () => JSON.parse(fs.readFileSync(settings, "utf8")).eesha.memory.use;
+        const { host, asked } = await inWorkspace(work, "Eesha Code's");
 
-        // Another runtime: nothing is asked.
-        expect(await host.beforeTurn("kiro-cli")).toBeUndefined();
+        // A runtime with no memory of its own: nothing is asked.
+        expect(await host.beforeTurn("gemini-cli")).toBeUndefined();
         expect(asked).toEqual([]);
 
         expect(await host.beforeTurn("claude")).toBeUndefined();
-        expect(asked).toEqual([{ kind: "confirm", text: expect.stringContaining("Turn Claude's own memory off"), action: "Turn off" }]);
-        expect(JSON.parse(fs.readFileSync(settings, "utf8")).eesha.memory.claudeMemoryOff).toBe(true);
+        expect(asked).toEqual([expect.objectContaining({ kind: "choose", text: expect.stringContaining("Which memory should Claude use"), choices: ["Claude's own", "Eesha Code's"] })]);
+        expect(picks()).toEqual({ claude: "eesha" });
+
+        expect(await (await inWorkspace(work, "Kiro's own")).host.beforeTurn("kiro-cli")).toBeUndefined();
+        expect(picks()).toEqual({ claude: "eesha", kiro: "own" });
 
         fs.rmSync(settings, { force: true });
     });
 
-    it("does not start the Claude turn on a no, and does not ask once it is off or memory is off", async () => {
+    it("with no tab open asks nobody: Kiro goes on, and Claude waits", async () => {
+
+        const { host, asked, server } = await inWorkspace(temporaryFolder(), "Eesha Code's");
+
+        server.shown = () => false;
+
+        expect(await host.beforeTurn("kiro-cli")).toBeUndefined();
+        expect(await host.beforeTurn("claude")).toContain("Nothing was sent");
+        expect(asked).toEqual([]);
+    });
+
+    describe("a save the agent made only in the runtime's own memory", () => {
+
+        const OWN: MemoryChoices = { ...ON, use: { claude: "own", kiro: "own" } };
+
+        const kiroSave = { tool: "Memory", what: "tool" as const, savesMemory: true as const };
+
+        async function session(provider: string, choices = OWN) {
+
+            const work = temporaryFolder();
+            const { host, chat, server } = await inWorkspace(work, undefined, choices);
+            const offered: string[] = [];
+            const receive = vi.fn();
+
+            Object.assign(chat, { receive, working: false });
+            server.offer = async (_chat, text) => { offered.push(text); return true; };
+
+            return { host, chat, offered, receive, work, gate: host.gate(provider, work)! };
+        }
+
+        it("is told at the turn's end, and the button asks the agent to save it here", async () => {
+
+            const { host, chat, offered, receive, work, gate } = await session("claude");
+
+            const [folder] = claudeMemoryFolders("claude", OWN, work);
+
+            gate.afterTool!({ tool: "Write", what: "edit", paths: [path.join(folder!, "tabs.md")] }, "done");
+            await host.changed(chat);
+
+            expect(offered).toEqual([expect.stringContaining("Claude saved this only in its own memory")]);
+            expect(receive).toHaveBeenCalledWith({ type: "send", text: expect.stringContaining("memory_save") });
+
+            // Told once.
+            await host.changed(chat);
+            expect(offered).toHaveLength(1);
+        });
+
+        it("is told for Kiro's memory tool, and not when the save failed", async () => {
+
+            const { host, chat, offered, gate } = await session("kiro-cli");
+
+            gate.afterTool!(kiroSave, "failed");
+            await host.changed(chat);
+            expect(offered).toEqual([]);
+
+            gate.afterTool!(kiroSave, "done");
+            await host.changed(chat);
+            expect(offered).toEqual([expect.stringContaining("Kiro saved")]);
+        });
+
+        it("is not told when the agent saved in both, changed another file, or ours is not to be changed", async () => {
+
+            const both = await session("kiro-cli");
+
+            both.gate.afterTool!(kiroSave, "done");
+            both.host.memoryHandled();
+            await both.host.changed(both.chat);
+            expect(both.offered).toEqual([]);
+
+            const other = await session("claude");
+
+            other.gate.afterTool!({ tool: "Write", what: "edit", paths: ["a.md"] }, "done");
+            await other.host.changed(other.chat);
+            expect(other.offered).toEqual([]);
+
+            const reading = await session("kiro-cli", { ...OWN, access: "read" });
+
+            reading.gate.afterTool!(kiroSave, "done");
+            await reading.host.changed(reading.chat);
+            expect(reading.offered).toEqual([]);
+        });
+    });
+
+    it("does not start the turn when the question is closed, and does not ask once picked or memory is off", async () => {
 
         const settings = eeshaPath("settings.json");
 
@@ -1012,10 +1102,10 @@ describe("memory in a chat", () => {
         const work = temporaryFolder();
         const refused = await inWorkspace(work, undefined);
 
-        expect(await refused.host.beforeTurn("claude")).toContain("Claude did not start");
+        expect(await refused.host.beforeTurn("claude")).toContain("Nothing was sent");
         expect(fs.existsSync(settings)).toBe(false);
 
-        const agreed = await inWorkspace(work, undefined, { ...ON, claudeMemoryOff: true });
+        const agreed = await inWorkspace(work, undefined, { ...ON, use: { claude: "eesha" } });
 
         expect(await agreed.host.beforeTurn("claude")).toBeUndefined();
         expect(agreed.asked).toEqual([]);

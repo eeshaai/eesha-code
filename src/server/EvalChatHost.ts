@@ -25,8 +25,8 @@ const MEMORY_READ_ONLY = "In this session the memory can be read but not changed
  * - Nobody is asked. Every call inside the copy runs; a call outside it
  *   is refused. The agent gets no question tool.
  * - It reads the memory the source folder's sessions read, and cannot
- *   change it. A Claude variant whose own memory is still on runs with
- *   Claude's memory and without ours - see `ownMemory`.
+ *   change it. A Claude variant, while no memory is picked for Claude,
+ *   runs with Claude's memory and without ours - see `ownMemory`.
  * - A turn's end tells the Evaluator page, not the notices.
  */
 export class EvalChatHost extends ServerChatHost {
@@ -127,17 +127,18 @@ export class EvalChatHost extends ServerChatHost {
     }
 
     /**
-     * Ours is off for a Claude variant while Claude's own memory is on
+     * Ours is off for a Claude variant until a memory is picked for Claude
      * (Settings, Connectors, Memory): the variant runs with Claude's
-     * memory alone. Two memories would not agree, and nobody can be
-     * asked which one to turn off. Every other variant has ours, to read.
+     * memory alone, because nobody can be asked which one to use. Every
+     * other variant has ours, to read - beside the runtime's own when
+     * that was picked.
      */
     override ownMemory(): boolean {
 
         return super.ownMemory() && !claudeWaits(this.variant.provider, this.server.memory.choices());
     }
 
-    /** Claude's own memory is turned off only for a variant that has ours. */
+    /** Claude's own memory is turned off only for a variant that has ours, and only when ours was picked. */
     override sessionEnv(provider: string): Record<string, string> {
 
         return this.ownMemory() ? super.sessionEnv(provider) : {};

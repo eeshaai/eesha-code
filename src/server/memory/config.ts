@@ -1,19 +1,39 @@
 import { eeshaPath, readJson } from "../paths";
-import type { ConnectorAccess, MemoryChoices } from "../protocol";
+import type { ConnectorAccess, MemoryChoices, MemoryPick, MemoryRuntime } from "../protocol";
 import { editSettingsJson } from "../settingsPage";
 
 /*
  * What the person chose for memory, kept in ~/.eesha/settings.json:
  *
- *   "eesha": { "memory": { "access": "write", "askOnSave": false, "claudeMemoryOff": true } }
+ *   "eesha": { "memory": { "access": "write", "askOnSave": false, "use": { "claude": "own" } } }
  *
  * With no entry, memory is on with read and write, the AI's saves do not
- * ask, and Claude's own memory has not been turned off yet.
+ * ask, and no runtime's memory has been picked yet.
  */
 
 const ACCESS: readonly ConnectorAccess[] = ["off", "read", "write"];
 
-export const DEFAULT_MEMORY: MemoryChoices = { access: "write", askOnSave: false, claudeMemoryOff: false };
+export const DEFAULT_MEMORY: MemoryChoices = { access: "write", askOnSave: false, use: {} };
+
+const RUNTIMES: readonly MemoryRuntime[] = ["claude", "kiro", "copilot"];
+
+const PICKS: readonly MemoryPick[] = ["eesha", "own"];
+
+/**
+ * The picks in a saved block. One of the wrong shape is left out. Before
+ * there was a pick, `claudeMemoryOff: true` said Claude uses ours.
+ */
+function picksFrom(own: Record<string, unknown>): MemoryChoices["use"] {
+
+    const saved = own.use && typeof own.use === "object" ? own.use as Record<string, unknown> : {};
+    const use: MemoryChoices["use"] = own.claudeMemoryOff === true ? { claude: "eesha" } : {};
+
+    for (const runtime of RUNTIMES)
+        if (PICKS.includes(saved[runtime] as MemoryPick))
+            use[runtime] = saved[runtime] as MemoryPick;
+
+    return use;
+}
 
 /** The `eesha.memory` block of a settings file's JSON. A value of the wrong shape takes its default. */
 export function memoryFrom(json: unknown): MemoryChoices {
@@ -24,12 +44,12 @@ export function memoryFrom(json: unknown): MemoryChoices {
     if (!own || typeof own !== "object" || Array.isArray(own))
         return { ...DEFAULT_MEMORY };
 
-    const { access, askOnSave, claudeMemoryOff } = own as Record<string, unknown>;
+    const { access, askOnSave } = own as Record<string, unknown>;
 
     return {
         access: ACCESS.includes(access as ConnectorAccess) ? access as ConnectorAccess : DEFAULT_MEMORY.access,
         askOnSave: typeof askOnSave === "boolean" ? askOnSave : DEFAULT_MEMORY.askOnSave,
-        claudeMemoryOff: typeof claudeMemoryOff === "boolean" ? claudeMemoryOff : DEFAULT_MEMORY.claudeMemoryOff
+        use: picksFrom(own as Record<string, unknown>)
     };
 }
 
@@ -59,7 +79,7 @@ export function checkMemoryChange(value: unknown): { change: Partial<MemoryChoic
     if (!value || typeof value !== "object" || Array.isArray(value))
         return { problem: "Send the memory choices to change." };
 
-    const { access, askOnSave, claudeMemoryOff } = value as Record<string, unknown>;
+    const { access, askOnSave, use } = value as Record<string, unknown>;
     const change: Partial<MemoryChoices> = {};
 
     if (access !== undefined) {
@@ -78,18 +98,20 @@ export function checkMemoryChange(value: unknown): { change: Partial<MemoryChoic
         change.askOnSave = askOnSave;
     }
 
-    if (claudeMemoryOff !== undefined) {
+    if (use !== undefined) {
 
-        if (typeof claudeMemoryOff !== "boolean")
-            return { problem: "Send the Claude memory choice as true or false." };
+        const picks = use && typeof use === "object" && !Array.isArray(use) ? Object.entries(use) : [];
 
-        change.claudeMemoryOff = claudeMemoryOff;
+        if (!picks.length || !picks.every(([runtime, pick]) => RUNTIMES.includes(runtime as MemoryRuntime) && PICKS.includes(pick as MemoryPick)))
+            return { problem: "Send which memory claude, kiro or copilot uses: eesha or own." };
+
+        change.use = Object.fromEntries(picks) as MemoryChoices["use"];
     }
 
     return { change };
 }
 
-/** Writes a change into `eesha.memory`, keeping what it does not name. */
+/** Writes a change into `eesha.memory`, keeping what it does not name - the other runtimes' picks too. */
 export function saveMemoryChoices(change: Partial<MemoryChoices>): Promise<{ problem: string } | { ok: true }> {
 
     return editSettingsJson(json => {
@@ -98,7 +120,9 @@ export function saveMemoryChoices(change: Partial<MemoryChoices>): Promise<{ pro
             ? { ...json.eesha as Record<string, unknown> }
             : {};
 
-        eesha.memory = { ...memoryFrom(json), ...change, ...(turnedOff(json) ? { enabled: false } : {}) };
+        const before = memoryFrom(json);
+
+        eesha.memory = { ...before, ...change, use: { ...before.use, ...change.use }, ...(turnedOff(json) ? { enabled: false } : {}) };
         json.eesha = eesha;
 
         return undefined;

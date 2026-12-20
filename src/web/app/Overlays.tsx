@@ -30,7 +30,7 @@ export function Overlays() {
         running, saveFolders, detailsOpen, chatOn, setDetailsOpen, setDetailsBody, shown, setShown, prompts, answer, aliasFor, saveAlias,
         folderWindow, setFolderWindow, workspaces, loadChats, finishing, finishingSession, setFinishing, setFinishingSession, addToast,
         newSpecIn, sddShown, setNewSpecIn, newChat, setCopyStyleOpen, setWriteStyleOpen, copyStyleOpen, writeStyleOpen, shortcuts, setShortcuts,
-        updateOpen, setUpdateOpen, reloadOnHello, toasts, closeToast
+        updateOpen, setUpdateOpen, reloadOnHello, toasts, closeToast, chatId
     } = useApp();
 
     /** Where New spec makes its spec: the workspace picked in the Sessions view, else the page's own. */
@@ -187,7 +187,7 @@ export function Overlays() {
             {shortcuts ? <ShortcutsDialog list={shortcutList(isMac())} onClose={() => setShortcuts(false)} /> : null}
             {updateOpen ? <UpdateDialog onClose={() => setUpdateOpen(false)} onStarted={() => { reloadOnHello.current = true; }} /> : null}
 
-            <Toasts toasts={toasts} onClose={closeToast} onOpen={openChat} />
+            <Toasts toasts={toasts} shownChat={chatId} onClose={closeToast} onOpen={openChat} onOffer={answer} />
         </>
     );
 }

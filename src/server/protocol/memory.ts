@@ -39,6 +39,12 @@ export interface MemoryRow {
     updated: number;
 }
 
+/** A runtime that keeps a memory of its own. Both ways to run Claude share one, and both ways to run Copilot. */
+export type MemoryRuntime = "claude" | "kiro" | "copilot";
+
+/** Which memory a runtime's sessions use: Eesha Code's alone, or the runtime's own, with every save made in both. */
+export type MemoryPick = "eesha" | "own";
+
 /**
  * What the person chose for memory - `eesha.memory` in settings.json.
  * Machine wide, like every connector's choices.
@@ -52,10 +58,10 @@ export interface MemoryChoices {
     askOnSave: boolean;
 
     /**
-     * Claude's own memory is turned off in Eesha Code's Claude sessions.
-     * While memory is on, a Claude session starts only once this is true.
+     * Which memory each runtime with one of its own uses. One that is not
+     * here has not been picked yet: the first message to it asks.
      */
-    claudeMemoryOff: boolean;
+    use: Partial<Record<MemoryRuntime, MemoryPick>>;
 }
 
 /** One group on the Memory page: a level's memories under one owner. */

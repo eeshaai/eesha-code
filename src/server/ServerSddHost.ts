@@ -22,6 +22,7 @@ import { CommandRuns, findShells, type Shell } from "./commands";
 import type { Connectors } from "./connectors/base/Connectors";
 import { CONNECTORS_SERVER_NAME, connectorsServer } from "./connectors/mcpBridge";
 import { claudeMemoryFolders, memoryEnv } from "./memory/claudeMemory";
+import { oursOnly, runtimeMemoryUse } from "./memory/runtimeMemory";
 import type { Memory } from "./memory/Memory";
 import { isInside, searchFolders } from "./folders";
 import type { PromptRequest } from "./protocol";
@@ -232,8 +233,9 @@ export function serverSddHost(
                     resources: () => server.resources,
                     directories: () => roots(),
                     toolsOff: provider => readServerSettings().runtimes[provider]?.toolsOff ?? [],
-                    // Claude's own memory, off while ours is on - see claudeMemory.ts.
-                    sessionEnv: provider => memoryEnv(provider, server.memory.choices()),
+                    // A phase uses Eesha Code's memory alone, also when the runtime's own was picked - see oursOnly.
+                    sessionEnv: provider => memoryEnv(provider, oursOnly(server.memory.choices())),
+                    runtimeMemory: provider => runtimeMemoryUse(provider, oursOnly(server.memory.choices())),
                     mcpServers: () => server.connectors.serves({ chatId: specId, spec: true, place: { folders: roots() } })
                         ? { [CONNECTORS_SERVER_NAME]: connectorsServer(server.cliPath, specId, server.chatProof(specId)) }
                         : {},
@@ -247,7 +249,7 @@ export function serverSddHost(
                             provider,
                             chatId: chat,
                             workingFolder: workingDirectory,
-                            readable: claudeMemoryFolders(provider, server.memory.choices(), workingDirectory),
+                            memory: claudeMemoryFolders(provider, oursOnly(server.memory.choices()), workingDirectory),
                             addFolder: () => events.note("A spec works in its workspace's folders - change them in the workspace."),
                             // The person's tool hooks, read on every call - see ServerChatHost.sessionToolHooks.
                             ...(server.hooks

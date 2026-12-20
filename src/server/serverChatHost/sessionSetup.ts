@@ -43,8 +43,9 @@ export function plugins(chatHost: ServerChatHost): PluginHost {
                 // session's id. Read when a session starts.
                 mcpServers: () => hostServers(chatHost),
 
-                // Claude's own memory, off while ours is on - see claudeMemory.ts.
+                // The runtime's own memory, off unless the person picked it - see memory/runtimeMemory.ts.
                 sessionEnv: provider => chatHost.sessionEnv(provider),
+                runtimeMemory: provider => chatHost.runtimeMemory(provider),
 
                 // The runtime's own tools the settings turn off.
                 toolsOff: provider => readServerSettings().runtimes[provider]?.toolsOff ?? [],

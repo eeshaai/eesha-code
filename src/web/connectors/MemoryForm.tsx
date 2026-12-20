@@ -9,7 +9,7 @@ import type { ConnectorFormProps } from "./forms";
 
 /*
  * Memory's window on the Connectors page: what the agent may do with it,
- * whether a save asks first, and Claude Code's own memory. Each one is
+ * whether a save asks first, and which memory each runtime uses. Each one is
  * saved at once. The memories themselves are on the Memory page.
  */
 export default function MemoryForm({ card, onClose }: ConnectorFormProps) {

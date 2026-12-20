@@ -34,6 +34,7 @@ export interface FlatSessionOptions extends Pick<CreateSessionOptions, "clientNa
 
     additionalDirectories?: SessionFilesystemOptions["additionalDirectories"];
     enableHostGitOperations?: SessionGitOptions["enableHostGitOperations"];
+    memory?: SessionStateOptions["memory"];
     enableSessionStore?: SessionStateOptions["enableCrossSessionStore"];
     managedSettings?: SessionPolicyOptions["managedSettings"];
     mcpServers?: SessionMcpOptions["servers"];

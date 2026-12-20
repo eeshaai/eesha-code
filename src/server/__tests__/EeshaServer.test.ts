@@ -2558,13 +2558,13 @@ describe("memory", () => {
         const saved = await control("/control/connectors/call", { chat: "mem-chat", name: "memory_save", arguments: { level: "workspace", title: "Cause", text: "The token expires." } });
 
         expect(saved.status).toBe(200);
-        expect(JSON.parse(JSON.parse(saved.text).text)).toEqual({ saved: { id: 1, level: "workspace", where: "workspace Login bug", title: "Cause" } });
+        expect(JSON.parse(JSON.parse(saved.text).text)).toEqual({ saved: { id: 1, level: "workspace", where: "workspace Login bug", title: "Cause", changed: expect.stringContaining("less than a day ago") } });
 
         expect(await tab.next("eesha.note")).toMatchObject({ text: "Memory saved (workspace Login bug): Cause" });
 
         const view = JSON.parse((await post("/api/memory", {})).text);
 
-        expect(view.choices).toEqual({ access: "write", askOnSave: false, claudeMemoryOff: false });
+        expect(view.choices).toEqual({ access: "write", askOnSave: false, use: {} });
         expect(view.groups.map((group: { level: string; label: string; memories: { title: string; author: string }[] }) => [group.level, group.label, group.memories.map(row => `${row.title} by ${row.author}`)])).toEqual([
             ["global", "Global", []],
             ["workspace", "Login bug", ["Cause by ai"]]
@@ -2623,10 +2623,10 @@ describe("memory", () => {
 
     it("saves the memory choices, and refuses one of the wrong kind", async () => {
 
-        const changed = JSON.parse((await post("/api/memory/choices", { choices: { access: "read", askOnSave: true, claudeMemoryOff: true } })).text);
+        const changed = JSON.parse((await post("/api/memory/choices", { choices: { access: "read", askOnSave: true, use: { claude: "eesha" } } })).text);
 
-        expect(changed.choices).toEqual({ access: "read", askOnSave: true, claudeMemoryOff: true });
-        expect(JSON.parse(fs.readFileSync(settings(), "utf8")).eesha.memory).toEqual({ access: "read", askOnSave: true, claudeMemoryOff: true });
+        expect(changed.choices).toEqual({ access: "read", askOnSave: true, use: { claude: "eesha" } });
+        expect(JSON.parse(fs.readFileSync(settings(), "utf8")).eesha.memory).toEqual({ access: "read", askOnSave: true, use: { claude: "eesha" } });
 
         expect((await post("/api/memory/choices", { choices: { access: "all" } })).status).toBe(400);
         expect((await post("/api/memory/choices", {})).status).toBe(400);
@@ -2965,7 +2965,7 @@ describe("the Evaluator", () => {
         expect(off.text).toContain("memory is off for this variant");
 
         // Turned off in Settings: now the variant has ours, to read.
-        expect((await post("/api/memory/choices", { choices: { claudeMemoryOff: true } })).status).toBe(200);
+        expect((await post("/api/memory/choices", { choices: { use: { claude: "eesha" } } })).status).toBe(200);
 
         const saved = json(await control({ chat: chatId, name: "memory_save", arguments: { level: "global", title: "t", text: "x" } }));
 

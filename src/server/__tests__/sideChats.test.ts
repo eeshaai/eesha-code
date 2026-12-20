@@ -129,7 +129,7 @@ describe("a side chat's host", () => {
         const folder = temporaryFolder();
         const changed: string[] = [];
 
-        const memory = new Memory({ store: new MemoryStore(":memory:"), readChoices: () => ({ access: "off", askOnSave: false, claudeMemoryOff: false }) });
+        const memory = new Memory({ store: new MemoryStore(":memory:"), readChoices: () => ({ access: "off", askOnSave: false, use: {} }) });
 
         const server = {
             store: new FileStore(path.join(temporaryFolder(), "state.json")),

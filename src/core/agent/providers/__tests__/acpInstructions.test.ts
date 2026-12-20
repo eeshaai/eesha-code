@@ -32,6 +32,16 @@ describe("Kiro v3", () => {
         expect(kiroV3SessionMeta(setup("  ", ["str_replace"]))).toEqual({});
     });
 
+    it("sends what Kiro may do with its own memory, when the host says", () => {
+
+        const memory = (runtimeMemory: "off" | "read" | "write") =>
+            (kiroV3SessionMeta({ ...setup("Use tabs."), runtimeMemory }) as { kiro: { settings: unknown } }).kiro.settings;
+
+        expect(memory("off")).toEqual({ memory: { mode: "disabled", reflection: false } });
+        expect(memory("read")).toEqual({ memory: { mode: "read_only", reflection: false } });
+        expect(memory("write")).toEqual({ memory: { mode: "read_write", reflection: false } });
+    });
+
     it("names str_replace by its input, whatever the title says", () => {
 
         expect(kiroV3ToolName({ title: "Editing a.ts", rawInput: { path: "a.ts", oldStr: "x", newStr: "y" } })).toBe("str_replace");
@@ -120,6 +130,8 @@ describe("Copilot CLI", () => {
 
         expect(copilotLaunchArgs(setup("", ["shell", "write"]))).toEqual(["--excluded-tools", "shell", "write"]);
         expect(copilotLaunchArgs(setup("Use tabs."))).toEqual([]);
+        expect(copilotLaunchArgs({ ...setup("", ["shell"]), runtimeMemory: "off" })).toEqual(["--excluded-tools", "shell", "store_memory", "vote_memory"]);
+        expect(copilotLaunchArgs({ ...setup(""), runtimeMemory: "write" })).toEqual([]);
     });
 
     it("has no session meta, so its instructions go in front of the first message", () => {

@@ -4,6 +4,7 @@ import * as path from "path";
 import { logger } from "../../core/logging/logger";
 import type { Session } from "../connectors/base/connector";
 import { joined } from "../connectors/base/names";
+import { MEMORY_TOOL_PREFIX } from "../memory/Memory";
 import { checkMemoryChange, saveMemoryChoices } from "../memory/config";
 import { eeshaPath, readJson } from "../paths";
 import { API, SettingsChange, type UpgradedView } from "../protocol";
@@ -63,6 +64,9 @@ export async function connectorControl(server: EeshaServer, request: http.Incomi
     if (chatId !== undefined && !isChatProof(body.proof, server.options.key, chatId))
         return sendJson(response, 200, { text: "Refused: this call does not come from the session it names.", isError: true });
 
+    // The person said no to this call.
+    let refused = false;
+
     const { made, ...answer } = await server.connectors.call(body.name, body.arguments, {
         ...(session ? { session } : {}),
 
@@ -77,7 +81,11 @@ export async function connectorControl(server: EeshaServer, request: http.Incomi
             if (specView)
                 return await server.askTab(specView, prompt) === "allow";
 
-            return !!entry?.tab && await server.ask(entry.controller, prompt) === "allow";
+            const allowed = !!entry?.tab && await server.ask(entry.controller, prompt) === "allow";
+
+            refused = !allowed;
+
+            return allowed;
         },
 
         note: text => {
@@ -100,6 +108,9 @@ export async function connectorControl(server: EeshaServer, request: http.Incomi
             }
         } : {})
     });
+
+    if (body.name.startsWith(MEMORY_TOOL_PREFIX) && server.memory.writes(body.name) && (refused || !answer.isError))
+        entry?.host.memoryHandled();
 
     // A new pull request, issue, build run...: into the session's list, and the footer is drawn again.
     if (made && chatId && recordMade(chatId, made))

@@ -125,10 +125,13 @@ export async function createSession(provider: AcpProvider, config: AgentSessionC
 
     // The standing instructions and the tools to take away - see
     // `AcpSessionSetup`.
+    const runtimeMemory = provider.deps.runtimeMemory?.(provider.agentId);
+
     const setup: AcpSessionSetup = {
         instructions: config.systemInstructions?.trim() ?? "",
         toolsOff: [...provider.deps.toolsOff?.(provider.agentId) ?? []],
-        ...(gate?.readOnly ? { readOnly: true } : {})
+        ...(gate?.readOnly ? { readOnly: true } : {}),
+        ...(runtimeMemory ? { runtimeMemory } : {})
     };
 
     const launchArgs = extensions.flatMap(extension => extension.launchArgs?.(setup) ?? []);
@@ -318,7 +321,7 @@ export async function createSession(provider: AcpProvider, config: AgentSessionC
                     return gatedAcpAnswer({
                         gate, jail, toolCall, requested, options, answer, params: ctx.params,
                         // Only when we sent that server: another one could use its name.
-                        ownTool: !!ownServers && CONNECTORS_SERVER in ownServers && extensions.some(extension => extension.mcpServer?.(ctx.params) === CONNECTORS_SERVER),
+                        ownTool: !!ownServers && CONNECTORS_SERVER in ownServers && extensions.some(extension => extension.mcpServer?.(ctx.params, earlier) === CONNECTORS_SERVER),
                         session, ask: session && config.interactive === true ? request => session!.askCard(request) : undefined,
                         log: config.log
                     });

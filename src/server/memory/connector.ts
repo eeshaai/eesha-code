@@ -30,7 +30,7 @@ export function memoryConnector(memory: Memory): Connector {
         },
 
         ownTools: {
-            tools: () => memory.tools(),
+            tools: session => memory.tools(session?.runtimeMemory),
             owns: name => name.startsWith(MEMORY_TOOL_PREFIX),
             call: async (name, args, caller) => {
 
@@ -61,6 +61,9 @@ export function memoryConnector(memory: Memory): Connector {
             item: ({ session }, path) => memory.reference(path, session!.place)
         },
 
-        list: session => memory.instructions(session.place)
+        list: session => memory.instructions(session.place, {
+            ...(session.runtimeMemory ? { runtimeMemory: session.runtimeMemory } : {}),
+            ...(session.readOnly || session.unattended ? { readOnly: true } : {})
+        })
     };
 }

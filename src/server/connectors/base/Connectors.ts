@@ -666,7 +666,7 @@ export class Connectors {
 
         return this.on(choices, session).flatMap(one => [
             ...this.allowed(one, choices).map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
-            ...one.ownTools?.tools() ?? []
+            ...one.ownTools?.tools(session) ?? []
         ]);
     }
 

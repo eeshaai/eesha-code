@@ -313,7 +313,7 @@
         },
         "memory": {
           "type": "object",
-          "description": "What you chose for memory on the settings page. With no entry, memory is on with read and write, the AI's saves do not ask, and Claude's own memory has not been turned off.",
+          "description": "What you chose for memory on the settings page. With no entry, memory is on with read and write, the AI's saves do not ask, and no runtime's memory has been picked.",
           "properties": {
             "enabled": { "type": "boolean", "default": true, "description": "false: memory is turned off on the Connectors page. The other choices stay." },
             "access": {
@@ -327,10 +327,15 @@
               "default": false,
               "description": "Ask you before each memory the AI saves. Default: false."
             },
-            "claudeMemoryOff": {
-              "type": "boolean",
-              "default": false,
-              "description": "Claude's own memory was turned off, so only this memory is used. Default: false."
+            "use": {
+              "type": "object",
+              "description": "Which memory each runtime with one of its own uses: eesha (Eesha Code's alone) or own (the runtime's own, with every save made in both). One that is not here is asked about at its first message.",
+              "properties": {
+                "claude": { "type": "string", "enum": ["eesha", "own"] },
+                "kiro": { "type": "string", "enum": ["eesha", "own"] },
+                "copilot": { "type": "string", "enum": ["eesha", "own"] }
+              },
+              "additionalProperties": false
             }
           }
         },

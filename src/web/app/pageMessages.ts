@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import { fromServer } from "../../view/hostApi";
 import { bridge } from "../bridge";
 import { DESIGN_TITLE } from "../../shared/design";
+import type { Toast } from "../Dialogs";
 import { closeTab, tabId } from "../editorTabs";
 import { pathKey } from "../fileMarks";
 import { FIRST_TEXT_KEY, firstTextValue } from "../firstText";
@@ -29,7 +30,7 @@ export function usePageMessages(
     editor: ReturnType<typeof useTabs>,
     panels: ReturnType<typeof usePanels>,
     sddShown: SddPlace | undefined,
-    addToast: (text: string, chatId?: string) => void,
+    addToast: (text: string, chatId?: string, offer?: Toast["offer"]) => void,
     loadChats: () => Promise<void>) {
 
     const { chatId, setChatId, setChat, setUnknown, setMoved, setRunning, setPrompts, setShown, setMark, setSides } = session;
@@ -108,6 +109,9 @@ export function usePageMessages(
 
                 case "eesha.note":
                     return addToast(message.text);
+
+                case "eesha.offer":
+                    return bridge.chatId ? addToast(message.text, undefined, { id: message.id, action: message.action, chatId: bridge.chatId }) : undefined;
 
                 // A spec's notice: only where its workspace's specs are shown.
                 case "eesha.sddNote":

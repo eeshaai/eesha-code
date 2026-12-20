@@ -10,9 +10,9 @@ import { describe, expect, it } from "vitest";
 import { claudeMemoryFolders } from "../memory/claudeMemory";
 import type { MemoryChoices } from "../protocol";
 
-/* Which folders a Claude session may read although `~/.claude` is never allowed. */
+/* Which folders a Claude session may read and change although `~/.claude` is never allowed. */
 
-const own = { access: "off" } as MemoryChoices;
+const own: MemoryChoices = { access: "off", askOnSave: false, use: {} };
 
 const home = path.join(os.tmpdir(), "some-home");
 
@@ -26,7 +26,7 @@ function folder(): string {
 
 describe("Claude's own memory folders", () => {
 
-    it("are this project's only, and none for another runtime or while Eesha Code's memory is on", () => {
+    it("are this project's only, and none for another runtime or while Claude uses Eesha Code's memory", () => {
 
         const work = folder();
 
@@ -34,7 +34,8 @@ describe("Claude's own memory folders", () => {
 
         expect(claudeMemoryFolders("claude-cli", own, work, home)).toEqual([memoryOf(work)]);
         expect(claudeMemoryFolders("kiro-cli", own, work, home)).toEqual([]);
-        expect(claudeMemoryFolders("claude-cli", { ...own, access: "write" } as unknown as MemoryChoices, work, home)).toEqual([]);
+        expect(claudeMemoryFolders("claude-cli", { access: "write", askOnSave: false, use: { claude: "eesha" } }, work, home)).toEqual([]);
+        expect(claudeMemoryFolders("claude-cli", { access: "write", askOnSave: false, use: { claude: "own" } }, work, home)).toEqual([memoryOf(work)]);
     });
 
     it("name the repository a folder or a worktree belongs to", () => {

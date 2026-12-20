@@ -59,6 +59,9 @@ export interface GateCall {
     /** An ACP agent's own kind for the request (`execute`, `edit`, ...). Unset or empty for none. */
     acpKind?: string;
 
+    /** It saves, changes or deletes something in the runtime's own memory - Kiro's and Copilot's memory tools. Claude's is plain files. */
+    savesMemory?: true;
+
     /** Can only be allowed once - Copilot asking to run outside its sandbox. */
     onceOnly?: boolean;
 }
@@ -159,10 +162,12 @@ export interface GateOptions {
     readOnly?: boolean;
 
     /**
-     * Folders inside a protected place that this session may read, never
-     * change: Claude's own memory of the project. See `claudeMemoryFolders`.
+     * Where the runtime keeps its own memory of the project, inside a
+     * protected place: Claude's. The agent may read and change files there
+     * without asking, at every level. A shell command may only read there.
+     * See `claudeMemoryFolders`.
      */
-    readable?: readonly string[];
+    memory?: readonly string[];
 
     /**
      * Folders whose files the agent may read and change without asking, at

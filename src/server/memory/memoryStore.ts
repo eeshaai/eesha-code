@@ -28,6 +28,16 @@ export const TITLE_LIMIT = 120;
 /** The longest text, in characters. */
 export const TEXT_LIMIT = 8000;
 
+/** The most memories one search answers with. */
+const FOUND_LIMIT = 20;
+
+/** The most memories named as close to a new one. */
+const SIMILAR_LIMIT = 3;
+
+/** Words too common to say what a memory is about. */
+const COMMON_WORDS = new Set(("a an and are as at be but by do does for from has have how in into is it its not of on or our "
+    + "should so that the their then there this to use was we what when where which who why will with you your").split(" "));
+
 /** One level's owner: every memory of that level with that owner. */
 export interface MemoryScope {
 
@@ -104,6 +114,19 @@ export function textProblem(text: unknown): string | undefined {
     return undefined;
 }
 
+/**
+ * The words of `text` to look for, each once, in lower case. A plural's
+ * "s" is cut, so "commits" finds "commit". Common words are left out,
+ * unless there are no others.
+ */
+function wordsOf(text: string): string[] {
+
+    const all = text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    const telling = all.filter(word => !COMMON_WORDS.has(word));
+
+    return [...new Set((telling.length ? telling : all).map(word => word.length > 3 && /[^s]s$/.test(word) ? word.slice(0, -1) : word))];
+}
+
 export class MemoryStore {
 
     private database?: DatabaseSync;
@@ -173,19 +196,57 @@ export class MemoryStore {
     }
 
     /**
-     * The memories of these scopes whose title or text has every word of
-     * `query`. Case does not matter. An empty query finds them all.
+     * The memories of these scopes whose title or text has any word of
+     * `query`, the best match first: most words found, then most words
+     * found in the title, then the most recently changed. At most
+     * FOUND_LIMIT. Case does not matter. An empty query finds them all.
      */
     search(scopes: readonly MemoryScope[], query: string): MemoryRow[] {
 
-        const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+        const rows = this.list(scopes);
 
-        return this.list(scopes).filter(row => {
+        if (!query.trim())
+            return rows;
 
-            const hay = `${row.title}\n${row.text}`.toLowerCase();
+        const words = wordsOf(query);
 
-            return words.every(word => hay.includes(word));
-        });
+        // `sort` keeps the order of equal rows, so the newest stays first.
+        return rows
+            .map(row => {
+
+                const title = row.title.toLowerCase();
+                const hay = `${title}\n${row.text.toLowerCase()}`;
+
+                return {
+                    row,
+                    found: words.filter(word => hay.includes(word)).length,
+                    inTitle: words.filter(word => title.includes(word)).length
+                };
+            })
+            .filter(match => match.found > 0)
+            .sort((a, b) => b.found - a.found || b.inTitle - a.inTitle)
+            .slice(0, FOUND_LIMIT)
+            .map(match => match.row);
+    }
+
+    /**
+     * The memories of these scopes that may be about the same thing as
+     * `memory`: they have at least half of its title's words, and at
+     * least two of them when the title has two or more.
+     */
+    similar(scopes: readonly MemoryScope[], memory: Pick<MemoryRow, "id" | "title">): MemoryRow[] {
+
+        const words = wordsOf(memory.title);
+        const needed = Math.max(Math.min(2, words.length), Math.ceil(words.length / 2));
+
+        return this.search(scopes, memory.title)
+            .filter(row => {
+
+                const hay = `${row.title}\n${row.text}`.toLowerCase();
+
+                return row.id !== memory.id && words.filter(word => hay.includes(word)).length >= needed;
+            })
+            .slice(0, SIMILAR_LIMIT);
     }
 
     get(id: number): MemoryRow | undefined {

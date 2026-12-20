@@ -32,7 +32,7 @@ test.afterAll(async () => {
 });
 
 /** The saved memory choices, read again from the settings file. */
-function savedChoices(): { access?: string; askOnSave?: boolean; claudeMemoryOff?: boolean } {
+function savedChoices(): { access?: string; askOnSave?: boolean; use?: Record<string, string> } {
 
     const settings = JSON.parse(fs.readFileSync(path.join(eesha.home, ".eesha", "settings.json"), "utf8")) as { eesha?: { memory?: object } };
 

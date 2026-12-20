@@ -10,9 +10,9 @@ export function useToasts() {
 
     const [toasts, setToasts] = useState<Toast[]>([]);
 
-    const addToast = useCallback((text: string, chatId?: string) => {
+    const addToast = useCallback((text: string, chatId?: string, offer?: Toast["offer"]) => {
 
-        setToasts(current => [...current.slice(-4), { id: Date.now() + Math.random(), text, ...(chatId ? { chatId } : {}) }]);
+        setToasts(current => [...current.slice(-4), { id: Date.now() + Math.random(), text, ...(chatId ? { chatId } : {}), ...(offer ? { offer } : {}) }]);
     }, []);
 
     const closeToast = useCallback((id: number) => setToasts(current => current.filter(toast => toast.id !== id)), []);
