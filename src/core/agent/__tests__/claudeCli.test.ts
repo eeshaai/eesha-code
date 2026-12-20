@@ -183,6 +183,40 @@ describe("globalCliBinary", () => {
         expect(globalCliBinary(shim)).toBeUndefined();
     });
 
+    /** What `@anthropic-ai/claude-code` ships as its program until its install step has run. */
+    function placeholder(): string {
+
+        const file = touch(path.join(temp, "node_modules", "@anthropic-ai", "claude-code", "bin", EXE));
+
+        fs.writeFileSync(file, 'echo "Error: claude native binary not installed." >&2\nexit 1\n');
+
+        return file;
+    }
+
+    it("passes over the placeholder npm leaves when it skips the install step, and takes the real program", () => {
+
+        const shim = installShim(temp);
+
+        placeholder();
+
+        const binary = touch(path.join(
+            temp, "node_modules", "@anthropic-ai", "claude-code", "node_modules", "@anthropic-ai",
+            `claude-code-${process.platform}-${process.arch}`, EXE));
+
+        expect(globalCliBinary(shim)).toBe(binary);
+
+        // The shim may also lead straight to the placeholder, as it does on POSIX.
+        expect(fs.realpathSync(globalCliBinary(placeholder())!)).toBe(fs.realpathSync(binary));
+    });
+
+    it("finds nothing when there is only the placeholder", () => {
+
+        const shim = installShim(temp);
+
+        expect(globalCliBinary(placeholder())).toBeUndefined();
+        expect(globalCliBinary(shim)).toBeUndefined();
+    });
+
     it("survives a shim that is not on disk at all", () => {
 
         expect(globalCliBinary(path.join(temp, "nope", "claude.cmd"))).toBeUndefined();

@@ -124,10 +124,17 @@ export function globalCliBinary(shim: string): string | undefined {
         return undefined;
     }
 
-    if (!isScript(real))
+    const placeholder = isPlaceholder(real);
+
+    if (!isScript(real) && !placeholder)
         return real;
 
     const scopes = [path.join(path.dirname(shim), "node_modules", "@anthropic-ai")];
+
+    // POSIX: the shim links to `.../@anthropic-ai/claude-code/bin/claude.exe`,
+    // so the scope is three levels up from the placeholder.
+    if (placeholder)
+        scopes.push(path.dirname(path.dirname(path.dirname(real))));
 
     // `.../node_modules/@anthropic-ai/claude-code/cli.js` when the shim
     // is a link, so the scope is two levels up from the file.
@@ -152,13 +159,36 @@ function isScript(file: string): boolean {
 }
 
 /**
+ * Whether a file is the placeholder `@anthropic-ai/claude-code` ships as
+ * `bin/claude.exe`: a few lines of text that say the program is not
+ * installed. The package's install step puts the real program over it,
+ * but npm 12 skips install steps by default, so it can stay. The real
+ * program is then still in the platform package. Starting the
+ * placeholder fails with "spawn UNKNOWN".
+ */
+function isPlaceholder(file: string): boolean {
+
+    try {
+
+        // The real program is hundreds of MB, so it is never read here.
+        return fs.statSync(file).size < 4096
+            && fs.readFileSync(file, "utf8").includes("claude native binary not installed");
+
+    } catch {
+
+        return false;
+    }
+}
+
+/**
  * The CLI executable inside one `@anthropic-ai` directory.
  *
  * Two packages carry it under two names, and npm may hoist the
  * platform package beside its owner or nest it underneath:
  *
  *   - `claude-code/bin/claude(.exe)` - what `@anthropic-ai/claude-code`'s
- *     install step leaves, and what its shim runs.
+ *     install step leaves, and what its shim runs. Passed over while it
+ *     is still the placeholder - see {@link isPlaceholder}.
  *   - `claude-code-<platform>-<arch>/claude(.exe)` - that package's
  *     optional platform dependency.
  *   - `claude-agent-sdk-<platform>-<arch>/claude(.exe)` - the SDK's.
@@ -187,7 +217,7 @@ function platformBinaryIn(scope: string): string | undefined {
 
         try {
 
-            if (fs.statSync(candidate).isFile())
+            if (fs.statSync(candidate).isFile() && !isPlaceholder(candidate))
                 return candidate;
 
         } catch {
