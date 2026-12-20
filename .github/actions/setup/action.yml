@@ -1,0 +1,41 @@
+name: Set up and build
+description: Fetches the private UI library, installs the packages and builds into dist/.
+
+inputs:
+  ui-lib-key:
+    description: The private half of ui-lib's read-only deploy key.
+    required: true
+
+runs:
+  using: composite
+  steps:
+
+    # The private UI library, through its read-only deploy key.
+    - name: Fetch the UI library
+      shell: bash
+      env:
+        UI_LIB_DEPLOY_KEY: ${{ inputs.ui-lib-key }}
+      run: |
+        if [ -z "$UI_LIB_DEPLOY_KEY" ]; then
+          echo "::error::The secret UI_LIB_DEPLOY_KEY is missing."
+          exit 1
+        fi
+        mkdir -p ~/.ssh
+        printf '%s\n' "$UI_LIB_DEPLOY_KEY" > ~/.ssh/ui_lib
+        chmod 600 ~/.ssh/ui_lib
+        ssh-keyscan github.com >> ~/.ssh/known_hosts
+        git config --global url."git@github.com:eeshaai/ui-lib".insteadOf "https://github.com/eeshaai/ui-lib"
+        GIT_SSH_COMMAND="ssh -i ~/.ssh/ui_lib -o IdentitiesOnly=yes" git submodule update --init SubModules/ui-lib
+
+    - uses: actions/setup-node@v5
+      with:
+        node-version: '22'
+        cache: npm
+
+    - name: Install
+      shell: bash
+      run: npm ci
+
+    - name: Build
+      shell: bash
+      run: npm run build

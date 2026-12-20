@@ -1,6 +1,9 @@
 name: CI
 
-# Type check, build, unit tests and browser tests on Windows, macOS and Linux.
+# Three jobs at the same time, and no test runs twice on one system:
+#   windows  type check and unit tests
+#   linux    browser tests, and makes the npm package
+#   macos    browser tests; a failure here does not stop a release yet
 # A push to master that passes is then published to npm as the next minor
 # version. A push that only changes .md files runs nothing and publishes nothing.
 
@@ -24,56 +27,23 @@ concurrency:
 
 jobs:
 
-  checks:
+  # The unit tests run on Windows only: some use Windows paths or need PowerShell.
+  windows:
 
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
-
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
 
     steps:
 
       - uses: actions/checkout@v5
 
-      # Same as today: the private UI library, through its read-only deploy key.
-      - name: Fetch the UI library
-        shell: bash
-        env:
-          UI_LIB_DEPLOY_KEY: ${{ secrets.UI_LIB_DEPLOY_KEY }}
-        run: |
-          if [ -z "$UI_LIB_DEPLOY_KEY" ]; then
-            echo "::error::The secret UI_LIB_DEPLOY_KEY is missing."
-            exit 1
-          fi
-          mkdir -p ~/.ssh
-          printf '%s\n' "$UI_LIB_DEPLOY_KEY" > ~/.ssh/ui_lib
-          chmod 600 ~/.ssh/ui_lib
-          ssh-keyscan github.com >> ~/.ssh/known_hosts
-          git config --global url."git@github.com:eeshaai/ui-lib".insteadOf "https://github.com/eeshaai/ui-lib"
-          GIT_SSH_COMMAND="ssh -i ~/.ssh/ui_lib -o IdentitiesOnly=yes" git submodule update --init SubModules/ui-lib
-
-      - uses: actions/setup-node@v5
+      - uses: ./.github/actions/setup
         with:
-          node-version: '22'
-          cache: npm
-
-      - name: Install
-        run: npm ci
+          ui-lib-key: ${{ secrets.UI_LIB_DEPLOY_KEY }}
 
       - name: Type check
         run: npm run typecheck
 
-      - name: Build
-        run: npm run build
-
-      # On Linux, 30 of about 4,500 unit tests fail today because the tests
-      # use Windows paths (C:\...) or need PowerShell. They are not product
-      # failures. Until those tests are fixed, macOS and Linux unit tests
-      # do not block the run. Remove continue-on-error once they pass.
       - name: Unit tests
-        continue-on-error: ${{ matrix.os != 'windows-latest' }}
         # GitHub's Windows machines give the temp folder as a short path
         # (C:\Users\RUNNER~1\...), but git answers with the long one, so tests
         # that compare paths fail. This folder has only one form.
@@ -82,25 +52,29 @@ jobs:
           TMP: ${{ runner.temp }}
         run: npx vitest run
 
+  linux:
+
+    runs-on: ubuntu-latest
+
+    steps:
+
+      - uses: actions/checkout@v5
+
+      - uses: ./.github/actions/setup
+        with:
+          ui-lib-key: ${{ secrets.UI_LIB_DEPLOY_KEY }}
+
       - name: Browser for the browser tests
         run: npx playwright install --with-deps chromium
 
-      # On Linux, one browser test fails today: the Design toolbar's Play
-      # button drops to a second row (e2e/design.spec.ts). macOS has not been
-      # tried. Until both are fixed, macOS and Linux browser tests do not
-      # block the run. Remove continue-on-error once they pass.
       - name: Browser tests
-        continue-on-error: ${{ matrix.os != 'windows-latest' }}
-        env:
-          TEMP: ${{ runner.temp }}
-          TMP: ${{ runner.temp }}
         run: npx playwright test
 
       - name: Keep the test results
         if: failure()
         uses: actions/upload-artifact@v5
         with:
-          name: test-results-${{ matrix.os }}
+          name: test-results-linux
           path: test-results/
           retention-days: 7
           if-no-files-found: ignore
@@ -109,7 +83,7 @@ jobs:
       # (3.9.0 -> 3.10.0). To choose another one, such as 4.0.0, put it in
       # package.json: a version higher than npm's is used as it is.
       - name: Make the npm package
-        if: matrix.os == 'ubuntu-latest' && github.event_name == 'push'
+        if: github.event_name == 'push'
         shell: bash
         run: |
           published=$(npm view @eeshaai/code version)
@@ -128,20 +102,52 @@ jobs:
           npm pack --pack-destination package
 
       - name: Hand the package to the release job
-        if: matrix.os == 'ubuntu-latest' && github.event_name == 'push'
+        if: github.event_name == 'push'
         uses: actions/upload-artifact@v5
         with:
           name: npm-package
           path: package/*.tgz
           if-no-files-found: error
 
-  # Publishes the package made above. npm trusts this workflow file by its
-  # name (Trusted publishing, in the package's settings on npmjs.com), so there
-  # is no npm token and no one-time code. Renaming ci.yml breaks that. This job
-  # installs nothing, so no other package's code runs while it may publish.
+  # Four browser tests fail on macOS today (e2e/shell.spec.ts, e2e/sdd.spec.ts
+  # and two in e2e/specPage.spec.ts). Once they pass, remove continue-on-error
+  # and add macos to the release job's "needs".
+  macos:
+
+    runs-on: macos-latest
+    continue-on-error: true
+
+    steps:
+
+      - uses: actions/checkout@v5
+
+      - uses: ./.github/actions/setup
+        with:
+          ui-lib-key: ${{ secrets.UI_LIB_DEPLOY_KEY }}
+
+      - name: Browser for the browser tests
+        run: npx playwright install --with-deps chromium
+
+      - name: Browser tests
+        run: npx playwright test
+
+      - name: Keep the test results
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: test-results-macos
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # Publishes the package the linux job made. It does not wait for macOS.
+  # npm trusts this workflow file by its name (Trusted publishing, in the
+  # package's settings on npmjs.com), so there is no npm token and no one-time
+  # code. Renaming ci.yml breaks that. This job installs nothing, so no other
+  # package's code runs while it may publish.
   release:
 
-    needs: checks
+    needs: [windows, linux]
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
 
