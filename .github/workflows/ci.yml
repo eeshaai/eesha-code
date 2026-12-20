@@ -181,7 +181,8 @@ jobs:
         with:
           name: npm-package
 
-      # A re-run after npm already took the version only adds the missing tag.
+      # A re-run after npm already took the version only adds what is missing:
+      # the tag, then the GitHub release.
       - name: Publish to npm and tag the commit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -193,4 +194,26 @@ jobs:
           else
             npm publish "$file"
           fi
-          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$version" -f sha="$GITHUB_SHA"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" > /dev/null 2>&1; then
+            echo "The tag v$version is already there"
+          else
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$version" -f sha="$GITHUB_SHA"
+          fi
+
+      # When docs/releases/<version>.md exists on the released commit, its
+      # text becomes the GitHub release for the tag. A re-run skips it when
+      # the release is already there.
+      - name: GitHub release from the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          file=$(ls ./*.tgz)
+          version=$(tar -xOf "$file" package/package.json | jq -r .version)
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$version" > /dev/null 2>&1; then
+            echo "The GitHub release v$version is already there"
+          elif gh api "repos/$GITHUB_REPOSITORY/contents/docs/releases/$version.md?ref=$GITHUB_SHA" \
+               -H "Accept: application/vnd.github.raw" > notes.md 2> /dev/null; then
+            gh api "repos/$GITHUB_REPOSITORY/releases" -f tag_name="v$version" -f name="Eesha Code $version" -F body=@notes.md
+          else
+            echo "No docs/releases/$version.md, so no GitHub release"
+          fi
