@@ -49,7 +49,7 @@ describe("time_now", () => {
         // Minutes behind UTC, as `Date` reports it, against the printed offset.
         const printed = (sign === "-" ? -1 : 1) * (Number(offsetHours) * 60 + Number(offsetMinutes));
 
-        expect(printed).toBe(-INSTANT.getTimezoneOffset());
+        expect(printed).toBe(0 - INSTANT.getTimezoneOffset());
 
         expect(zone).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone);
         expect(weekday).toBe(INSTANT.toLocaleDateString("en-US", { weekday: "long" }));
