@@ -894,6 +894,12 @@ describe("which memory a runtime uses", () => {
         // The check for something to save comes last, and only where saving is allowed.
         expect(alone.split("\n").at(-1)).toContain("before you end a turn, check the person's message");
         expect(memory.instructions(place, { readOnly: true })).not.toContain("before you end a turn");
+        // What is of no use outside the session is said in both places an agent reads.
+        for (const text of [alone, memory.tools().find(tool => tool.name === "memory_save")!.description]) {
+
+            expect(text).toContain("would a new session, working on something else, do something wrong without it?");
+            expect(text).toContain("Never save what only the task at hand needs");
+        }
 
         const told = (name?: string) => memory.tools(name).filter(tool => tool.description.includes("Claude's own")).map(tool => tool.name);
 
