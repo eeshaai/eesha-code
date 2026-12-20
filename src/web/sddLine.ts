@@ -58,6 +58,14 @@ export interface SpecTold {
     moved(): void;
 }
 
+/** A message that only asks for something the page then draws. Once that page is gone, nobody needs the answer. */
+function onlyAsks(message: unknown): boolean {
+
+    const type = (message as { type?: unknown } | null)?.type;
+
+    return type === "ready" || type === "requestDocument" || type === "requestBaseline" || type === "requestSessionLines";
+}
+
 function same(one: SpecShown | undefined, other: { workspace: string; spec: string; folder?: string }): boolean {
 
     return one !== undefined && one.workspace === other.workspace && one.spec === other.spec && (one.folder ?? "") === (other.folder ?? "");
@@ -217,8 +225,12 @@ class SpecLine {
             return;
         }
 
+        // The page may move to another chat while this waits its turn. It is
+        // still the old page's message, so it never goes out as the new one's.
+        const view = bridge.view;
+
         this.sending = this.sending
-            .then(() => bridge.request(API.sdd, { view: bridge.view, message }))
+            .then(() => view !== bridge.view && onlyAsks(message) ? { problem: undefined } : bridge.request(API.sdd, { view, message }))
             .then(
                 answer => { if (answer.problem) notSent(message, answer.problem); },
                 (error: Error) => notSent(message, `Could not reach the server: ${error.message}`));
