@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import { describeOptions, sessionConfig } from "../providers/CopilotProvider";
 
+/** The start of a full path on this system: C:/ on Windows, / elsewhere. */
+const ROOT = process.platform === "win32" ? "C:/" : "/";
+
 /**
  * What the Copilot provider asks the SDK for. Importing it loads the
  * SDK, but building the options is pure: no client, no CLI.
@@ -11,7 +14,7 @@ import { describeOptions, sessionConfig } from "../providers/CopilotProvider";
  * below the `extra` spread breaks both.
  */
 
-const BASE = { workingDirectory: "C:/repo", env: {} };
+const BASE = { workingDirectory: `${ROOT}repo`, env: {} };
 
 describe("sessionConfig", () => {
 
@@ -83,7 +86,7 @@ describe("sessionConfig", () => {
 
             told.length = 0;
 
-            expect(config.onPermissionRequest?.({ kind: "read", path: "C:/elsewhere/keys.txt" } as never, { sessionId: "s_1" }))
+            expect(config.onPermissionRequest?.({ kind: "read", path: `${ROOT}elsewhere/keys.txt` } as never, { sessionId: "s_1" }))
                 .toMatchObject({ kind: "reject" });
 
             expect(told).toEqual([]);
@@ -98,7 +101,7 @@ describe("sessionConfig", () => {
         it("lets the permission handler approve a path it would otherwise reject", () => {
 
             expect(open().onPermissionRequest?.(
-                { kind: "read", path: "C:/elsewhere/keys.txt" } as never,
+                { kind: "read", path: `${ROOT}elsewhere/keys.txt` } as never,
                 { sessionId: "s_1" }))
                 .toEqual({ kind: "approve-once" });
         });
@@ -106,7 +109,7 @@ describe("sessionConfig", () => {
         it("lets the pre-tool hook through the same path", async () => {
 
             expect(await open().hooks!.onPreToolUse!(
-                { toolName: "read", toolArgs: { path: "C:/elsewhere/keys.txt" } } as never,
+                { toolName: "read", toolArgs: { path: `${ROOT}elsewhere/keys.txt` } } as never,
                 { sessionId: "s_1" }))
                 .toBeUndefined();
         });
@@ -114,7 +117,7 @@ describe("sessionConfig", () => {
         it("changes nothing when it is not set", () => {
 
             const decision = sessionConfig(BASE).onPermissionRequest?.(
-                { kind: "read", path: "C:/elsewhere/keys.txt" } as never,
+                { kind: "read", path: `${ROOT}elsewhere/keys.txt` } as never,
                 { sessionId: "s_1" }) as { kind: string };
 
             expect(decision.kind).toBe("reject");
@@ -145,20 +148,20 @@ describe("sessionConfig", () => {
 
         it("lets a call inside the working directory through", async () => {
 
-            expect(await run(hookOf(), { path: "C:/repo/src/app.ts" })).toBeUndefined();
+            expect(await run(hookOf(), { path: `${ROOT}repo/src/app.ts` })).toBeUndefined();
         });
 
         it("denies a call outside it", async () => {
 
-            const decision = await run(hookOf(), { path: "C:/elsewhere/keys.txt" });
+            const decision = await run(hookOf(), { path: `${ROOT}elsewhere/keys.txt` });
 
             expect(decision?.permissionDecision).toBe("deny");
-            expect(decision?.permissionDecisionReason).toContain("C:/elsewhere/keys.txt");
+            expect(decision?.permissionDecisionReason).toContain(`${ROOT}elsewhere/keys.txt`);
         });
 
         it("reads the same roots the permission handler does", async () => {
 
-            expect(await run(hookOf(["C:/other"]), { path: "C:/other/a.ts" })).toBeUndefined();
+            expect(await run(hookOf([`${ROOT}other`]), { path: `${ROOT}other/a.ts` })).toBeUndefined();
         });
 
         it("keeps its own hook when a task supplies one", async () => {
@@ -166,7 +169,7 @@ describe("sessionConfig", () => {
             const config = sessionConfig({ ...BASE, extra: { hooks: { onPreToolUse: () => undefined } } });
 
             const decision = await config.hooks!.onPreToolUse!(
-                { toolName: "read", toolArgs: { path: "C:/elsewhere/keys.txt" } } as never,
+                { toolName: "read", toolArgs: { path: `${ROOT}elsewhere/keys.txt` } } as never,
                 { sessionId: "s_1" });
 
             expect(decision?.permissionDecision).toBe("deny");
@@ -193,17 +196,17 @@ describe("sessionConfig", () => {
     it("keeps its own directories when a task tries to add more", () => {
 
         const config = sessionConfig(
-            { ...BASE, extra: { additionalDirectories: ["C:/anywhere"] } },
-            ["C:/other"]);
+            { ...BASE, extra: { additionalDirectories: [`${ROOT}anywhere`] } },
+            [`${ROOT}other`]);
 
-        expect(config.additionalDirectories).toEqual(["C:/other"]);
+        expect(config.additionalDirectories).toEqual([`${ROOT}other`]);
     });
 
     it("approves a request that names no path outside the session's directories", () => {
 
         const config = sessionConfig(BASE);
 
-        expect(config.onPermissionRequest?.({ kind: "read", path: "C:/repo/src/app.ts" } as never, { sessionId: "s_1" }))
+        expect(config.onPermissionRequest?.({ kind: "read", path: `${ROOT}repo/src/app.ts` } as never, { sessionId: "s_1" }))
             .toEqual({ kind: "approve-once" });
     });
 
@@ -212,11 +215,11 @@ describe("sessionConfig", () => {
         const config = sessionConfig(BASE);
 
         const decision = config.onPermissionRequest?.(
-            { kind: "read", path: "C:/elsewhere/keys.txt" } as never,
+            { kind: "read", path: `${ROOT}elsewhere/keys.txt` } as never,
             { sessionId: "s_1" }) as { kind: string; feedback?: string };
 
         expect(decision.kind).toBe("reject");
-        expect(decision.feedback).toContain("C:/elsewhere/keys.txt");
+        expect(decision.feedback).toContain(`${ROOT}elsewhere/keys.txt`);
     });
 
     it("rejects a write outside them, which names its file under another key", () => {
@@ -224,7 +227,7 @@ describe("sessionConfig", () => {
         const config = sessionConfig(BASE);
 
         const decision = config.onPermissionRequest?.(
-            { kind: "write", fileName: "C:/elsewhere/keys.txt", diff: "" } as never,
+            { kind: "write", fileName: `${ROOT}elsewhere/keys.txt`, diff: "" } as never,
             { sessionId: "s_1" }) as { kind: string };
 
         expect(decision.kind).toBe("reject");
@@ -232,7 +235,7 @@ describe("sessionConfig", () => {
 
     it("passes the extra directories through", () => {
 
-        expect(sessionConfig(BASE, ["C:/other"]).additionalDirectories).toEqual(["C:/other"]);
+        expect(sessionConfig(BASE, [`${ROOT}other`]).additionalDirectories).toEqual([`${ROOT}other`]);
     });
 
     it("leaves the extra directories unset when none are supplied", () => {
@@ -342,11 +345,11 @@ describe("describeOptions", () => {
 
     it("shows the whole object as sent", () => {
 
-        const printed = describeOptions(sessionConfig({ ...BASE, model: "gpt-5" }, ["C:/other"]));
+        const printed = describeOptions(sessionConfig({ ...BASE, model: "gpt-5" }, [`${ROOT}other`]));
 
         expect(JSON.parse(printed)).toMatchObject({
             model: "gpt-5",
-            additionalDirectories: ["C:/other"],
+            additionalDirectories: [`${ROOT}other`],
             enableConfigDiscovery: true
         });
     });

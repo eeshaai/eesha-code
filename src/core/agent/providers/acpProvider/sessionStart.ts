@@ -252,9 +252,12 @@ export function startTimesLine(steps: readonly (readonly [string, number])[], to
  */
 export function extraFolders(cwd: string, directories: readonly string[], isWindows: boolean = process.platform === "win32"): string[] {
 
+    // Windows paths are read as Windows paths even when this runs elsewhere, as in the tests.
+    const paths = isWindows ? path.win32 : path.posix;
+
     const key = (folder: string) => {
 
-        const resolved = path.resolve(folder);
+        const resolved = paths.resolve(folder);
 
         return isWindows ? resolved.toLowerCase() : resolved;
     };
@@ -264,7 +267,7 @@ export function extraFolders(cwd: string, directories: readonly string[], isWind
 
     for (const folder of directories) {
 
-        if (!folder || !path.isAbsolute(folder) || seen.has(key(folder)))
+        if (!folder || !paths.isAbsolute(folder) || seen.has(key(folder)))
             continue;
 
         seen.add(key(folder));
