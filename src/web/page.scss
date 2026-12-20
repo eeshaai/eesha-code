@@ -600,8 +600,12 @@ body {
 
 // The lists in the head: the page, the version and the screen.
 .eesha-design-pick {
-    flex: 0 1 180px;
+    // Starts at its smallest and takes the free room first, up to its full
+    // width. So on a narrow tab it gets smaller before a button has to drop to
+    // a second row.
+    flex: 1000 1 96px;
     min-width: 96px;
+    max-width: 180px;
 
     .ee-select {
         width: 100%;
@@ -609,7 +613,7 @@ body {
 }
 
 .eesha-design-pick--screen {
-    flex-basis: 112px;
+    max-width: 112px;
 }
 
 // Beside a page that the other version has, when this one does not have it.
