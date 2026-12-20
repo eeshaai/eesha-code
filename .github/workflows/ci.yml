@@ -1,9 +1,9 @@
 name: CI
 
-# Three jobs at the same time, and no test runs twice on one system:
+# Three jobs at the same time:
 #   windows  type check and unit tests
-#   linux    browser tests, and makes the npm package
-#   macos    browser tests; a failure here does not stop a release
+#   linux    unit tests and browser tests, and makes the npm package
+#   macos    unit tests and browser tests; a failure here does not stop a release
 # A push only runs these. A release is started by hand, on master: in GitHub,
 # Actions > CI > Run workflow, with "Publish to npm" ticked, or
 #   gh workflow run CI --ref master -f release=true
@@ -34,7 +34,6 @@ concurrency:
 
 jobs:
 
-  # The unit tests run on Windows only: some use Windows paths or need PowerShell.
   windows:
 
     runs-on: windows-latest
@@ -70,6 +69,9 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           ui-lib-key: ${{ secrets.UI_LIB_DEPLOY_KEY }}
+
+      - name: Unit tests
+        run: npx vitest run
 
       - name: Browser for the browser tests
         run: npx playwright install --with-deps chromium
@@ -130,6 +132,9 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           ui-lib-key: ${{ secrets.UI_LIB_DEPLOY_KEY }}
+
+      - name: Unit tests
+        run: npx vitest run
 
       - name: Browser for the browser tests
         run: npx playwright install --with-deps chromium
