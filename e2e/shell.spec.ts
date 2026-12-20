@@ -64,10 +64,10 @@ test("a shell starts in the folder picked, takes commands, and is still there af
     await page.reload();
     await expect(screen(page)).toContainText("only-here.txt");
 
-    // Ctrl+K and Esc are the shell's while you type in it; Ctrl+J closes the drawer.
-    await page.keyboard.press("Control+k");
+    // Ctrl+K and Esc are the shell's while you type in it; Ctrl+J closes the drawer. On a Mac: Cmd.
+    await page.keyboard.press("ControlOrMeta+k");
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await page.keyboard.press("Control+j");
+    await page.keyboard.press("ControlOrMeta+j");
     await expect(screen(page)).toHaveCount(0);
 
     await page.getByRole("button", { name: "Shell of this session" }).click();

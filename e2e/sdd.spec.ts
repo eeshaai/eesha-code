@@ -176,7 +176,7 @@ test("a spec runs every phase on the fake runtime", async ({ page }) => {
     // A section's key while maximized ends it and shows the panel with
     // that section open - here Files.
     await specTab(page).getByRole("button", { name: "Maximize the editor" }).click();
-    await page.keyboard.press("Control+Shift+E");
+    await page.keyboard.press("ControlOrMeta+Shift+E");
     await expect(reply).toBeVisible();
     await expect(panel).toBeVisible();
     await openSection(page, "Files");
