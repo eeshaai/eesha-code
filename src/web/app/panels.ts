@@ -77,6 +77,9 @@ export function usePanels(chatId: string | undefined, oldSpecLink: unknown, work
     /** The chat's log in the drawer: it opens there, or the drawer closes when it already shows it. */
     const toggleLogs = useCallback(() => setPanelState(now => pickDrawer(now, "logs")), []);
 
+    /** The session's shell in the drawer: the same way. */
+    const toggleShell = useCallback(() => setPanelState(now => pickDrawer(now, "shell")), []);
+
     /** The drawer's Jobs tab: it opens, or the drawer closes when it already shows it. */
     const toggleJobs = useCallback(() => setPanelState(now => pickDrawer(now, "jobs")), []);
 
@@ -101,6 +104,6 @@ export function usePanels(chatId: string | undefined, oldSpecLink: unknown, work
     return {
         navWidth, setNavWidth, panelState, setPanelState, listOpen, setListOpen, visited, setVisited, footerPop, setFooterPop,
         editorHidden, setEditorHidden, besideHidden, setBesideHidden, widths, setWidths, watching,
-        toggleLogs, toggleJobs, watchCommand, showChanges
+        toggleLogs, toggleShell, toggleJobs, watchCommand, showChanges
     };
 }

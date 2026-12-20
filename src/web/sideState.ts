@@ -1,7 +1,7 @@
 /*
  * The page's layout. Left to right: the icon bar, the panel of the view
  * it picked, the editor, and the agent pane on the right. The footer
- * runs under all of them, and the drawer (jobs and logs) opens under the
+ * runs under all of them, and the drawer (jobs, logs and the shell) opens under the
  * editor.
  *
  * Each area has one job:
@@ -34,14 +34,15 @@ export const VIEWS: readonly View[] = ["sessions", "specs", "files", "git", "cha
 
 /**
  * A tab of the drawer under the editor: the jobs and wakeups, the log,
+ * the session's shell,
  * a side chat (shown once the session has one or is making one),
  * and a command picked with Watch in drawer. Run shows only while a
  * command is watched.
  */
-export type DrawerTab = "jobs" | "logs" | "side" | "run";
+export type DrawerTab = "jobs" | "logs" | "shell" | "side" | "run";
 
 /** The tabs a reload opens the drawer on again. Not Run: after a reload nothing is watched. */
-export const DRAWER_TABS: readonly DrawerTab[] = ["jobs", "logs", "side"];
+export const DRAWER_TABS: readonly DrawerTab[] = ["jobs", "logs", "shell", "side"];
 
 /** What of the layout a session keeps for a reload of its browser tab. */
 export interface PanelState {

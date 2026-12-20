@@ -14,8 +14,7 @@
  * point. TypeScript has no such loader, so without this the page
  * entry points fail the typecheck with TS2882.
  *
- * `.css` is declared too. Nothing imports one today, but the loader
- * reads them. No exports, because there is no value to name.
+ * `.css` is declared too: the terminal's own styles (xterm). No exports, because there is no value to name.
  */
 declare module "*.css";
 declare module "*.scss";

@@ -121,6 +121,9 @@ export function chatDeleted(server: EeshaServer, chatId: string): void {
     // Its wakeups go, and its jobs stop.
     server.background.chatGone(chatId);
 
+    // Its shell ends.
+    server.sessionShells.chatGone(chatId);
+
     // Its "This session" answers go with it.
     server.answers.removeChat(chatId);
 

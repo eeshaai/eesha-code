@@ -84,6 +84,9 @@ export interface PageFooterProps {
     /** The Logs item: absent with no session. */
     logs?: { shown: boolean; onClick(): void };
 
+    /** The session's shell - the same way. */
+    shell?: { shown: boolean; onClick(): void };
+
     version: string;
 
     /** How Eesha Code runs: from the npm package, or from source. */
@@ -124,7 +127,7 @@ const BRANCHES_SHOWN = 3;
 
 export default function PageFooter(props: PageFooterProps) {
 
-    const { chat, aliases, folderLabel, repo, chats, chatId, onOpenChat, spec, onOpenSpec, onEditFolders, onOpenGit, git, recent, workspaces, hereKeys, onNote, chatSlot, logs, version, install, building, onUpdate, onBuild, repoUrl, open, onOpen } = props;
+    const { chat, aliases, folderLabel, repo, chats, chatId, onOpenChat, spec, onOpenSpec, onEditFolders, onOpenGit, git, recent, workspaces, hereKeys, onNote, chatSlot, logs, shell, version, install, building, onUpdate, onBuild, repoUrl, open, onOpen } = props;
 
     /** The card being answered from the other sessions popup: its buttons wait. */
     const [answering, setAnswering] = useState<string | undefined>();
@@ -560,6 +563,14 @@ export default function PageFooter(props: PageFooterProps) {
                             <FooterItem label="Logs of this session" title="Logs of this session (Ctrl+Shift+U)" pressed={logs.shown} onClick={logs.onClick}>
                                 <UiIcon name="logs" size="sm" />
                                 <span>Logs</span>
+                            </FooterItem>
+                        )
+                        : null}
+                    {shell
+                        ? (
+                            <FooterItem label="Shell of this session" title="A shell to type your own commands in" pressed={shell.shown} onClick={shell.onClick}>
+                                <UiIcon name="terminal" size="sm" />
+                                <span>Shell</span>
                             </FooterItem>
                         )
                         : null}

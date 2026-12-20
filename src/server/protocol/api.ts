@@ -424,6 +424,25 @@ export const API = {
      */
     runAdmin: "/api/run/admin",
 
+    /**
+     * `{ view }` → `{ shell?: SessionShellView }`. The shell of the
+     * session this tab shows (the drawer's Shell tab), with what it printed
+     * last. What it prints after comes as `eesha.shell` events.
+     */
+    shell: "/api/shell",
+
+    /** `{ view, shell, folder }` → `{ shell: SessionShellView }` or `{ problem }`. Starts the session's shell in one of the session's folders. */
+    shellStart: "/api/shell/start",
+
+    /** `{ view, id, text }` → `{ ok: true }`. What the person typed into it. */
+    shellType: "/api/shell/type",
+
+    /** `{ view, id, cols, rows }` → `{ ok: true }`. Its terminal's new size. */
+    shellSize: "/api/shell/size",
+
+    /** `{ view, id }` → `{ ok: true }`. Ends it and what runs in it. */
+    shellEnd: "/api/shell/end",
+
     /** `{}` → SettingsView. */
     settings: "/api/settings",
 

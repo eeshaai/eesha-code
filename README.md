@@ -110,7 +110,7 @@ The page shows one session at a time. Each area has one job: the left shows wher
    5. Steering - the session's instruction files (`.eesha/system.md`, and `kiro.md` on a Kiro runtime only).
 
    The runtime, model and permission level are in the message box. Context, usage and folders are footer items.
-6. **The footer**, in three parts. Each item opens a small popup above it with the action inside, except jobs and Logs, which open the drawer. One popup is open at a time.
+6. **The footer**, in three parts. Each item opens a small popup above it with the action inside, except jobs, Logs and Shell, which open the drawer. One popup is open at a time.
    1. **Left - where you are.**
       1. **Recent** (a clock, Ctrl+E): the last 5 sessions or specs opened in this browser, newest first. A session that waits for you shows its question in red.
       2. **File explorer** (an open-folder icon): opens File explorer in a new window (3.14).
@@ -124,11 +124,19 @@ The page shows one session at a time. Each area has one job: the left shows wher
       4. **Usage** - one row per turn and a Total row: model calls, tokens in, cached tokens, tokens out and the charge. Cached is the part of "in" read from the prompt cache, which is cheaper. A column no runtime gave a figure for is left out (Kiro gives no cached count, and its call count covers only the main chat's own calls, not its subagents' or its side calls). Money shows only with the `sessionCost` flag on; tokens always show. On the `claude` runtime the popup also shows the account: who is signed in, the plan, and how much of each plan limit is used and when it resets (the same as Claude Code's `/status` and `/usage`). Asking costs no tokens. The last answer is kept in `usage.json`, so a new session shows it at once with its date. The limit rows use an SDK call that Anthropic says may change; if it goes away, only the limit rows go. `claude-cli` cannot ask.
       5. **MCP** - only when a server failed, with Sign in when it needs one.
       6. **Logs** (Ctrl+Shift+U): opens the drawer's Logs tab.
-      7. **The version**: click it to update Eesha Code (3.9). The GitHub mark beside it opens Eesha Code's repository.
+      7. **Shell**: opens the drawer's Shell tab.
+      8. **The version**: click it to update Eesha Code (3.9). The GitHub mark beside it opens Eesha Code's repository.
 7. **The drawer** opens under the editor, or under the agent pane when no editor shows. Ctrl+J opens or closes it. Drag its top edge to change its height. Its tabs:
    1. **Jobs** - the session's background jobs and wakeups (3.12).
    2. **Logs** - every line of the session, including notices and errors the chat leaves out, with its filters.
-   3. **Run** - only while a running command is watched: the drawer button on a running command's row opens it (3.5).
+   3. **Shell** - a shell of the session's own, to type your commands in:
+      1. Pick one of the session's folders and a shell, then press Start. With one folder there is nothing to pick. To use another folder, add it to the session first (Edit folders). On Windows: PowerShell, Command Prompt or Git Bash. On Mac and Linux: the shells found there, your own first.
+      2. It is a real terminal: `cd` stays, programs can ask you questions, Tab completes, Ctrl+C stops a program, and full-screen programs work. Ctrl+C copies when text is selected, and Ctrl+V pastes. While you type in it, every key goes to the shell except Ctrl+J and Ctrl+Shift+U, which still work on the drawer.
+      3. One shell per session. It keeps running when you close the drawer, reload the page or go to another session, and shows again, with its last 400,000 characters, when you come back. It ends when you press **End shell** or type `exit`, when the session is deleted, and when Eesha Code stops, restarts or is updated. Those do not ask first because of a shell.
+      4. The agent does not see it and cannot type into it.
+      5. The environment variables that settings.json keeps away from commands are kept away from it too.
+      6. It needs the npm package `node-pty`, which is installed with Eesha Code. Windows and Mac get it ready-made. On Linux npm builds it, which needs Python, make and a C++ compiler; without them everything else works, and Start says what is missing.
+   4. **Run** - only while a running command is watched: the drawer button on a running command's row opens it (3.5).
 8. **Addresses.** Workspaces and sessions are named in the address:
    1. `/` is the start page.
    2. `/<workspace>` is a workspace's page, for example `/12-login-page`. With a spec open beside it: `/12-login-page?spec=login`.

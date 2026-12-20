@@ -116,6 +116,16 @@ export function shortcutOf(press: KeyPress, mac: boolean): Shortcut | undefined 
     return undefined;
 }
 
+/**
+ * The page's keys that still work while you type in the drawer's shell:
+ * the ones that open and close the drawer. Every other key is the shell's
+ * own - Ctrl+K, Ctrl+P, Ctrl+E and Esc all mean something there.
+ */
+export function worksInShell(shortcut: Shortcut | undefined): boolean {
+
+    return shortcut === "drawer" || shortcut === "logs";
+}
+
 /** Whether a key press types a character: one letter, digit or sign, with no Ctrl, Cmd or Alt. */
 export function typesText(press: KeyPress): boolean {
 
@@ -153,7 +163,7 @@ export function shortcutList(mac: boolean): ShortcutGroup[] {
             rows: [
                 { keys: `${mod}+Shift+E`, does: "Show the Files view in the panel, or hide the panel when it shows it" },
                 { keys: `${mod}+Shift+G`, does: "Show the Git view in the panel, or hide the panel when it shows it (needs a folder)" },
-                { keys: `${mod}+J`, does: "Open or close the drawer under the editor: background jobs and logs" },
+                { keys: `${mod}+J`, does: "Open or close the drawer under the editor: background jobs, logs and the shell" },
                 { keys: `${mod}+Shift+U`, does: "Show or hide the logs in the drawer" },
                 { keys: `${mod}+P`, does: "Find a file in this session's workspace and open it (needs a workspace)" }
             ]

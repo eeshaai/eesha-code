@@ -23,7 +23,10 @@ const sass = require("sass");
  * only the code that drives them:
  *
  *   - the Copilot SDK is compiled into server.js. koffi, which it loads
- *     and which cannot be compiled in, is the package's one dependency;
+ *     and which cannot be compiled in, is the package's one required dependency;
+ *   - node-pty, the real terminal behind the drawer's Shell tab, cannot be
+ *     compiled in either. It is an optional dependency: where npm cannot
+ *     install it, everything else works;
  *   - the Claude Agent SDK is loaded with import() at run time and
  *     cannot be compiled in, so its one code file is copied beside
  *     server.js - see claudeSdkBeside.
@@ -78,7 +81,7 @@ const shared = {
 
 const CLAUDE_SDK = "@anthropic-ai/claude-agent-sdk";
 
-const runtimeDependencies = ["@github/copilot", "koffi", CLAUDE_SDK];
+const runtimeDependencies = ["@github/copilot", "koffi", "node-pty", CLAUDE_SDK];
 
 const claudeSdkFolder = path.join(__dirname, "node_modules", "@anthropic-ai", "claude-agent-sdk");
 

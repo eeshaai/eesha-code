@@ -135,6 +135,13 @@ export type ToPage =
     | { type: "eesha.run"; id: string; text?: string; done?: RunDone }
 
     /**
+     * The session's shell (the drawer's Shell tab) printed `text`, or
+     * ended. `at`: how many characters it had printed before this. Only to
+     * the tab showing the session.
+     */
+    | { type: "eesha.shell"; id: string; at: number; text?: string; ended?: { code: number } }
+
+    /**
      * One message from the spec this tab shows to its SDD editor - the
      * messages in src/shared/sddMessages.ts.
      * Only to the tab showing the spec.
@@ -169,6 +176,32 @@ export interface RunDone {
     stopped?: true;
 
     problem?: string;
+}
+
+/** The session's shell, as a page that opens its Shell tab gets it. */
+export interface SessionShellView {
+
+    /** New on every start. */
+    id: string;
+
+    /** Which shell: "PowerShell". */
+    label: string;
+
+    /** The folder it was started in. */
+    folder: string;
+
+    /** The size of its terminal now. */
+    cols: number;
+    rows: number;
+
+    /** What it printed last. */
+    text: string;
+
+    /** How many characters it has printed since it started, `text` included. */
+    at: number;
+
+    /** It ended. */
+    ended?: { code: number };
 }
 
 /** A shell the Run button can use. */

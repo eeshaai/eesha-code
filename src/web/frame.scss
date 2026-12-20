@@ -271,6 +271,64 @@
     height: 100%;
 }
 
+// The Shell tab: exactly the drawer's height. The line on top stays, and
+// the terminal scrolls on its own.
+.eesha-drawer__shell {
+    height: 100%;
+}
+
+.eesha-shell {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.eesha-shell__head {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px;
+    border-bottom: 1px solid var(--color-border);
+    font-size: var(--font-size-sm);
+}
+
+.eesha-shell__folder {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.eesha-shell__folders {
+    flex: 0 1 420px;
+    min-width: 0;
+}
+
+.eesha-shell__pick {
+    flex: 0 0 180px;
+    width: 180px;
+}
+
+.eesha-shell__end {
+    flex: 0 0 auto;
+    margin-left: auto;
+}
+
+// The terminal takes its font and colours from here (ShellTab.tsx reads them).
+.eesha-shell__screen {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 4px 0 0 8px;
+    overflow: hidden;
+    font-family: var(--font-family-mono);
+    font-size: var(--font-size-sm);
+    color: var(--color-fg);
+    background: var(--color-bg);
+}
+
 .eesha-side {
     flex: 1 1 auto;
     min-height: 0;

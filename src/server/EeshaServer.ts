@@ -17,6 +17,7 @@ import type { ChatSpecLink } from "../shared/chatMessages";
 import { HostServer } from "./ServerChatHost";
 import { FileStore } from "./fileStore";
 import { CommandRuns, findShells, type Shell } from "./commands";
+import { SessionShells } from "./sessionShells";
 import { Connectors } from "./connectors/base/Connectors";
 import { connectorList } from "./connectors/list";
 import { Memory } from "./memory/Memory";
@@ -197,6 +198,15 @@ export class EeshaServer implements HostServer, SddServer {
 
         if (tab)
             send(this, tab, { type: "eesha.run", id, ...part });
+    });
+
+    /** The shell each session has open in its drawer. What it prints goes to the tab showing the session. */
+    readonly sessionShells = new SessionShells((chatId, message) => {
+
+        const tab = liveEntry(this, chatId)?.tab;
+
+        if (tab)
+            send(this, tab, message);
     });
 
     /** The shells on this machine - looked for once, the first time the page asks. */
@@ -388,6 +398,8 @@ export class EeshaServer implements HostServer, SddServer {
         this.memory.store.close();
 
         this.runs.stopAll();
+
+        this.sessionShells.endAll();
 
         this.background.close();
 

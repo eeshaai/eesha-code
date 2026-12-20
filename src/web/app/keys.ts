@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef } from "react";
 import type { ChatInfo, ChatRow, Workspace } from "../../server/protocol";
 import { bridge } from "../bridge";
 import { listOrder } from "../chatGroups";
-import { isMac, shortcutOf, typesText } from "../shortcuts";
+import { isMac, shortcutOf, typesText, worksInShell } from "../shortcuts";
 import { type PanelState, pickDrawer, pickView, type View } from "../sideState";
 
 /*
@@ -96,6 +96,11 @@ export function usePageKeys(p: {
         }
 
         const target = event.target as HTMLElement | null;
+
+        // In the drawer's shell the keys go to the shell.
+        if (target?.closest(".eesha-shell__screen") && !worksInShell(shortcut))
+            return;
+
         const typing = target?.closest("input, textarea, [contenteditable=true]") !== null && target !== null;
 
         // Option+arrows move the cursor by paragraph in a Mac text box.

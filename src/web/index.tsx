@@ -6,6 +6,7 @@ import React, { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 
+import "@xterm/xterm/css/xterm.css";
 import "../view/theme.scss";
 import "./page.scss";
 import "./frame.scss";

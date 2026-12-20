@@ -2190,6 +2190,45 @@ describe("workspaces", () => {
     });
 });
 
+describe("the session's own shell", () => {
+
+    it("does not start outside the session's folders", async () => {
+
+        const [work, other] = [temporaryFolder(), temporaryFolder()];
+
+        saveChat("chat-shell1", [work]);
+
+        await (await events("view-shell-1", "chat-shell1")).next("eesha.hello");
+
+        const shell = process.platform === "win32" ? "cmd" : "sh";
+
+        for (const folder of [other, path.dirname(work), undefined]) {
+
+            const answer = await post("/api/shell/start", { view: "view-shell-1", shell, folder });
+
+            expect(answer.status).toBe(403);
+            expect(JSON.parse(answer.text).problem).toContain("this session's folders");
+        }
+
+        expect(JSON.parse((await post("/api/shell", { view: "view-shell-1" })).text)).toEqual({});
+    });
+
+    it("starts in one of the session's folders, the second one too", async () => {
+
+        const [work, second] = [temporaryFolder(), temporaryFolder()];
+
+        saveChat("chat-shell2", [work, second]);
+
+        await (await events("view-shell-2", "chat-shell2")).next("eesha.hello");
+
+        const answer = await post("/api/shell/start", { view: "view-shell-2", shell: process.platform === "win32" ? "cmd" : "sh", folder: second });
+
+        expect(JSON.parse(answer.text).shell.folder).toBe(second);
+
+        server.sessionShells.chatGone("chat-shell2");
+    });
+});
+
 describe("running a command block", () => {
 
     /** Every `eesha.run` the stream got for one run, once it ended. */

@@ -14,7 +14,7 @@ export function PageFooterBar() {
 
     const {
         lineSpec, sddWorkspace, link, linkPhase, setBesideHidden, setPanelState, branchRepo, setVisited, setGitAsk, chat, settings, aliases,
-        folderLabel, chatOn, chats, chatId, openChat, specsAt, lineTab, openSpecTab, setEditing, setFooterBody, logsShown, toggleLogs,
+        folderLabel, chatOn, chats, chatId, openChat, specsAt, lineTab, openSpecTab, setEditing, setFooterBody, logsShown, toggleLogs, panelState, toggleShell,
         hasFolder, running, recent, workspaces, hereKeys, addToast, version, install, building, setUpdateOpen, buildAndRestart, footerPop, setFooterPop
     } = useApp();
 
@@ -51,7 +51,7 @@ export function PageFooterBar() {
             onOpenChat={openChat}
             {...(footerSpec ? { spec: footerSpec } : {})}
             {...(specsAt && lineTab ? { onOpenSpec: () => openSpecTab(specsAt, lineTab, link?.phase) } : {})}
-            {...(chatOn ? { onEditFolders: () => setEditing(true), chatSlot: setFooterBody, logs: { shown: logsShown, onClick: toggleLogs } } : {})}
+            {...(chatOn ? { onEditFolders: () => setEditing(true), chatSlot: setFooterBody, logs: { shown: logsShown, onClick: toggleLogs }, shell: { shown: panelState.drawer === "shell", onClick: toggleShell } } : {})}
             {...(chatOn && hasFolder ? { onOpenGit: showGit, git: { off: running, onStep: footerStep } } : {})}
             recent={recent}
             workspaces={workspaces}

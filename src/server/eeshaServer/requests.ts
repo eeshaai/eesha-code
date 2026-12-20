@@ -16,6 +16,7 @@ import { workspaceRoutes } from "./workspaceRoutes";
 import { worktreeRoutes } from "./worktreeRoutes";
 import { fileRoutes } from "./fileRoutes";
 import { runRoutes } from "./runRoutes";
+import { shellRoutes } from "./shellRoutes";
 import { sideRoutes } from "./sideRoutes";
 import { git } from "./gitRoutes";
 import { sddApi } from "./sddRoutes";
@@ -265,6 +266,13 @@ export async function api(server: EeshaServer, response: http.ServerResponse, ro
         case API.chatAbout:
         case API.explorerWorkspace:
             return fileRoutes(server, response, route, body);
+
+        case API.shell:
+        case API.shellStart:
+        case API.shellType:
+        case API.shellSize:
+        case API.shellEnd:
+            return shellRoutes(server, response, route, body);
 
         case API.shells:
         case API.machines:
