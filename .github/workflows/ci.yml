@@ -1,6 +1,6 @@
 name: CI
 
-# Type check, build and unit tests, on every push and pull request.
+# Type check, build, unit tests and browser tests on Windows, macOS and Linux.
 
 on:
   push:
@@ -15,7 +15,6 @@ on:
 permissions:
   contents: read
 
-# A newer commit makes an older run pointless, so stop the older one.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -24,28 +23,25 @@ jobs:
 
   checks:
 
-    # Windows, because the code is written and run on Windows first: the
-    # pwsh plugin starts a real PowerShell, and the Copilot CLI is found
-    # through PATHEXT. Switch to ubuntu-latest on a branch if minutes cost
-    # too much, and read what breaks.
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+
+    runs-on: ${{ matrix.os }}
 
     steps:
 
       - uses: actions/checkout@v5
 
-      # The UI library (SubModules/ui-lib) is the private repo
-      # eeshaai/ui-lib. The run's own token cannot read it, so it is
-      # fetched with a read-only deploy key kept in the secret
-      # UI_LIB_DEPLOY_KEY. The build compiles the library from source and
-      # fails without it.
+      # Same as today: the private UI library, through its read-only deploy key.
       - name: Fetch the UI library
         shell: bash
         env:
           UI_LIB_DEPLOY_KEY: ${{ secrets.UI_LIB_DEPLOY_KEY }}
         run: |
           if [ -z "$UI_LIB_DEPLOY_KEY" ]; then
-            echo "::error::The secret UI_LIB_DEPLOY_KEY is missing. Add the private half of eeshaai/ui-lib's read-only deploy key as a repository secret with that name."
+            echo "::error::The secret UI_LIB_DEPLOY_KEY is missing."
             exit 1
           fi
           mkdir -p ~/.ssh
@@ -55,36 +51,44 @@ jobs:
           git config --global url."git@github.com:eeshaai/ui-lib".insteadOf "https://github.com/eeshaai/ui-lib"
           GIT_SSH_COMMAND="ssh -i ~/.ssh/ui_lib -o IdentitiesOnly=yes" git submodule update --init SubModules/ui-lib
 
-      # 22 matches local development. The run store uses node:sqlite,
-      # which needs Node 22.5 or newer.
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
           cache: npm
 
-      # npm ci, not npm install: the lockfile is the input.
       - name: Install
         run: npm ci
 
-      # The server and shared code, then the page.
       - name: Type check
         run: npm run typecheck
 
-      # Before the tests, because the plugin tests start the built
-      # dist/pluginWorker.js as a real child process.
       - name: Build
         run: npm run build
 
+      # On Linux, 30 of about 4,500 unit tests fail today because the tests
+      # use Windows paths (C:\...) or need PowerShell. They are not product
+      # failures. Until those tests are fixed, macOS and Linux unit tests
+      # do not block the run. Remove continue-on-error once they pass.
       - name: Unit tests
-        run: npx vitest run --coverage
+        continue-on-error: ${{ matrix.os != 'windows-latest' }}
+        run: npx vitest run
 
-      # The HTML coverage report, for when a number looks wrong.
-      - name: Keep the coverage report
-        if: always()
-        continue-on-error: true
+      - name: Browser for the browser tests
+        run: npx playwright install --with-deps chromium
+
+      # On Linux, one browser test fails today: the Design toolbar's Play
+      # button drops to a second row (e2e/design.spec.ts). macOS has not been
+      # tried. Until both are fixed, macOS and Linux browser tests do not
+      # block the run. Remove continue-on-error once they pass.
+      - name: Browser tests
+        continue-on-error: ${{ matrix.os != 'windows-latest' }}
+        run: npx playwright test
+
+      - name: Keep the test results
+        if: failure()
         uses: actions/upload-artifact@v5
         with:
-          name: coverage
-          path: coverage/
+          name: test-results-${{ matrix.os }}
+          path: test-results/
           retention-days: 7
           if-no-files-found: ignore
