@@ -57,6 +57,10 @@ export default function ChatView({
     // must stay open across that move.
     const [usageOpen, setUsageOpen] = useState(false);
 
+    // The files attached in the compose box. Held here because a question
+    // card takes the box off the page, and the files must still be there after.
+    const heldFiles = useRef<readonly File[]>([]);
+
     // The Compact button in the meter's panel - see `onCompact`.
     const compact: ContextCompact | undefined = onCompact
         ? { onCompact, busy: running === true, compacting: compacting === true, stale: contextStale(entries) }
@@ -872,6 +876,7 @@ export default function ChatView({
                                     tools={composeTools}
                                     addFiles={composeAddFiles}
                                     onFilesAdded={onComposeFilesAdded}
+                                    heldFiles={heldFiles}
                                     commands={composeCommands}
                                     context={meterContext}
                                     compact={compact}

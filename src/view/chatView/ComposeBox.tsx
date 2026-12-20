@@ -29,7 +29,7 @@ export { PresetMenu } from "./composeBox/PresetMenu";
  * Shift+Enter is a new line; while the agent works an empty box shows Stop
  * and a typed one still sends, so a message can go in mid-turn.
  */
-export function ComposeBox({ onSend, sendOff, placeholder, searchFiles, searchPaths, onStop, draft, onDraftChange, presets, ai, aiInToolbar, capitalNames, refreshModels, levels, tools, addFiles, onFilesAdded, commands, context, compact, openContextFile, status, usage, jump }: {
+export function ComposeBox({ onSend, sendOff, placeholder, searchFiles, searchPaths, onStop, draft, onDraftChange, presets, ai, aiInToolbar, capitalNames, refreshModels, levels, tools, addFiles, onFilesAdded, heldFiles, commands, context, compact, openContextFile, status, usage, jump }: {
     onSend: (text: string, files?: SentFile[], tools?: ToolSelection) => void;
 
     /** See `ChatViewProps.composeSendOff`. */
@@ -71,6 +71,9 @@ export function ComposeBox({ onSend, sendOff, placeholder, searchFiles, searchPa
     /** See `ChatViewProps.composeAddFiles`. */
     addFiles?: readonly { path: string; name?: string }[];
     onFilesAdded?(): void;
+
+    /** The pasted and attached files, kept by the caller while a question card is shown in place of the box. */
+    heldFiles?: React.RefObject<readonly File[]>;
 
     /** See `ChatViewProps.composeCommands`. */
     commands?: readonly RuntimeCommand[];
@@ -168,6 +171,8 @@ export function ComposeBox({ onSend, sendOff, placeholder, searchFiles, searchPa
                 <DraftSync draft={draft} onDraftChange={onDraftChange} />
 
                 {tools && <ToolsSync tools={tools} />}
+
+                {heldFiles && <HeldFilesSync held={heldFiles} />}
 
                 {addFiles?.length ? <AddFilesSync files={addFiles} onAdded={onFilesAdded} /> : null}
 
@@ -345,6 +350,36 @@ export function AddFilesSync({ files, onAdded }: { files: readonly { path: strin
         // A new list is new files; a new callback is not.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [files]);
+
+    return null;
+}
+
+/**
+ * Keeps the box's attached files in the caller's `held` too. A question
+ * card takes the box off the page during a reply, and the files in it would
+ * go with it: they are put back when the box is drawn again.
+ */
+export function HeldFilesSync({ held }: { held: React.RefObject<readonly File[]> }) {
+
+    const { state, actions } = usePromptInputContext();
+
+    const restored = useRef(false);
+
+    useEffect(() => {
+
+        if (!restored.current) {
+
+            restored.current = true;
+
+            // Adding them draws the box again, and this runs with them in it.
+            if (held.current.length)
+                return actions.addFiles([...held.current]);
+        }
+
+        held.current = state.attachments.map(one => one.file);
+
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [state.attachments]);
 
     return null;
 }
