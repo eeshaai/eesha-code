@@ -73,6 +73,10 @@ jobs:
       - name: Unit tests
         run: npx vitest run
 
+      # The built package downloads Claude's Agent SDK from npm on first use.
+      - name: The Claude Agent SDK downloads and loads
+        run: node .github/scripts/claude-sdk-download.js
+
       # Node prints a warning the first time SQLite is loaded; the command hides it.
       - name: The command prints no warning
         shell: bash

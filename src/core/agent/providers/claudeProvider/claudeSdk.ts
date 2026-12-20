@@ -1,5 +1,8 @@
 import type { SDKMessage, createSdkMcpServer, deleteSession, getSessionInfo, query, tool } from "@anthropic-ai/claude-agent-sdk";
 
+import { getLogger } from "../../../logging/logger";
+import { importClaudeSdk } from "./sdkDownload";
+
 /*
  * The Claude agent SDK: loading it, the shapes this code uses from it, and asking it whether a session can resume.
  */
@@ -78,9 +81,8 @@ export const RESUMABLE_RETRIES = 2;
 export const RESUMABLE_RETRY_DELAY_MS = 500;
 
 /**
- * The SDK, loaded on first use. `import()` because the package is
- * ESM-only and this file is bundled as CommonJS. Cached so a second
- * session does not load the module twice.
+ * The SDK, loaded on first use. Cached so a second session does not
+ * load the module twice.
  *
  * The cast is the one place the module's shape is asserted rather than
  * checked: `import()` of a package esbuild leaves external can only be
@@ -91,9 +93,17 @@ export let sdk: Promise<ClaudeSdk> | undefined;
 
 export function loadSdk(): Promise<ClaudeSdk> {
 
-    // eslint-disable-next-line @typescript-eslint/no-implied-eval
-    return sdk ??= (import("@anthropic-ai/claude-agent-sdk") as unknown as Promise<ClaudeSdk>);
+    // In the built package the first load downloads the SDK (see sdkDownload.ts).
+    // A failed load is forgotten, so the next session tries again.
+    return sdk ??= (importClaudeSdk(text => sdkLog.info(text)) as Promise<ClaudeSdk>).catch(error => {
+
+        sdk = undefined;
+
+        throw error;
+    });
 }
+
+const sdkLog = getLogger("ClaudeSdk");
 
 /**
  * The exports this file uses, as `typeof` the real functions so an

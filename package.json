@@ -16,8 +16,6 @@
     "dist/**/*.css",
     "dist/**/*.html",
     "dist/resources/**",
-    "dist/claude-agent-sdk/sdk.mjs",
-    "dist/claude-agent-sdk/LICENSE.md",
     "dist/THIRD-PARTY-NOTICES.md"
   ],
   "scripts": {
