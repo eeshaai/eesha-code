@@ -40,8 +40,8 @@ Also in the box: every turn lists the files it changed with **Undo** and **Keep*
 | System | State |
 | --- | --- |
 | Windows 10 and 11 | Used every day |
-| Linux (Ubuntu 24.04, Debian 12) | Install, server and browser tests pass in containers. The Shell tab needs Python, make and a C++ compiler for `node-pty` |
-| macOS | Not tried yet. Reports welcome |
+| Linux (Ubuntu 24.04, Debian 12) | Unit and browser tests run on every change. The Shell tab needs Python, make and a C++ compiler for `node-pty` |
+| macOS | Browser tests run on every change. Not yet used by a person. Reports welcome |
 
 ## Safety
 

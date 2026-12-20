@@ -4,10 +4,10 @@ Each version of Eesha Code on npm, newest first. A line says what changed for yo
 
 ## 4.0.0
 
-The first stable release. Nothing you use is taken away or works differently from 3.10.0: the major number changes because this is the version made public, now tested on Linux and macOS as well as Windows.
+The first stable release. Nothing you use is taken away or works differently from 3.10.0: the major number changes because this is the version made public, now tested on Linux as well as Windows.
 
 - Every `eesha` command no longer prints Node's "SQLite is an experimental feature" warning before its own output.
-- The unit tests pass on Linux and macOS, and run there on every change, with the browser tests. Before, they ran on Windows only.
+- The unit tests pass on Linux, and run there on every change, with the browser tests. Before, they ran on Windows only. macOS runs the browser tests.
 - A spec's waiting messages no longer go out from the wrong chat.
 - Issues start from a short form: a bug, an install or start problem, or a runtime you want. Each asks for `eesha --version` and `eesha doctor`.
 - Security problems are reported privately on GitHub, not in an issue (CONTRIBUTING.md and SECURITY.md say how).
