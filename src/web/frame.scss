@@ -935,6 +935,11 @@
     display: none;
 }
 
+// The Session explorer's own sessions: only their names, with no heading over them.
+.ee-session-list__group.eesha-group--plain > .ee-session-list__group-head {
+    display: none;
+}
+
 // A spec as an editor tab: the SDD editor takes all of it.
 .eesha-spec-tab {
     flex: 1 1 auto;

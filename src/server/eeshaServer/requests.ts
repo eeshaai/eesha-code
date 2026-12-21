@@ -250,6 +250,7 @@ export async function api(server: EeshaServer, response: http.ServerResponse, ro
 
         case API.files:
         case API.file:
+        case API.fileWatch:
         case API.designPages:
         case API.changeDesign:
         case API.undoDesign:

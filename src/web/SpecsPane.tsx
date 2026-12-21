@@ -6,10 +6,10 @@ import { newSpecAction, useSpecs } from "./ChatList";
 import SideView from "./SideView";
 import { bridge } from "./bridge";
 import { useShownPlace } from "./WorkspacePicker";
-import { type Aliases, folderName } from "./chatGroups";
+import { baseName } from "./chatGroups";
 import { loadPinnedSpecs, savePinnedSpecs } from "./sideState";
 import { SpecTree } from "./specsPane/SpecTree";
-import { openTo, type SpecHere, specsWith, specTree } from "./specsPane/tree";
+import { openTo, RECENT_DAYS, recentSpecs, type SpecHere, specsWith, specTree } from "./specsPane/tree";
 
 /*
  * The Spec explorer: the Specs view of the panel on the left (see sideState.ts): the specs
@@ -27,7 +27,8 @@ import { openTo, type SpecHere, specsWith, specTree } from "./specsPane/tree";
  * the spec session on screen. Moving to another session or stage does not
  * load the page, so the open lines, the search and the scroll stay.
  * The specs are most recent first, or A to Z: the server keeps the choice
- * for each workspace.
+ * for each workspace. Specs with nothing new in the last 28 days are left
+ * out until Load older specs is clicked; a search looks in all of them.
  * A pinned spec is at the top; the pins are per workspace and this
  * browser remembers them.
  *
@@ -46,9 +47,6 @@ export interface SpecsPaneProps {
     /** The workspaces. */
     workspaces: readonly Workspace[];
 
-    /** The names given to folders. */
-    aliases: Aliases;
-
     /** The stage or the session on screen, when it is a spec's. */
     here?: SpecHere;
 
@@ -62,6 +60,9 @@ interface TreeState {
 
     /** What the search box has. */
     word: string;
+
+    /** Load older specs was clicked: the specs older than RECENT_DAYS show too. */
+    older?: boolean;
 }
 
 /** The open lines and the search, by workspace. Kept until the page is loaded again. */
@@ -74,7 +75,7 @@ const SORTS: readonly { sort: SpecSort; label: string }[] = [{ sort: "recent", l
 
 const NOTHING_OPEN: TreeState = { open: new Set(), word: "" };
 
-export default function SpecsPane({ chats, place, workspaces, aliases, here, onNewSpec }: SpecsPaneProps) {
+export default function SpecsPane({ chats, place, workspaces, here, onNewSpec }: SpecsPaneProps) {
 
     // The same workspace the header's picker names.
     const { shownKey, shown } = useShownPlace(chats, workspaces, place);
@@ -95,12 +96,12 @@ export default function SpecsPane({ chats, place, workspaces, aliases, here, onN
 
     // Nothing opened or closed here yet: the lines that lead to the page on screen are open.
     const lead = kept.has(shownKey) ? [] : openTo(lines, here);
-    const { open, word } = kept.get(shownKey) ?? (lead.length ? { open: new Set(lead), word: "" } : NOTHING_OPEN);
+    const { open, word, older: showOlder = false } = kept.get(shownKey) ?? (lead.length ? { open: new Set(lead), word: "" } : NOTHING_OPEN);
 
     useEffect(() => {
 
         if (lead.length)
-            kept.set(shownKey, { open, word });
+            kept.set(shownKey, { open, word, older: showOlder });
     });
 
     const body = useRef<HTMLDivElement>(null);
@@ -124,7 +125,7 @@ export default function SpecsPane({ chats, place, workspaces, aliases, here, onN
 
     const change = (next: Partial<TreeState>): void => {
 
-        kept.set(shownKey, { open, word, ...next });
+        kept.set(shownKey, { open, word, older: showOlder, ...next });
         setRound(now => now + 1);
     };
 
@@ -152,14 +153,17 @@ export default function SpecsPane({ chats, place, workspaces, aliases, here, onN
     // Where New spec makes one: not in an archived workspace, nor in no workspace.
     const specHome = workspace && !workspace.archived ? workspace : undefined;
 
-    const found = specsWith(lines, word);
+    // Old specs wait behind Load older specs. A search looks in all of them.
+    const recent = recentSpecs(lines, Date.now(), here?.spec);
+    const found = specsWith(showOlder || word.trim() ? lines : recent.shown, word);
+    const hidden = showOlder || word.trim() ? 0 : recent.older;
     const unread = (folders ?? []).filter(folder => folder.problem);
 
     const empty = !workspace ? "Specs are kept in a workspace. Pick or add one in the header."
         : workspace.archived ? "This workspace is archived. Unarchive it to see its specs."
             : problem ? `The specs could not be read: ${problem}`
                 : folders === undefined ? "Reading the specs..."
-                    : lines.length ? "No spec has this word in its name."
+                    : lines.length ? (word.trim() ? "No spec has this word in its name." : undefined)
                         : unread.length ? undefined : "No specs here yet.";
 
     return (
@@ -202,11 +206,18 @@ export default function SpecsPane({ chats, place, workspaces, aliases, here, onN
                 )
                 : null}
             {found.length
-                ? <SpecTree lines={found} open={open} onToggle={toggle} onPin={pin} workspace={shownKey} aliases={aliases} here={here} />
+                ? <SpecTree lines={found} open={open} onToggle={toggle} onPin={pin} workspace={shownKey} here={here} />
                 : empty ? <p className="eesha-tree__empty">{empty}</p> : null}
+            {hidden
+                ? (
+                    <button type="button" className="eesha-tree__older" title={`Specs with nothing new in the last ${RECENT_DAYS} days`} onClick={() => change({ older: true })}>
+                        Load older specs ({hidden})
+                    </button>
+                )
+                : null}
             {unread.map(folder => (
                 <p key={folder.folder} className="eesha-tree__empty" title={folder.folder}>
-                    {folderName(folder.folder, aliases)}: the specs could not be read. {folder.problem}
+                    {baseName(folder.folder)}: the specs could not be read. {folder.problem}
                 </p>
             ))}
         </SideView>

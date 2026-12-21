@@ -401,6 +401,19 @@ body {
     .ee-tabs__tab-wrap {
         scroll-margin-right: var(--eesha-tab-buttons);
     }
+
+    // A long name stops at this width and ends in "...". The whole name
+    // is in the tab's hover text.
+    .ee-tabs__tab-wrap > .ee-tabs__tab {
+        max-width: 200px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+}
+
+// A file tab's file view: the box only holds it, so it lays out as before.
+.eesha-file-box {
+    display: contents;
 }
 
 // A Markdown file's Preview: the rendered document, scrolling in the tab.
@@ -654,8 +667,8 @@ body {
     // Starts at its smallest and takes the free room first, up to its full
     // width. So on a narrow tab it gets smaller before a button has to drop to
     // a second row.
-    flex: 1000 1 96px;
-    min-width: 96px;
+    flex: 1000 1 72px;
+    min-width: 72px;
     max-width: 180px;
 
     .ee-select {

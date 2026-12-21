@@ -4,8 +4,10 @@ import MarkdownPreview from "../../view/MarkdownPreview";
 import { readFile } from "./shared";
 
 /**
- * A Markdown file, rendered. Read when it shows, and again on Reload -
- * the same way the File view reads it.
+ * A Markdown file, rendered. Read when it shows, and again when it
+ * changes on disk (`reload` goes up) - the same way the File view reads
+ * it. The old text stays on screen while the new one is read, so the
+ * place scrolled to stays.
  */
 export function PreviewBody({ path, specMode, reload }: { path: string; specMode: boolean; reload: number }) {
 

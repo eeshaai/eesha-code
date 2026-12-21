@@ -131,6 +131,9 @@ export type ToPage =
     /** A file changed in a repository the git panel shows: the panel reads it again. Only while the panel is open. */
     | { type: "eesha.gitChanged"; root: string }
 
+    /** A file open in the tab's editor area changed on disk: its tab reads it again. Only for the files the tab asked to watch (API.fileWatch). */
+    | { type: "eesha.fileChanged"; path: string }
+
     /**
      * A command started from a Run button printed `text`, or ended
      * (`done`). Only to the tab that started it.

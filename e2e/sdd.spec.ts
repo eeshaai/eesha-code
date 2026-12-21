@@ -109,19 +109,10 @@ test("a spec runs every phase on the fake runtime", async ({ page }) => {
     await expect(doc.getByRole("heading", { name: /Requirement 1: Sample behaviour/ })).toBeVisible();
     await page.screenshot({ path: test.info().outputPath("requirements.png") });
 
-    // Full screen: the document covers the page, and the same button ends it.
-    const panel1 = page.locator(".phase-panel");
-
-    await editor(page).getByRole("button", { name: "Full screen" }).click();
-    await expect.poll(() => page.evaluate(() => document.fullscreenElement !== null)).toBe(true);
-    await expect.poll(() => panel1.evaluate(el => {
-        const box = el.getBoundingClientRect();
-        return [box.left, box.top, box.width - window.innerWidth, box.height - window.innerHeight];
-    })).toEqual([0, 0, 0, 0]);
-    await page.screenshot({ path: test.info().outputPath("full-screen.png") });
-    await page.getByRole("button", { name: "Leave full screen" }).click();
-    await expect.poll(() => page.evaluate(() => document.fullscreenElement !== null)).toBe(false);
-    await expect(panel1).not.toHaveClass(/phase-panel--full/);
+    // The footer has no Full screen, text size or Reload: the file is read again when it changes.
+    await expect(editor(page).getByRole("button", { name: "Full screen" })).toHaveCount(0);
+    await expect(editor(page).getByRole("button", { name: "Reload" })).toHaveCount(0);
+    await expect(editor(page).getByRole("button", { name: "Bigger text" })).toHaveCount(0);
 
     const requirements = fs.readFileSync(path.join(specFolder("greeting"), "requirements.md"), "utf8");
 

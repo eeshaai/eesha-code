@@ -1,13 +1,13 @@
 import React from "react";
 import { Button, UiIcon } from "../../../view/ui";
-import { OutlineList, TYPE_SCALES, Icon } from "../runViewHelpers";
+import { OutlineList, Icon } from "../runViewHelpers";
 import type { useDocRenderers } from "./renderers";
 import type { useDocHeader } from "./header";
 
 /** The controls of the document and the prompt: the editor, the reading tools and the prompt's outline. */
-export function useDocTools(p: Pick<ReturnType<typeof useDocRenderers>, "artifact" | "editing" | "changedBlocks" | "diffing" | "setDiffing" | "dirty" | "setEditing" | "discardDraft" | "saveDocument" | "draft" | "typeStep" | "setTypeStep" | "typeScale" | "notesOpen" | "openNotes" | "setNotesOpen" | "requestDocument" | "full" | "setFull" | "promptPath" | "promptDirty" | "promptEditing" | "setPromptEditing" | "discardPrompt" | "savePrompt" | "outlineOpen" | "promptOutlineBodyRef" | "promptOutline" | "promptSection" | "closedIn" | "toggleOutlineItem" | "goToPromptLine"> & Pick<ReturnType<typeof useDocHeader>, "outlineToggle" | "pathLine">) {
+export function useDocTools(p: Pick<ReturnType<typeof useDocRenderers>, "artifact" | "editing" | "changedBlocks" | "diffing" | "setDiffing" | "dirty" | "setEditing" | "discardDraft" | "saveDocument" | "draft" | "notesOpen" | "openNotes" | "setNotesOpen" | "promptPath" | "promptDirty" | "promptEditing" | "setPromptEditing" | "discardPrompt" | "savePrompt" | "outlineOpen" | "promptOutlineBodyRef" | "promptOutline" | "promptSection" | "closedIn" | "toggleOutlineItem" | "goToPromptLine"> & Pick<ReturnType<typeof useDocHeader>, "outlineToggle" | "pathLine">) {
 
-    const { artifact, editing, changedBlocks, diffing, setDiffing, dirty, setEditing, discardDraft, saveDocument, draft, typeStep, setTypeStep, typeScale, notesOpen, openNotes, setNotesOpen, requestDocument, full, setFull, outlineToggle, pathLine, promptPath, promptDirty, promptEditing, setPromptEditing, discardPrompt, savePrompt, outlineOpen, promptOutlineBodyRef, promptOutline, promptSection, closedIn, toggleOutlineItem, goToPromptLine } = p;
+    const { artifact, editing, changedBlocks, diffing, setDiffing, dirty, setEditing, discardDraft, saveDocument, draft, notesOpen, openNotes, setNotesOpen, outlineToggle, pathLine, promptPath, promptDirty, promptEditing, setPromptEditing, discardPrompt, savePrompt, outlineOpen, promptOutlineBodyRef, promptOutline, promptSection, closedIn, toggleOutlineItem, goToPromptLine } = p;
 
     /**
      * The document's own controls - the editor and the reading tools.
@@ -15,8 +15,7 @@ export function useDocTools(p: Pick<ReturnType<typeof useDocRenderers>, "artifac
      * In the footer's left part while the Doc tab is open, between the
      * outline's switch and the file name (see `docInfo`): they act on
      * what that tab is showing, and have no business being on screen
-     * while another tab is open. Full screen keeps the footer, so they stay
-     * in the same place there too.
+     * while another tab is open.
      */
     const docTools = artifact === undefined ? undefined : (
         <>
@@ -94,46 +93,11 @@ export function useDocTools(p: Pick<ReturnType<typeof useDocRenderers>, "artifac
                 </>
             )}
 
-            {/* The reading tools. Icons rather than words: these are
-                things you reach for while reading rather than things
-                you decide to do. Away while the editor is open - there
-                is nothing to read at a size or leave a note on. */}
+            {/* The review notes. Away while the editor is open - there
+                is nothing to leave a note on. The file is read again by
+                itself when it changes on disk, so there is no Reload. */}
             {!editing && (
                 <>
-                    <Button
-                        fill="ghost"
-                        size="icon"
-                        className="sdd-doc__toggle"
-                        disabled={typeStep === 0}
-                        aria-label="Smaller text"
-                        title="Read the document smaller"
-                        onClick={() => setTypeStep(step => Math.max(0, step - 1))}>
-                        <span className="sdd-doc__type-a sdd-doc__type-a--small" aria-hidden="true">A</span>
-                    </Button>
-
-                    <Button
-                        fill="ghost"
-                        size="icon"
-                        className={"sdd-doc__toggle" + (typeScale !== 1 ? " sdd-doc__toggle--on" : "")}
-                        aria-label={typeScale === 1 ? "Text size" : "Reset text size"}
-                        title={typeScale === 1
-                            ? "The default size"
-                            : "Back to the default size"}
-                        onClick={() => setTypeStep(TYPE_SCALES.indexOf(1))}>
-                        <span className="sdd-doc__count">{Math.round(typeScale * 100)}%</span>
-                    </Button>
-
-                    <Button
-                        fill="ghost"
-                        size="icon"
-                        className="sdd-doc__toggle"
-                        disabled={typeStep === TYPE_SCALES.length - 1}
-                        aria-label="Bigger text"
-                        title="Read the document bigger"
-                        onClick={() => setTypeStep(step => Math.min(TYPE_SCALES.length - 1, step + 1))}>
-                        <span className="sdd-doc__type-a sdd-doc__type-a--big" aria-hidden="true">A</span>
-                    </Button>
-
                     <Button
                         fill="ghost"
                         size="icon"
@@ -160,35 +124,6 @@ export function useDocTools(p: Pick<ReturnType<typeof useDocRenderers>, "artifac
                         )}
                     </Button>
 
-                    {/* Read the file again. The panel is not the only thing
-                        that writes these documents, and nothing on disk
-                        tells the page it changed. Off while a draft is
-                        unsaved: the body renders the draft, so re-reading
-                        would change nothing on screen and look broken. */}
-                    <Button
-                        fill="ghost"
-                        size="icon"
-                        className="sdd-doc__toggle"
-                        disabled={dirty}
-                        aria-label="Reload"
-                        title={dirty
-                            ? "Save or discard your changes first - a reload would not show them"
-                            : "Read the document from disk again"}
-                        onClick={() => requestDocument(artifact)}>
-                        <Icon name="reload" />
-                    </Button>
-
-                    <Button
-                        fill="ghost"
-                        size="icon"
-                        className={"sdd-doc__toggle" + (full ? " sdd-doc__toggle--on" : "")}
-                        aria-label={full ? "Leave full screen" : "Full screen"}
-                        title={full
-                            ? "Leave full screen - Escape does it too"
-                            : "The document fills the whole screen"}
-                        onClick={() => setFull(!full)}>
-                        <Icon name={full ? "exit" : "full"} />
-                    </Button>
                 </>
             )}
         </>
@@ -208,13 +143,9 @@ export function useDocTools(p: Pick<ReturnType<typeof useDocRenderers>, "artifac
     );
 
     /**
-     * The prompt's own controls - the document's set, minus the review
-     * layer.
-     *
-     * Same buttons, same order, same icons as `docTools`, so moving
-     * between the two tabs does not move the reader's hand. What is not
-     * here is Notes: a note is written to be handed back to the phase
-     * that produced the document, and nothing rewrites a prompt.
+     * The prompt's own controls: Edit, then Cancel and Save, as on the
+     * document. No Notes: a note is written to be handed back to the
+     * phase that produced the document, and nothing rewrites a prompt.
      */
     const promptTools = promptPath === undefined ? undefined : (
         <>
@@ -257,68 +188,6 @@ export function useDocTools(p: Pick<ReturnType<typeof useDocRenderers>, "artifac
                 </>
             )}
 
-            {!promptEditing && (
-                <>
-                    <Button
-                        fill="ghost"
-                        size="icon"
-                        className="sdd-doc__toggle"
-                        disabled={typeStep === 0}
-                        aria-label="Smaller text"
-                        title="Read the prompt smaller"
-                        onClick={() => setTypeStep(step => Math.max(0, step - 1))}>
-                        <span className="sdd-doc__type-a sdd-doc__type-a--small" aria-hidden="true">A</span>
-                    </Button>
-
-                    <Button
-                        fill="ghost"
-                        size="icon"
-                        className={"sdd-doc__toggle" + (typeScale !== 1 ? " sdd-doc__toggle--on" : "")}
-                        aria-label={typeScale === 1 ? "Text size" : "Reset text size"}
-                        title={typeScale === 1
-                            ? "The default size"
-                            : "Back to the default size"}
-                        onClick={() => setTypeStep(TYPE_SCALES.indexOf(1))}>
-                        <span className="sdd-doc__count">{Math.round(typeScale * 100)}%</span>
-                    </Button>
-
-                    <Button
-                        fill="ghost"
-                        size="icon"
-                        className="sdd-doc__toggle"
-                        disabled={typeStep === TYPE_SCALES.length - 1}
-                        aria-label="Bigger text"
-                        title="Read the prompt bigger"
-                        onClick={() => setTypeStep(step => Math.min(TYPE_SCALES.length - 1, step + 1))}>
-                        <span className="sdd-doc__type-a sdd-doc__type-a--big" aria-hidden="true">A</span>
-                    </Button>
-
-                    <Button
-                        fill="ghost"
-                        size="icon"
-                        className="sdd-doc__toggle"
-                        disabled={promptDirty}
-                        aria-label="Reload"
-                        title={promptDirty
-                            ? "Save or discard your changes first - a reload would not show them"
-                            : "Read the prompt from disk again"}
-                        onClick={() => requestDocument(promptPath)}>
-                        <Icon name="reload" />
-                    </Button>
-
-                    <Button
-                        fill="ghost"
-                        size="icon"
-                        className={"sdd-doc__toggle" + (full ? " sdd-doc__toggle--on" : "")}
-                        aria-label={full ? "Leave full screen" : "Full screen"}
-                        title={full
-                            ? "Leave full screen - Escape does it too"
-                            : "The prompt fills the whole screen"}
-                        onClick={() => setFull(!full)}>
-                        <Icon name={full ? "exit" : "full"} />
-                    </Button>
-                </>
-            )}
         </>
     );
 

@@ -50,8 +50,8 @@ export function useDocParts(ctx: RunState & ImplementState & DocEditing) {
         setOutlineOpen
     });
     const { docTools, docInfo, promptTools, promptOutlineRail } = useDocTools({
-        artifact, editing, changedBlocks, diffing, setDiffing, dirty, setEditing, discardDraft, saveDocument, draft, typeStep,
-        setTypeStep, typeScale, notesOpen, openNotes, setNotesOpen, requestDocument, full, setFull, outlineToggle, pathLine, promptPath,
+        artifact, editing, changedBlocks, diffing, setDiffing, dirty, setEditing, discardDraft, saveDocument, draft,
+        notesOpen, openNotes, setNotesOpen, outlineToggle, pathLine, promptPath,
         promptDirty, promptEditing, setPromptEditing, discardPrompt, savePrompt, outlineOpen, promptOutlineBodyRef, promptOutline,
         promptSection, closedIn, toggleOutlineItem, goToPromptLine
     });

@@ -200,3 +200,19 @@ export function specsWith<T extends TreeChat>(lines: readonly SpecLine<T>[], wor
 
     return lines.filter(line => line.name.toLowerCase().includes(wanted));
 }
+
+/** Specs older than this are left out of the tree until Load older specs is clicked. */
+export const RECENT_DAYS = 28;
+
+/**
+ * The specs to show before Load older specs: those with something new in
+ * the last `RECENT_DAYS` days, the pinned ones, the one on screen, and
+ * any whose age is not known. `older`: how many are left out.
+ */
+export function recentSpecs<T extends TreeChat>(lines: readonly SpecLine<T>[], now: number, onScreen?: string): { shown: SpecLine<T>[]; older: number } {
+
+    const since = now - RECENT_DAYS * 24 * 60 * 60 * 1000;
+    const shown = lines.filter(line => line.pinned || line.name === onScreen || !line.at || line.at >= since);
+
+    return { shown, older: lines.length - shown.length };
+}

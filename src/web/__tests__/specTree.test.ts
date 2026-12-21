@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ChatRow, SpecPhaseView, SpecTreeRow } from "../../server/protocol";
 import type { ListedFolder } from "../sideViewFacts";
-import { chatsInTree, openTo, specsWith, specTree } from "../specsPane/tree";
+import { chatsInTree, openTo, recentSpecs, specsWith, specTree } from "../specsPane/tree";
 
 /*
  * The tree of the Specs view: spec name > repos > stages > sessions.
@@ -138,5 +138,38 @@ describe("the spec tree", () => {
         expect(specsWith(lines, " check ").map(line => line.name)).toEqual(["Checkout-v2"]);
         expect(specsWith(lines, "").length).toBe(2);
         expect(specsWith(lines, "zzz")).toEqual([]);
+    });
+});
+
+describe("specs older than 28 days", () => {
+
+    const DAY = 24 * 60 * 60 * 1000;
+    const NOW = 100 * DAY;
+
+    const lines = specTree([folder(WEB, [
+        row("fresh", { modified: NOW - 2 * DAY }),
+        row("old", { modified: NOW - 40 * DAY }),
+        row("old-pinned", { modified: NOW - 40 * DAY }),
+        row("no-date")
+    ], true)], [], "ws", ["old-pinned"], "alpha");
+
+    it("leaves out the old ones, but not a pinned one or one with no date", () => {
+
+        const { shown, older } = recentSpecs(lines, NOW);
+
+        expect(shown.map(line => line.name).sort()).toEqual(["fresh", "no-date", "old-pinned"]);
+        expect(older).toBe(1);
+    });
+
+    it("keeps the spec on screen however old it is", () => {
+
+        expect(recentSpecs(lines, NOW, "old").older).toBe(0);
+    });
+
+    it("counts a session's newer message as something new in the spec", () => {
+
+        const withChat = specTree([folder(WEB, [row("old", { modified: NOW - 40 * DAY })], true)], [chat("c1", NOW - DAY, "old", "design")], "ws", [], "alpha");
+
+        expect(recentSpecs(withChat, NOW).older).toBe(0);
     });
 });

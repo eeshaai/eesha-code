@@ -309,4 +309,21 @@
         padding: var(--spacing-sm) var(--spacing-lg);
         font-size: var(--font-size-sm);
     }
+
+    // Under the tree: shows the specs older than 28 days too.
+    &__older {
+        display: block;
+        margin: var(--spacing-sm) var(--spacing-lg);
+        padding: 0;
+        border: 0;
+        background: none;
+        color: var(--color-primary-text);
+        font: inherit;
+        font-size: var(--font-size-sm);
+        cursor: pointer;
+
+        &:hover {
+            text-decoration: underline;
+        }
+    }
 }

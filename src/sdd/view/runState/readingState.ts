@@ -116,6 +116,18 @@ export function useReadingState(p: Pick<ReturnType<typeof useShownPhase>, "artif
 
     const jumps = useRef(0);
 
+    // A tab of the same spec brought to the front draws in the same view,
+    // with only its stage changed, so the place left for it is taken here
+    // too, not only when the view is first drawn.
+    useEffect(() => {
+
+        const left = takeJump(page.phase);
+
+        if (left)
+            setJump(left);
+
+    }, [page.phase]);
+
     /** Shows a place in a document of this spec. Another stage's document has a tab of its own, which takes the jump when it draws. */
     const goTo = (next: SpecJump) => {
 

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button, EditorTabs, UiIcon } from "../view/ui";
 import { API, type PromptRequest } from "../server/protocol";
 import { bridge } from "./bridge";
+import { useFileWatch } from "./fileWatch";
 import { PromptDialog } from "./Dialogs";
 import { useEditorSide } from "./editorSide";
 import type { TabsState } from "./editorTabs";
@@ -73,6 +74,9 @@ export default function EditorArea({ state, emptyText, help, running, onShow, on
 
     // A question a tab asks before a step that loses work: Revert block, Discard.
     const [asking, setAsking] = useState<{ prompt: PromptRequest; run(): void }>();
+
+    // The open files are watched: one that changes on disk is read again in its tab.
+    useFileWatch(state.tabs.flatMap(tab => tab.what.kind === "file" ? [tab.what.path] : []));
 
     // The tab in front is always in view, also when the row has more tabs than fit.
     const row = useRef<HTMLDivElement>(null);

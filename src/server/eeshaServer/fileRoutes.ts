@@ -10,6 +10,7 @@ import { openInApp, showFileInFolder } from "../serverChatHost/files";
 import { chatAboutPlace, repoRootOf } from "../chatAbout";
 import { explorerFile, explorerFiles } from "../explorer";
 import { checkExplorerState, EXPLORER_STATE_KEY, explorerStateNow, SESSION_TABS_KEY, sessionTabsIn, withSessionTabs } from "../explorerState";
+import { FileWatch } from "../fileWatch";
 import { eeshaHome } from "../paths";
 import { API, type Workspace, workspaceKey } from "../protocol";
 import { placeRoots } from "../sddSpecs";
@@ -17,7 +18,7 @@ import { isChatId, rememberFolders } from "../sessions";
 import { archiveWorkspace, newWorkspaceId, readWorkspaces, saveWorkspace } from "../workspaces";
 import { readServerSettings } from "../settings";
 import type { EeshaServer } from "../EeshaServer";
-import { tabOf, viewScope } from "./tabChats";
+import { send, tabOf, viewScope } from "./tabChats";
 import { sendJson } from "./replies";
 
 /*
@@ -90,28 +91,38 @@ export async function fileRoutes(server: EeshaServer, response: http.ServerRespo
 
         case API.file: {
 
-            const entry = tabOf(server, body.view)?.chat;
+            const shown = shownFiles(server, body);
 
-            // A tab showing a spec: the files inside its workspace.
-            const spec = !entry && typeof body.view === "string" ? server.sdd.shownIn(body.view) : undefined;
-
-            if (spec)
-                return sendFile(response, body, "workspace", file => placeRoots(spec.place).some(folder => isInside(folder, file)));
-
-            // A workspace page with no session: the files inside its folders.
-            const scope = !entry ? viewScope(server, tabOf(server, body.view), body) : undefined;
-
-            if (scope)
-                return sendFile(response, body, "workspace", file => scope.folders.some(folder => isInside(folder, file)));
-
-            if (!entry)
+            if (!shown)
                 return sendJson(response, 409, { problem: "This tab shows no session - reload the page." });
 
-            // The files inside the chat's folders, and a steering file or
-            // CLAUDE.md the context window lists and this chat was already
-            // shown, wherever it is.
-            return sendFile(response, body, "session's workspace", file =>
-                entry.host.mayShow(file) || entry.host.folders().some(folder => isInside(folder, file)));
+            return sendFile(response, body, shown.where, shown.inside);
+        }
+
+        case API.fileWatch: {
+
+            const tab = tabOf(server, body.view);
+            const shown = shownFiles(server, body);
+
+            if (!tab || !shown)
+                return sendJson(response, 409, { problem: "This tab shows no session - reload the page." });
+
+            // Only full paths this tab may read. A file opened anyway from outside is not watched.
+            const paths = Array.isArray(body.paths) ? body.paths.filter((one): one is string => typeof one === "string" && path.isAbsolute(one)) : [];
+            const files = paths.filter(one => isInside(eeshaHome(), path.resolve(one)) || shown.inside(path.resolve(one)));
+
+            if (!files.length) {
+
+                tab.fileWatch?.close();
+                tab.fileWatch = undefined;
+
+            } else {
+
+                tab.fileWatch ??= new FileWatch(file => send(server, tab, { type: "eesha.fileChanged", path: file }));
+                tab.fileWatch.set(files.map(one => path.resolve(one)));
+            }
+
+            return sendJson(response, 200, { ok: true });
         }
 
         case API.designPages:
@@ -255,6 +266,35 @@ export async function fileRoutes(server: EeshaServer, response: http.ServerRespo
  * cannot show at all is not asked about: nothing of it is sent. Only the
  * person's own page gets here, never the agent.
  */
+/**
+ * Which files the tab may read, and what to call that place when one is
+ * outside it. Nothing: the tab shows no session, spec or workspace.
+ */
+function shownFiles(server: EeshaServer, body: Record<string, unknown>): { where: string; inside(file: string): boolean } | undefined {
+
+    const entry = tabOf(server, body.view)?.chat;
+
+    // A tab showing a spec: the files inside its workspace.
+    const spec = !entry && typeof body.view === "string" ? server.sdd.shownIn(body.view) : undefined;
+
+    if (spec)
+        return { where: "workspace", inside: file => placeRoots(spec.place).some(folder => isInside(folder, file)) };
+
+    // A workspace page with no session: the files inside its folders.
+    const scope = !entry ? viewScope(server, tabOf(server, body.view), body) : undefined;
+
+    if (scope)
+        return { where: "workspace", inside: file => scope.folders.some(folder => isInside(folder, file)) };
+
+    if (!entry)
+        return undefined;
+
+    // The files inside the chat's folders, and a steering file or
+    // CLAUDE.md the context window lists and this chat was already
+    // shown, wherever it is.
+    return { where: "session's workspace", inside: file => entry.host.mayShow(file) || entry.host.folders().some(folder => isInside(folder, file)) };
+}
+
 function sendFile(response: http.ServerResponse, body: Record<string, unknown>, where: string, inside: (file: string) => boolean): void {
 
     if (typeof body.path !== "string" || !path.isAbsolute(body.path))

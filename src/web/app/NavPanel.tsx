@@ -75,7 +75,6 @@ export function NavPanel() {
                                     chats={chats}
                                     place={herePlace}
                                     workspaces={workspaces}
-                                    aliases={aliases}
                                     here={here}
                                     onNewSpec={workspace => setNewSpecIn({ place: sddPlace(workspace) })} />
                             </div>

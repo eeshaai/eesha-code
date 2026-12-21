@@ -264,6 +264,8 @@ export const API = {
     files: "/api/files",
     /** `{ view, path }` → `{ text }` or `{ problem }`. One file's text for a file tab. Outside the chat's folders or large: `outside` or `large` too, until `openOutside` or `openLarge` is sent. */
     file: "/api/file",
+    /** `{ view, paths }` → `{ ok: true }`. The tab gets `eesha.fileChanged` when one of these files (full paths it may read) changes on disk. An empty list stops the watch. */
+    fileWatch: "/api/file/watch",
     /** A GET, for a design's frame: `?path=` the design's full path, and `version=` the number of an older version. Its page, under rules of its own - see DESIGN_POLICY in artifacts.ts. */
     design: "/api/design",
     /** `{ path }` → `{ pages, parts, versions }`: every design beside this one, in order, each a `DesignPage`, and how often each component of their design system is used, each a `PartUse`, and each `DesignVersion` there is. */

@@ -37,8 +37,10 @@ export function usePanels(chatId: string | undefined, oldSpecLink: unknown, work
     const [panelState, setPanelState] = useState<PanelState>(() => {
 
         const own = keptPanels ?? (ofSpec ? { ...PANEL_ON_LOAD, view: "specs" as const } : PANEL_ON_LOAD);
+        const start = cameFrom ? { ...own, open: cameFrom.state.open, view: cameFrom.state.view } : own;
 
-        return cameFrom ? { ...own, open: cameFrom.state.open, view: cameFrom.state.view } : own;
+        // A spec's session is listed in the Specs view only, so its page never starts on the Sessions view, a reload included.
+        return ofSpec && start.view === "sessions" ? { ...start, view: "specs" } : start;
     });
 
     useEffect(() => keepPanel(panelState, navWidth, ofSpec), [panelState, navWidth, ofSpec]);

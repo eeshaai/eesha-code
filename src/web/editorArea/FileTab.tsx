@@ -16,6 +16,7 @@ import { useWordWrap } from "../wordWrap";
 import { gitLabels, readFile, useGitDiff, type TabHelp } from "./shared";
 import { PathLine } from "./PathLine";
 import { PreviewBody } from "./PreviewBody";
+import { useFileChanged } from "../fileWatch";
 
 export const copy = (text: string) => void navigator.clipboard?.writeText(text);
 
@@ -51,7 +52,18 @@ export function FileTab({ path, help }: { path: string; help: TabHelp }) {
     const markdown = isMarkdownPath(path);
     const specFolder = isSpecPath(path);
     const [specMode, setSpecMode] = useState(specFolder);
+
+    // Read again when it changes on disk (useFileWatch in EditorArea.tsx): the preview, and the file where it was scrolled to.
     const [reload, setReload] = useState(0);
+    const fileBox = useRef<HTMLDivElement>(null);
+    const keepScroll = useRef<number | undefined>(undefined);
+
+    useFileChanged(path, () => {
+
+        keepScroll.current = fileBox.current?.querySelector(".ee-file-viewer__body")?.scrollTop;
+        setReload(value => value + 1);
+        setFileRound(value => value + 1);
+    });
 
     // Git's change for this file: its changed lines, and the Git changes view.
     const ask = useMemo<GitDiffAsk | undefined>(
@@ -97,6 +109,21 @@ export function FileTab({ path, help }: { path: string; help: TabHelp }) {
         const text = await readOrAsk(file);
 
         setFileText(text);
+
+        // Read again after a change on disk: back to where it was scrolled, once the lines are drawn.
+        const top = keepScroll.current;
+
+        if (top !== undefined) {
+
+            keepScroll.current = undefined;
+            requestAnimationFrame(() => requestAnimationFrame(() => {
+
+                const body = fileBox.current?.querySelector(".ee-file-viewer__body");
+
+                if (body)
+                    body.scrollTop = top;
+            }));
+        }
 
         return text;
     }, [readOrAsk]);
@@ -265,7 +292,6 @@ export function FileTab({ path, help }: { path: string; help: TabHelp }) {
                                                 onClick={() => setSpecMode(on => !on)} />
                                         )
                                         : null}
-                                    <EditorIconButton icon="refresh" label="Read the file again" onClick={() => setReload(value => value + 1)} />
                                 </>
                             )
                             : (
@@ -289,6 +315,7 @@ export function FileTab({ path, help }: { path: string; help: TabHelp }) {
 
             {mode === "file" && !question
                 ? (
+                    <div ref={fileBox} className="eesha-file-box">
                     <EditorFile
                         key={fileRound}
                         path={path}
@@ -307,6 +334,7 @@ export function FileTab({ path, help }: { path: string; help: TabHelp }) {
                         onWrap={setWrap}
                         onAddSelection={picked => help.onAddLines(path, picked)}
                         addSelectionLabel={(start, end) => start === end ? `Add line ${start} to context` : `Add lines ${start}–${end} to context`} />
+                    </div>
                 )
                 : null}
 

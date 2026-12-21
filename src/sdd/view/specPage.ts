@@ -51,9 +51,13 @@ export function leaveJump(jump: SpecJump): void {
     waiting = jump;
 }
 
+/** The place left for this stage's document, taken once. A place left for another stage stays for that one. */
 export function takeJump(phase: string | undefined): SpecJump | undefined {
 
-    const jump = waiting?.target === phase ? waiting : undefined;
+    if (phase === undefined || waiting?.target !== phase)
+        return undefined;
+
+    const jump = waiting;
 
     waiting = undefined;
 

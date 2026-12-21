@@ -8,7 +8,7 @@ import { chatAddress } from "./pageRoute";
 import { isMac, modName } from "./shortcuts";
 import { loadClosedGroups, saveClosedGroups, type SessionGroupKey } from "./sideState";
 import SideView, { type SideViewAction } from "./SideView";
-import { askText, countsLine, type ListedFolder, listedFolders, type ListedSpec, workItemFacts } from "./sideViewFacts";
+import { askText, type ListedFolder, listedFolders, type ListedSpec } from "./sideViewFacts";
 import { chatsInTree } from "./specsPane/tree";
 import { useShownPlace } from "./WorkspacePicker";
 import { dueText } from "../view/chat/BackgroundStrip";
@@ -21,10 +21,9 @@ export { StateDot } from "./chatList/StateDot";
  * the page's own - the session's, or the workspace page's - else the one
  * picked last.
  *
- * On top, when the workspace is for a work item (an Azure DevOps work
- * item or a GitHub issue): a card with its number, its title, where it
- * lives, and how many sessions and specs the workspace has. Then a box
- * that narrows every group to the names that hold what is typed.
+ * On top, a box that narrows every group to the names that hold what is
+ * typed. Only the session names are listed: no card and no heading over
+ * the sessions themselves.
  *
  * Only sessions are listed here. The specs have their own view (the
  * Specs view, SpecsPane.tsx), and a spec's phase chats are listed there,
@@ -37,9 +36,9 @@ export { StateDot } from "./chatList/StateDot";
  * 2. Needs you - the sessions of this workspace whose agent waits for an
  *    answer.
  * 3. Waiting - the sessions with a wakeup or a background job out.
- * 4. Chats - every session here, newest first, then Kiro's own sessions
- *    in its folder.
- *    Needs you, Waiting and Chats close on their heading and stay closed
+ * 4. The sessions - every session here, newest first, then Kiro's own
+ *    sessions in its folder. No heading: they are always shown.
+ *    Needs you and Waiting close on their heading and stay closed
  *    across page loads in this browser (sideState.ts). A closed one still
  *    shows the dot of its most urgent row.
  * 5. Done - the archived sessions here. Closed until clicked.
@@ -228,8 +227,8 @@ export default function ChatList({ chats, loaded, current, place, kiro, onOpenKi
     const { shownKey, shown } = useShownPlace(chats, workspaces, place);
     const workspace = shown.workspace;
 
-    // For the work item card's count of specs, and to leave out the sessions the Spec explorer lists.
-    const { specs, folders: specFolders, problem: specsProblem } = useSpecs(workspace);
+    // To leave out the sessions the Spec explorer lists.
+    const { folders: specFolders, problem: specsProblem } = useSpecs(workspace);
 
     /** The sessions whose old copies show. Starts with none. */
     const [copiesOpen, setCopiesOpen] = useState<string[]>([]);
@@ -371,12 +370,11 @@ export default function ChatList({ chats, loaded, current, place, kiro, onOpenKi
                 rows: laterChats.map(row)
             }]
             : []),
+        // The sessions themselves: no heading of their own, and always open.
         {
             key: "chats",
-            label: "Chats",
-            open: !closed.includes("chats"),
-            onToggle: () => toggleGroup("chats"),
-            toggleTitle: closed.includes("chats") ? "Show the chats" : "Hide the chats",
+            label: "Sessions",
+            className: "eesha-group--plain",
             rows: live.map(rowWithCopies),
             // On a first run (no sessions, no workspaces) one line says what the list is for.
             emptyText: needle ? "No session has that name." : !loaded ? "Reading the sessions..." : !chats.length && !workspaces.length ? "No sessions yet. Sessions you write in show up here." : "No sessions here yet.",
@@ -416,10 +414,6 @@ export default function ChatList({ chats, loaded, current, place, kiro, onOpenKi
             : [])
     ];
 
-    // The work item this workspace is for: its card on top.
-    const link = workspace?.link;
-    const item = link ? workItemFacts(link) : undefined;
-
     return (
         <SideView
             name="sessions"
@@ -428,18 +422,6 @@ export default function ChatList({ chats, loaded, current, place, kiro, onOpenKi
             actions={[
                 ...(canChat ? [{ icon: "edit-draft" as const, label: "New session", title: `New session in ${shown.label} (${mod}+Shift+O)`, onClick: () => onNew(shown.path, workspace ? shownKey : undefined) }] : [])
             ]}>
-            {link && item
-                ? (
-                    <section className="eesha-item-card" aria-label="Work item">
-                        <div className="eesha-item-card__top">
-                            <span className="eesha-item-card__number">{item.number}</span>
-                            <span className="eesha-item-card__where">{item.where}</span>
-                        </div>
-                        <div className="eesha-item-card__title" title={link.title}>{link.title}</div>
-                        <div className="eesha-item-card__counts">{countsLine(here.length, specs?.length)}</div>
-                    </section>
-                )
-                : null}
             <div className="eesha-place">
                 <input
                     type="search"

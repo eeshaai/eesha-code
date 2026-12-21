@@ -3,7 +3,7 @@ import { runtimeName } from "../../shared/runtimeNames";
 import { startAgo } from "../../view/start/startText";
 import { type IconName, SessionDot, UiIcon } from "../../view/ui";
 import { stageHref } from "../app/stageLinks";
-import { type Aliases, baseName, folderName } from "../chatGroups";
+import { baseName } from "../chatGroups";
 import { chatAddress } from "../pageRoute";
 import { askText } from "../sideViewFacts";
 import { PHASE_LOOK } from "./phaseLook";
@@ -25,8 +25,6 @@ interface TreeProps {
     onPin(name: string): void;
 
     workspace: string;
-
-    aliases: Aliases;
 
     here?: SpecHere;
 }
@@ -59,7 +57,8 @@ export function SpecTree({ lines, ...tree }: TreeProps & { lines: readonly SpecL
 function SpecRow({ line, ...tree }: TreeProps & { line: SpecLine }) {
 
     const open = tree.open.has(line.name);
-    const names = line.repos.map(repo => folderName(repo.folder, tree.aliases));
+    // The folder's own name, not the workspace's: the workspace's main folder is listed under its name too.
+    const names = line.repos.map(repo => baseName(repo.folder));
 
     return (
         <li>
@@ -69,8 +68,6 @@ function SpecRow({ line, ...tree }: TreeProps & { line: SpecLine }) {
                     <UiIcon name="checklist" size="sm" />
                     <span className="eesha-tree__name">{line.name}</span>
                     {open ? null : <LookDot look={line.look} />}
-                    <span className="eesha-tree__space" />
-                    {open ? null : <span className="eesha-tree__fact">{line.repos.length} repo{line.repos.length === 1 ? "" : "s"}</span>}
                 </button>
                 <button
                     type="button"
