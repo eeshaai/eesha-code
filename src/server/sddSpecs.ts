@@ -14,11 +14,11 @@ import type { SessionPlace } from "./connectors/base/connector";
 import type { ChatStore } from "../chat/chatStore";
 import type { PhaseOwner } from "../chat/chatHost";
 import type { ChatSpecLink } from "../shared/chatMessages";
-import { type CopyStyleAsk, type CopyStyleOffers, folderKey, type NewSpecAnswer, type NewSpecAsk, type NewSpecOffers, type PromptRequest, mainFolderOf, type RecentSpecsView, type SpecExplorerView, type SpecListView, type SpecSessionView, type SpecSort, type SpecWidgetView, type StyleCheck, type ToPage, type Workspace, workFoldersOf, workspaceKey, type WriteStyleAnswer, type WriteStyleAsk } from "./protocol";
+import { type CopyStyleAsk, type CopyStyleOffers, folderKey, type NewSpecAnswer, type NewSpecAsk, type NewSpecOffers, type PromptRequest, mainFolderOf, type RecentSpecsView, type SpecExplorerView, type SpecListView, type SpecOfFileView, type SpecSessionView, type SpecSort, type SpecWidgetView, type StyleCheck, type ToPage, type Workspace, workFoldersOf, workspaceKey, type WriteStyleAnswer, type WriteStyleAsk } from "./protocol";
 import type { PlacedSpec } from "./sddPaths";
 import { readWorkspaces } from "./workspaces";
 import { find, make, open, ownerOf, receive, set, tabGone } from "./sddSpecs/tabs";
-import { explorer, list, placed, recent, sessions, widget } from "./sddSpecs/listing";
+import { explorer, list, placed, recent, sessions, specOfFile, widget } from "./sddSpecs/listing";
 import { checkStyle, copyOffers, copyStyle, create, offerStyle, offers, writeStyle } from "./sddSpecs/newSpec";
 
 
@@ -330,6 +330,11 @@ export class SddSpecs {
     /** See widget in sddSpecs/listing.ts. */
     widget(place: SddPlace, name: string, phase?: string): Promise<SpecWidgetView | undefined> {
         return widget(this, place, name, phase);
+    }
+
+    /** See specOfFile in sddSpecs/listing.ts. */
+    specOfFile(key: string, file: string): Promise<SpecOfFileView> {
+        return specOfFile(this, key, file);
     }
 
     /** See placed in sddSpecs/listing.ts. */

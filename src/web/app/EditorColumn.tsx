@@ -1,5 +1,6 @@
 import { API, GitStatus } from "../../server/protocol";
 import { designComment } from "../../shared/design";
+import { workspaceKey } from "../../server/protocol";
 import { bridge } from "../bridge";
 import EditorArea, { type EditorHelp } from "../EditorArea";
 import { tabNames } from "../diffTabs";
@@ -89,7 +90,8 @@ function useEditorHelp(): EditorHelp {
         },
         onSpecLog: setSpecLog,
         onSpecStage: (what, phase) => openSpecTab(what.workspace, { spec: what.spec, ...(what.folder ? { folder: what.folder } : {}) }, phase),
-        specControls: controlsBody
+        specControls: controlsBody,
+        ...(sddWorkspace ? { workspace: workspaceKey(sddWorkspace) } : {})
     };
 }
 

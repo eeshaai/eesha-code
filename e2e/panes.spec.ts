@@ -76,3 +76,36 @@ test("the Files view opens a file", async ({ page }) => {
 
     await expect(page.getByText("A test repository.").first()).toBeVisible();
 });
+
+test("a Markdown file opens on its Doc view: it is read again when it changes on disk, and it can be edited and saved", async ({ page }) => {
+
+    const notes = path.join(eesha.work, "notes.md");
+
+    fs.writeFileSync(notes, "# Notes\n\nThe first line.\n\n## Part two\n\nThe second line.\n");
+
+    await openSession(page);
+    await openSection(page, "Files");
+
+    await page.getByText("notes.md", { exact: true }).first().click();
+
+    // The same view a spec's documents have, with nothing only a spec has.
+    const doc = page.getByRole("region", { name: "Document" });
+
+    await expect(doc.getByRole("heading", { name: "Part two" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Leave a note on this block" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Review notes/ })).toHaveCount(0);
+
+    // Changed on disk: shown with no Reload.
+    fs.writeFileSync(notes, "# Notes\n\nChanged on disk.\n");
+    await expect(doc.getByText("Changed on disk.")).toBeVisible();
+
+    // Edit, then Save writes the file.
+    const tools = page.locator(".sdd-doc__footer-tools");
+
+    await tools.getByRole("button", { name: "Edit", exact: true }).click();
+    await page.locator(".sdd-doc__editor").fill("# Notes\n\nSaved from the Doc view.\n");
+    await tools.getByRole("button", { name: "Save", exact: true }).click();
+
+    await expect.poll(() => fs.readFileSync(notes, "utf8")).toBe("# Notes\n\nSaved from the Doc view.\n");
+    await expect(doc.getByText("Saved from the Doc view.")).toBeVisible();
+});

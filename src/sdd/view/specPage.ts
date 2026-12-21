@@ -24,6 +24,13 @@ export interface SpecPageExtras {
 
     /** Hears the spec's own log lines, for the drawer's Logs tab - see specLog.ts. */
     onLog?(entries: LogEntry[]): void;
+
+    /**
+     * A Markdown file that is no spec's: the same view, with only what a
+     * plain file has - the outline, editing and saving. No review notes,
+     * and nothing that runs. See src/web/editorArea/DocView.tsx.
+     */
+    plain?: boolean;
 }
 
 export const SpecPageContext = createContext<SpecPageExtras>({});

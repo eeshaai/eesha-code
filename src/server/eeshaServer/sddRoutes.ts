@@ -220,6 +220,14 @@ export async function sddApi(server: EeshaServer, response: http.ServerResponse,
             return sendJson(response, 200, { sessions: server.sdd.sessions(place, body.spec) });
         }
 
+        if (route === API.sddFileSpec) {
+
+            if (typeof body.path !== "string" || !body.path)
+                return sendJson(response, 400, { problem: "Say which file." });
+
+            return sendJson(response, 200, await server.sdd.specOfFile(place.key, body.path));
+        }
+
         if (route === API.sddWidget) {
 
             if (typeof body.spec !== "string" || !body.spec)

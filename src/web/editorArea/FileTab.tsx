@@ -5,7 +5,7 @@ import { useEditorDiffText } from "../../view/diff/editorDiff";
 import { parseConflicts } from "../../view/diff/conflicts";
 import { changedLineMarks, deletedAfter, diffLines } from "../../view/diff/lineDiff";
 import { diffStamp } from "../../view/diff/partApply";
-import { isMarkdownPath, isSpecPath } from "../../view/text/specWords";
+import { isMarkdownPath } from "../../view/text/specWords";
 import { GitAction, GitDiffAsk } from "../../server/protocol";
 import { agentBlockActions, DiffNav, gitBlockActions, LayoutSwitch, peekActions, useChangeCount, useChangeFocus, useGitRun, useSpaceOnly } from "../diffParts";
 import { changeAtLine, conflictLines, fileChanges, peekLine, peekNote, peekSections, repoOf } from "../diffTabs";
@@ -15,7 +15,7 @@ import { useAskFirst } from "../openAnyway";
 import { useWordWrap } from "../wordWrap";
 import { gitLabels, readFile, useGitDiff, type TabHelp } from "./shared";
 import { PathLine } from "./PathLine";
-import { PreviewBody } from "./PreviewBody";
+import { DocView } from "./DocView";
 import { useFileChanged } from "../fileWatch";
 
 export const copy = (text: string) => void navigator.clipboard?.writeText(text);
@@ -34,7 +34,7 @@ export function markText(mark: GitMark): string {
     }
 }
 
-export type FileMode = "file" | "preview" | "git" | "agent";
+export type FileMode = "file" | "doc" | "git" | "agent";
 
 /** A file tab: the path line, the switch, and the file - or its git change, or what the agent changed. */
 export function FileTab({ path, help }: { path: string; help: TabHelp }) {
@@ -43,25 +43,20 @@ export function FileTab({ path, help }: { path: string; help: TabHelp }) {
     const mark = help.marks.get(key);
     const agent = help.agentFiles.find(one => pathKey(one.path) === key);
 
-    const [mode, setMode] = useState<FileMode>("file");
+    // A Markdown file opens on its Doc view (DocView.tsx): the same view a spec's documents have.
+    const markdown = isMarkdownPath(path);
+
+    const [mode, setMode] = useState<FileMode>(markdown ? "doc" : "file");
     const [findRequest, setFindRequest] = useState(0);
     const [wrap, setWrap] = useWordWrap();
 
-    // Preview: a Markdown file only. Spec mode starts on for a file in a
-    // `spec` or `specs` folder, and the switch can turn it off.
-    const markdown = isMarkdownPath(path);
-    const specFolder = isSpecPath(path);
-    const [specMode, setSpecMode] = useState(specFolder);
-
-    // Read again when it changes on disk (useFileWatch in EditorArea.tsx): the preview, and the file where it was scrolled to.
-    const [reload, setReload] = useState(0);
+    // The File view is read again when the file changes on disk (useFileWatch in EditorArea.tsx), where it was scrolled to.
     const fileBox = useRef<HTMLDivElement>(null);
     const keepScroll = useRef<number | undefined>(undefined);
 
     useFileChanged(path, () => {
 
         keepScroll.current = fileBox.current?.querySelector(".ee-file-viewer__body")?.scrollTop;
-        setReload(value => value + 1);
         setFileRound(value => value + 1);
     });
 
@@ -182,7 +177,7 @@ export function FileTab({ path, help }: { path: string; help: TabHelp }) {
     // A switch to a view the file no longer has goes back to the file.
     useEffect(() => {
 
-        if ((mode === "git" && !mark) || (mode === "agent" && !agent) || (mode === "preview" && !markdown))
+        if ((mode === "git" && !mark) || (mode === "agent" && !agent) || (mode === "doc" && !markdown))
             setMode("file");
 
     }, [mode, mark, agent, markdown]);
@@ -252,7 +247,7 @@ export function FileTab({ path, help }: { path: string; help: TabHelp }) {
         { value: "file", text: "File", icon: "file", title: "The file" },
         ...(mark && mark.side !== "conflict" ? [{ value: "git" as const, text: "Git diff", icon: "diff" as const, iconClassName: "ee-editor-view__tone-git", title: "Git diff: what git sees changed in this file" }] : []),
         ...(agent ? [{ value: "agent" as const, text: "AI diff", icon: "ai-changes" as const, iconClassName: "ee-editor-view__tone-ai", title: "AI diff: the file before the agent's first change in this chat, and now" }] : []),
-        ...(markdown ? [{ value: "preview" as const, text: "Preview", icon: "eye" as const, title: "Preview: the Markdown rendered" }] : [])
+        ...(markdown ? [{ value: "doc" as const, text: "Doc", icon: "eye" as const, title: "Doc: the Markdown rendered, with its outline and editing - a spec's document shows with the spec's own view" }] : [])
     ];
 
     return (
@@ -280,20 +275,8 @@ export function FileTab({ path, help }: { path: string; help: TabHelp }) {
                                 <EditorIconButton icon="search" label="Find in file (Ctrl+F)" onClick={() => setFindRequest(value => value + 1)} />
                             </>
                         )
-                        : mode === "preview"
-                            ? (
-                                <>
-                                    {specFolder
-                                        ? (
-                                            <EditorIconButton
-                                                icon="text-color"
-                                                label={specMode ? "Spec colours are on: the EARS words (WHEN, IF, SHALL...) and MUST are coloured. Click for plain text" : "Spec colours: colour the EARS words (WHEN, IF, SHALL...) and MUST, as the SDD Doc tab does"}
-                                                pressed={specMode}
-                                                onClick={() => setSpecMode(on => !on)} />
-                                        )
-                                        : null}
-                                </>
-                            )
+                        : mode === "doc"
+                            ? null
                             : (
                                 <>
                                     <DiffNav
@@ -338,8 +321,8 @@ export function FileTab({ path, help }: { path: string; help: TabHelp }) {
                 )
                 : null}
 
-            {mode === "preview" && !question
-                ? <PreviewBody path={path} specMode={specMode} reload={reload} />
+            {mode === "doc" && !question
+                ? <DocView path={path} help={help} />
                 : null}
 
             {mode === "git" && ask

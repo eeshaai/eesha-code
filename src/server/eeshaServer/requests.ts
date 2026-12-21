@@ -251,6 +251,7 @@ export async function api(server: EeshaServer, response: http.ServerResponse, ro
         case API.files:
         case API.file:
         case API.fileWatch:
+        case API.saveFile:
         case API.designPages:
         case API.changeDesign:
         case API.undoDesign:
@@ -341,6 +342,7 @@ export async function api(server: EeshaServer, response: http.ServerResponse, ro
         case API.sddRecent:
         case API.sddSessions:
         case API.sddWidget:
+        case API.sddFileSpec:
         case API.sddStart:
         case API.sddCommand:
         case API.sddPick:

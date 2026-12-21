@@ -407,3 +407,15 @@ export type WriteStyleAnswer =
 export type StyleCheck =
     | { loads: true; name: string; types: { label: string; phases: string[] }[]; offered: boolean }
     | { loads: false; problem: string };
+
+/** `API.sddFileSpec`'s answer: the spec and stage whose document the file is. Empty: no spec of the workspace writes it. */
+export interface SpecOfFileView {
+
+    spec?: string;
+
+    /** The folder of the workspace the spec is in, when it is not the main one. */
+    folder?: string;
+
+    /** The stage that writes the file. */
+    phase?: string;
+}

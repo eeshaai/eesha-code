@@ -439,6 +439,29 @@ describe("New spec", () => {
     });
 });
 
+describe("the spec a Markdown file belongs to", () => {
+
+    it("names the spec and the stage that writes the file, and nothing for any other file", async () => {
+
+        const key = workspaceKey(workspace);
+
+        expect(await specs.create({ workspace: key, ...await firstType(), source: "manual", name: "mask-secrets", text: "Mask secrets in the logs." })).toEqual({ name: "mask-secrets" });
+
+        const idea = findFile(main, path.join("mask-secrets", "idea.md"))!;
+
+        expect(await specs.specOfFile(key, idea)).toMatchObject({ spec: "mask-secrets" });
+        expect((await specs.specOfFile(key, idea)).phase).toBeTruthy();
+
+        // A stage's file that is not written yet still belongs to its stage.
+        const requirements = path.join(path.dirname(idea), "requirements.md");
+
+        expect(await specs.specOfFile(key, requirements)).toEqual({ spec: "mask-secrets", phase: "requirements" });
+
+        expect(await specs.specOfFile(key, path.join(main, "README.md"))).toEqual({});
+        expect(await specs.specOfFile("no-such-workspace", idea)).toEqual({});
+    });
+});
+
 describe("the order of the list, and Clear spec history", () => {
 
     it("lists most recently changed first, or A to Z once the workspace asks, keeps that, and tells every tab", async () => {

@@ -1,11 +1,15 @@
-import React from "react";
+import React, { useContext } from "react";
 import { Button, UiIcon } from "../../../view/ui";
 import { OutlineList, Icon } from "../runViewHelpers";
 import type { useDocRenderers } from "./renderers";
 import type { useDocHeader } from "./header";
+import { SpecPageContext } from "../specPage";
 
 /** The controls of the document and the prompt: the editor, the reading tools and the prompt's outline. */
 export function useDocTools(p: Pick<ReturnType<typeof useDocRenderers>, "artifact" | "editing" | "changedBlocks" | "diffing" | "setDiffing" | "dirty" | "setEditing" | "discardDraft" | "saveDocument" | "draft" | "notesOpen" | "openNotes" | "setNotesOpen" | "promptPath" | "promptDirty" | "promptEditing" | "setPromptEditing" | "discardPrompt" | "savePrompt" | "outlineOpen" | "promptOutlineBodyRef" | "promptOutline" | "promptSection" | "closedIn" | "toggleOutlineItem" | "goToPromptLine"> & Pick<ReturnType<typeof useDocHeader>, "outlineToggle" | "pathLine">) {
+
+    /** A plain Markdown file: no review notes. */
+    const { plain } = useContext(SpecPageContext);
 
     const { artifact, editing, changedBlocks, diffing, setDiffing, dirty, setEditing, discardDraft, saveDocument, draft, notesOpen, openNotes, setNotesOpen, outlineToggle, pathLine, promptPath, promptDirty, promptEditing, setPromptEditing, discardPrompt, savePrompt, outlineOpen, promptOutlineBodyRef, promptOutline, promptSection, closedIn, toggleOutlineItem, goToPromptLine } = p;
 
@@ -96,7 +100,7 @@ export function useDocTools(p: Pick<ReturnType<typeof useDocRenderers>, "artifac
             {/* The review notes. Away while the editor is open - there
                 is nothing to leave a note on. The file is read again by
                 itself when it changes on disk, so there is no Reload. */}
-            {!editing && (
+            {!editing && !plain && (
                 <>
                     <Button
                         fill="ghost"

@@ -86,6 +86,9 @@ export interface EditorHelp {
 
     /** Where the session shows the plan's Start and Stop buttons. */
     specControls: HTMLElement | null;
+
+    /** The key of the page's workspace, so a Markdown file that is a spec's document shows with the spec's view. Nothing: no workspace. */
+    workspace?: string;
 }
 
 /** What a tab needs besides the page's help: whether the agent works, and a question before a step that loses work. */

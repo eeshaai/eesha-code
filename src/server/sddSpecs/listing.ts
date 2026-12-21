@@ -5,9 +5,9 @@ import { parseEvents, sessionRuns } from "../../core/events/runEvents";
 import { logger } from "../../core/logging/logger";
 import { listSpecs, specRow } from "../../sdd/panel/specList";
 import { aiSourcesFor } from "../../sdd/config/sddConfig";
-import { IMPLEMENT, isIdea, lockOf, type Style } from "../../sdd/model/style";
+import { IMPLEMENT, isIdea, isTerminal, lockOf, type Style } from "../../sdd/model/style";
 import { pluginPages, type SddPlace } from "../ServerSddHost";
-import { folderKey, mainFolderOf, type RecentSpecsView, type RecentSpecView, type SpecExplorerView, type SpecFolderView, type SpecListView, type SpecRowView, type SpecSessionView, type SpecSort, type SpecTreeRow, type SpecWidgetView, type Workspace, workFoldersOf, workspaceKey } from "../protocol";
+import { folderKey, mainFolderOf, type RecentSpecsView, type RecentSpecView, type SpecExplorerView, type SpecFolderView, type SpecOfFileView, type SpecListView, type SpecRowView, type SpecSessionView, type SpecSort, type SpecTreeRow, type SpecWidgetView, type Workspace, workFoldersOf, workspaceKey } from "../protocol";
 import type { PlacedSpec } from "../sddPaths";
 import { phasesOf, specWidget } from "../sddWidget";
 import { readWorkspaces } from "../workspaces";
@@ -293,4 +293,26 @@ export async function placed(sddSpecs: SddSpecs, key: string): Promise<PlacedSpe
     }
 
     return found;
+}
+
+/**
+ * The spec and stage whose document `file` is, among the specs of the
+ * workspace `key`: so a Markdown file that is a stage's document opens
+ * with the spec's own view. Nothing: no spec of the workspace writes it.
+ */
+export async function specOfFile(sddSpecs: SddSpecs, key: string, file: string): Promise<SpecOfFileView> {
+
+    const all = await placed(sddSpecs, key);
+    const wanted = folderKey(path.resolve(file));
+
+    for (const one of all ?? [])
+        for (const { stage } of one.spec.state?.stages ?? []) {
+
+            const artifact = isTerminal(stage) ? undefined : stage.produces[0];
+
+            if (artifact && folderKey(path.join(one.spec.folder, artifact)) === wanted)
+                return { spec: one.spec.name, ...(one.folder ? { folder: one.folder } : {}), phase: stage.id };
+        }
+
+    return {};
 }

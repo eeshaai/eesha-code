@@ -99,6 +99,34 @@ export async function fileRoutes(server: EeshaServer, response: http.ServerRespo
             return sendFile(response, body, shown.where, shown.inside);
         }
 
+        case API.saveFile: {
+
+            const shown = shownFiles(server, body);
+
+            if (!shown)
+                return sendJson(response, 409, { problem: "This tab shows no session - reload the page." });
+
+            if (typeof body.path !== "string" || !path.isAbsolute(body.path) || typeof body.text !== "string")
+                return sendJson(response, 400, { problem: "Say which file, by its full path, and its text." });
+
+            const file = path.resolve(body.path);
+
+            // Only a Markdown file of the tab's own folders: the Doc view writes nothing else.
+            if (!/\.(md|markdown)$/i.test(file) || !shown.inside(file))
+                return sendJson(response, 403, { problem: `Only a Markdown file inside this ${shown.where} can be saved here.` });
+
+            try {
+
+                fs.writeFileSync(file, body.text, "utf8");
+
+            } catch (error) {
+
+                return sendJson(response, 500, { problem: `Could not save ${path.basename(file)}: ${(error as Error).message}` });
+            }
+
+            return sendJson(response, 200, { ok: true });
+        }
+
         case API.fileWatch: {
 
             const tab = tabOf(server, body.view);

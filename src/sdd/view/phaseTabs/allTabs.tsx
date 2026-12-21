@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useContext } from "react";
 import { Button, EmptyNote, LoadingSpinner, Modal, Textarea } from "../../../view/ui";
 import Markdown from "../../../view/Markdown";
 import { PhaseTab } from "../../../view/PhasePanel";
@@ -7,9 +7,13 @@ import DocDiffView from "../DocDiffView";
 import WaveGraph from "../WaveGraph";
 import { stickyChain, Icon } from "../runViewHelpers";
 import type { usePhaseTabs } from "../phaseTabs";
+import { SpecPageContext } from "../specPage";
 
 /** Every tab this view can draw, by id. */
 export function useAllTabs(p: { ctx: Parameters<typeof usePhaseTabs>[0] }) {
+
+    /** A plain Markdown file: no review notes, so no + on a block. */
+    const { plain } = useContext(SpecPageContext);
 
     const { ctx } = p;
 
@@ -300,7 +304,7 @@ export function useAllTabs(p: { ctx: Parameters<typeof usePhaseTabs>[0] }) {
                                                     */}
                                                     <div className="md-gutter__tools">
 
-                                                        <button
+                                                        {plain ? null : <button
                                                             className="md-gutter__mark md-gutter__note"
                                                             data-mark={mark.line}
                                                             aria-label="Leave a note on this block"
@@ -316,7 +320,7 @@ export function useAllTabs(p: { ctx: Parameters<typeof usePhaseTabs>[0] }) {
                                                                 openComposer(mark.line);
                                                             }}>
                                                             +
-                                                        </button>
+                                                        </button>}
 
                                                         {/*
                                                             The same thing Enter does to the pinned block, for
