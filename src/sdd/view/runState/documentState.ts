@@ -5,26 +5,23 @@ import { RequirementPreview, anchorsByLine, stageFor, parseRefLink, requirementA
 import { taskMarks } from "../taskMarks";
 import { parseTasks } from "../taskList";
 import { lensDocOf, Mark, sameMarks, samePath } from "../runViewHelpers";
+import { useFullScreen } from "./fullScreen";
 import type { useShownPhase } from "./shownPhase";
 import type { useEditorState } from "./editorState";
 import type { useRunState } from "../runState";
 
 /** The document on screen: drafts, the prompt, reading from the host, citations, measured blocks, the baseline and the plan. */
-export function useDocumentState(p: Pick<ReturnType<typeof useShownPhase>, "artifact" | "content" | "promptPath" | "promptText" | "docStage" | "requestDocument" | "setTab" | "nextTab" | "firstTab" | "current" | "pointPane" | "documents" | "specStages" | "executionLens" | "shownTab" | "baselines" | "requestBaseline"> & Pick<ReturnType<typeof useEditorState>, "setBlockEdit" | "noteDrafts" | "blockEdit" | "noteEdit" | "editing" | "typeScale"> & { props: Parameters<typeof useRunState>[0] }) {
+export function useDocumentState(p: Pick<ReturnType<typeof useShownPhase>, "artifact" | "content" | "promptPath" | "promptText" | "docStage" | "requestDocument" | "setTab" | "nextTab" | "firstTab" | "current" | "pointPane" | "documents" | "specStages" | "executionLens" | "draftingStage" | "shownTab" | "baselines" | "requestBaseline"> & Pick<ReturnType<typeof useEditorState>, "setBlockEdit" | "noteDrafts" | "blockEdit" | "noteEdit" | "editing" | "typeScale"> & { props: Parameters<typeof useRunState>[0] }) {
 
-    const { props, artifact, content, promptPath, promptText, docStage, requestDocument, setTab, nextTab, firstTab, current, pointPane, documents, setBlockEdit, specStages, noteDrafts, blockEdit, noteEdit, editing, executionLens, typeScale, shownTab, baselines, requestBaseline } = p;
+    const { props, artifact, content, promptPath, promptText, docStage, requestDocument, setTab, nextTab, firstTab, current, pointPane, documents, setBlockEdit, specStages, noteDrafts, blockEdit, noteEdit, editing, executionLens, draftingStage, typeScale, shownTab, baselines, requestBaseline } = p;
 
 /**
-     * The document over the whole panel: the stepper, the gate and the
-     * log are hidden.
+     * The document over the whole monitor - see {@link useFullScreen}.
      */
-    const [full, setFull] = useState(false);
+    const [full, setFull] = useFullScreen();
 
     /** Where every rendered block sits, measured after each render - see {@link Mark}. */
     const [marks, setMarks] = useState<Mark[]>([]);
-
-    /** Where the prose stops, and how wide the pane is - the two numbers that decide whether a note fits beside it. */
-    const [margin, setMargin] = useState({ edge: 0, width: 0 });
 
     /**
      * Unsaved edits, kept per artifact so toggling to Preview - or
@@ -111,9 +108,8 @@ export function useDocumentState(p: Pick<ReturnType<typeof useShownPhase>, "arti
 
     // Opening a phase opens its default tab, and keeps it: the tab is set
     // here, not left undefined, so the default cannot change under the
-    // reader later - Logs would turn into Doc by itself when the document
-    // lands. The panel never changes tab on its own; only the reader
-    // does. The draft is never forgotten - see `drafts`.
+    // reader later. After that only the reader changes the tab, but for
+    // the one case below. The draft is never forgotten - see `drafts`.
     useEffect(() => {
 
         setTab(nextTab.current ?? firstTab);
@@ -121,6 +117,32 @@ export function useDocumentState(p: Pick<ReturnType<typeof useShownPhase>, "arti
 
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [current?.name]);
+
+    /** The phase on screen as last drawn: whether its document was there, and whether its agent worked. */
+    const before = useRef<{ phase?: string; exists: boolean; drafting: boolean }>({ exists: false, drafting: false });
+
+    // The document of the phase on screen was just written, or its agent
+    // just finished: the document shows, with the text the host sends.
+    // Not while its prompt is being edited, and never for another phase.
+    useEffect(() => {
+
+        const was = before.current;
+        const now = {
+            phase: current?.name,
+            exists: docStage?.exists === true,
+            drafting: draftingStage !== undefined && draftingStage === current?.name
+        };
+
+        before.current = now;
+
+        if (executionLens || promptEditing || !now.exists || was.phase !== now.phase)
+            return;
+
+        if (!was.exists || (was.drafting && !now.drafting))
+            setTab("doc");
+
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [current?.name, docStage?.exists, draftingStage]);
 
     // Sent here from the chat's history: that conversation, in
     // the sessions pane, with the left side moved to its phase.
@@ -401,14 +423,6 @@ export function useDocumentState(p: Pick<ReturnType<typeof useShownPhase>, "arti
             const seen = new Set<number>();
             const next: Mark[] = [];
 
-            /*
-             * Where the prose stops. The reading measure is padding on
-             * each block, so text ends short of the block's right edge,
-             * and a note can sit in that gap. Measured, because the
-             * measure is in `ch` and depends on font and size.
-             */
-            let edge = 0;
-
             for (const element of Array.from(document_.querySelectorAll<HTMLElement>("[data-line]"))) {
 
                 const line = Number(element.dataset.line);
@@ -420,10 +434,6 @@ export function useDocumentState(p: Pick<ReturnType<typeof useShownPhase>, "arti
 
                 const box = element.getBoundingClientRect();
                 const style = window.getComputedStyle(element);
-
-                edge = Math.max(
-                    edge,
-                    box.left - frame.left + box.width - (Number.parseFloat(style.paddingRight) || 0));
 
                 // `line-height: normal` computes to the string, not a
                 // length, so the font size carries the fallback.
@@ -443,11 +453,6 @@ export function useDocumentState(p: Pick<ReturnType<typeof useShownPhase>, "arti
             // Compared before it is stored, or the observer below would
             // re-render on its own output for ever.
             setMarks(current => sameMarks(current, next) ? current : next);
-
-            setMargin(current =>
-                Math.abs(current.edge - edge) < 1 && Math.abs(current.width - frame.width) < 1
-                    ? current
-                    : { edge: Math.round(edge), width: Math.round(frame.width) });
         };
 
         measure();
@@ -552,5 +557,5 @@ export function useDocumentState(p: Pick<ReturnType<typeof useShownPhase>, "arti
 
     }, [artifact, planArtifact, planText, body, docStage?.prefix, specStages]);
 
-    return { full, setFull, marks, setMarks, margin, setMargin, drafts, setDrafts, draft, dirty, arrived, promptEditing, setPromptEditing, promptClosing, setPromptClosing, promptEditorRef, promptBodyRef, promptDraft, promptDirty, settled, meta, body, offset, bodyRef, scrollTops, flashTimer, cited, unread, prefixByArtifact, previewsByArtifact, knownByArtifact, lineAnchors, fileLines, gutterChars, readingRef, baselineBody, blockChanges, planArtifact, inlinePlan, inlineRows, citingTasks };
+    return { full, setFull, marks, drafts, setDrafts, draft, dirty, promptEditing, setPromptEditing, promptClosing, setPromptClosing, promptEditorRef, promptBodyRef, promptDraft, promptDirty, settled, meta, body, offset, bodyRef, scrollTops, flashTimer, previewsByArtifact, knownByArtifact, lineAnchors, fileLines, gutterChars, readingRef, baselineBody, blockChanges, planArtifact, inlinePlan, inlineRows, citingTasks };
 }

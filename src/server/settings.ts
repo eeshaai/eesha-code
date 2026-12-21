@@ -26,6 +26,10 @@ import { eeshaPath, readJson } from "./paths";
  * `eesha start` and `eesha open` and for a link opened in a new window.
  * "tab": a normal browser tab, as any web page.
  *
+ * `editorArea`: where a session's files open. "right" (the default): on
+ * the right, the session in the center. "center": in the center, the chat
+ * on the right.
+ *
  * `askBeforeWakeups`: false, the AI sets a wakeup with no question
  * asked - the chat shows a line and the strip has Cancel. True: each
  * wakeup it sets is asked first, in the tab showing the chat, and
@@ -60,6 +64,11 @@ export type WindowMode = "app" | "tab";
 
 export const WINDOW_MODES: readonly WindowMode[] = ["app", "tab"];
 
+/** Which side of a session its open files take - `eesha.editorArea`. */
+export type EditorAreaSide = "right" | "center";
+
+export const EDITOR_AREAS: readonly EditorAreaSide[] = ["right", "center"];
+
 /** What one runtime's sessions may use - `eesha.runtimes.<id>`. */
 export interface RuntimeTools {
 
@@ -78,6 +87,9 @@ export interface ServerSettings {
 
     /** Where Eesha Code's pages open - see the note at the top. */
     windows: WindowMode;
+
+    /** Where files open: right of the session, or in the center with the chat on the right. */
+    editorArea: EditorAreaSide;
 
     /** Where the person keeps their code: full paths, each once, in the file's order. Ones that do not exist now are kept. */
     workingFolders: string[];
@@ -150,6 +162,16 @@ export function serverSettingsFrom(json: unknown): ServerSettings {
             problems.push("eesha.windows must be \"app\" or \"tab\" - using app.");
     }
 
+    let editorArea: EditorAreaSide = "right";
+
+    if (own.editorArea !== undefined) {
+
+        if (EDITOR_AREAS.includes(own.editorArea as EditorAreaSide))
+            editorArea = own.editorArea as EditorAreaSide;
+        else
+            problems.push("eesha.editorArea must be \"right\" or \"center\" - using right.");
+    }
+
     const workingFolders = workingFoldersFrom(own.workingFolders, problems);
 
     const runtimes = runtimeToolsFrom(own.runtimes, problems);
@@ -164,7 +186,7 @@ export function serverSettingsFrom(json: unknown): ServerSettings {
             problems.push("eesha.askBeforeWakeups must be true or false - using false.");
     }
 
-    return { port, theme, fontSize, windows, workingFolders, runtimes, askBeforeWakeups, problems };
+    return { port, theme, fontSize, windows, editorArea, workingFolders, runtimes, askBeforeWakeups, problems };
 }
 
 /** Why `value` cannot be `eesha.workingFolders`, or nothing when it can. */

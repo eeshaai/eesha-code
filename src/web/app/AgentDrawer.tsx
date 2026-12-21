@@ -1,5 +1,6 @@
 import { lazy, Suspense } from "react";
 
+import LogPanel from "../../view/templates/LogPanel";
 import { Drawer } from "../../view/ui";
 import { DRAWER_MAX, DRAWER_MIN, DRAWER_SIDE_MIN, type DrawerTab } from "../sideState";
 import { isMac, modName } from "../shortcuts";
@@ -15,10 +16,13 @@ const ShellTab = lazy(() => import("../ShellTab"));
  * Under the editor when one shows, else under the agent pane. Drawn
  * (hidden) while closed, so the chat keeps drawing into it. Every
  * turn's changed files are the AI changes view of the panel.
+ *
+ * A stage with no session yet has no chat: the drawer then has only
+ * Logs, with the spec's own lines.
  */
 export function AgentDrawer() {
 
-    const { chat, sides, sideTab, sideWait, chatOn, progress, watching, panelState, setPanelState, widths, setWidths, setJobsBody, setLogsBody, setRunBody } = useApp();
+    const { chat, sides, sideTab, sideWait, chatOn, progress, watching, panelState, setPanelState, widths, setWidths, setJobsBody, setLogsBody, setRunBody, stageAt, specLog } = useApp();
     const mod = modName(isMac());
 
     return chatOn
@@ -56,5 +60,22 @@ export function AgentDrawer() {
                 <div className="eesha-drawer__body eesha-drawer__run" hidden={panelState.drawer !== "run"} ref={setRunBody} />
             </Drawer>
         )
-        : null;
+        : stageAt && panelState.drawer === "logs"
+            ? (
+                <Drawer
+                    tabs={[{ key: "logs", label: "Logs" }]}
+                    active="logs"
+                    onPick={() => undefined}
+                    onClose={() => setPanelState(({ drawer: _closed, ...rest }) => rest)}
+                    closeTitle="Close"
+                    height={widths.drawer}
+                    min={DRAWER_MIN}
+                    max={DRAWER_MAX}
+                    onHeight={height => setWidths(current => ({ ...current, drawer: height }))}
+                    label="Height of the drawer"
+                    className="eesha-drawer">
+                    <div className="eesha-drawer__body eesha-logs"><div className="log-tab"><LogPanel entries={specLog} /></div></div>
+                </Drawer>
+            )
+            : null;
 }

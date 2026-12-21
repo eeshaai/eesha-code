@@ -100,7 +100,7 @@ export async function onMessage(controller: SddController, message: ToPanel): Pr
             return controller.host.openFile(message.path);
 
         // A plan row's command button. It runs with no terminal,
-        // so what it prints goes to the implementation's Logs tab. Nothing waits
+        // so what it prints goes to the drawer's Logs tab. Nothing waits
         // for it and nothing is ticked: the box is the person's to
         // tick once it went the way they wanted.
         case "runCommand": {

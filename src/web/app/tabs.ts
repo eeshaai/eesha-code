@@ -3,12 +3,14 @@ import { useCallback, useRef, useState } from "react";
 import type { ToChatView } from "../../shared/chatMessages";
 import type { FileEntry } from "../../view/ui";
 import type { ToolTextAsk } from "../../server/protocol";
-import { focusSdd } from "../../sdd/view/host";
 import { bridge } from "../bridge";
 import type { DiffLayout } from "../EditorArea";
-import { NO_TABS, openTab, tabId, TabsState, TabWhat, toolTabTitle, type TurnDiff } from "../editorTabs";
+import { openTab, TabsState, TabWhat, toolTabTitle, type TurnDiff } from "../editorTabs";
 import type { SpecInAddress } from "../pageRoute";
-import { editorFits, pageWidth, Widths } from "../sideState";
+import { startTabs } from "./carried";
+import { lastWritten, readSpecFacts, shownFile, specFileTab, stageOfPhase } from "./specFile";
+import { editorSide } from "../editorSide";
+import { editorFits, editorFitsRight, pageWidth, Widths } from "../sideState";
 
 /*
  * The editor's tabs: opening a file, a diff, a spec or a tool call's
@@ -21,7 +23,8 @@ export function useTabs(
     navWidth: number,
     widths: Widths,
     setListOpen: (open: boolean) => void,
-    setEditorHidden: (hidden: boolean) => void) {
+    setEditorHidden: (hidden: boolean) => void,
+    addToast: (text: string) => void) {
 
     /** Diffs inline or side by side, for every diff tab. Not saved: a reload goes back to side by side. */
     const [diffLayout, setDiffLayout] = useState<DiffLayout>("split");
@@ -39,22 +42,18 @@ export function useTabs(
     /** A turn's diff switched to the other comparison: the tab the answer takes the place of. */
     const replaceTurnTab = useRef<string | undefined>(undefined);
 
-    /** The editor's tabs. Kept only in the page's memory: a reload starts with none, but the spec tab the address names. */
-    const [tabs, setTabs] = useState<TabsState>(NO_TABS);
+    /** The tabs this page starts with: kept from the session before of the same spec, or a spec's files after a reload - see carried.ts. */
+    const [start] = useState(startTabs);
 
-    /**
-     * The phase each spec tab shows first, by tab id: the one picked in
-     * a link or a menu. Without one, the phase of the chat beside it. A
-     * spec tab is drawn again each time it comes to the front.
-     */
-    const [specPicks, setSpecPicks] = useState<Record<string, string>>({});
+    /** The editor's tabs. */
+    const [tabs, setTabs] = useState<TabsState>(start.state);
 
     /**
      * What `open` needs to know of the layout now, without being made again
-     * on each change. `chatBeside`: a session's chat is on the right of the
+     * on each change. `chatBeside`: a session or a stage is beside the
      * editor; set once the page knows (place.ts).
      */
-    const layout = useRef({ listOpen, navWidth, widths, chatBeside: false, workspacePage: false });
+    const layout = useRef({ listOpen, navWidth, widths, chatBeside: false });
 
     /**
      * Opens a file, a diff or a spec as a tab, and shows the editor. When
@@ -68,29 +67,40 @@ export function useTabs(
 
         const now = layout.current;
 
-        // Something on the right of the editor: a session's chat, or on a workspace page a spec's pane. Nothing on the start page.
-        const right = now.chatBeside || (now.workspacePage && what.kind === "spec") ? now.widths.chat : 0;
+        // A session or a stage is beside the editor. Nothing on the start page.
+        const right = now.chatBeside ? now.widths.chat : 0;
 
-        if (now.listOpen && !editorFits(pageWidth(window.innerWidth), now.navWidth, right))
+        const fits = editorSide() === "right" && right
+            ? editorFitsRight(pageWidth(window.innerWidth), now.navWidth)
+            : editorFits(pageWidth(window.innerWidth), now.navWidth, right);
+
+        if (now.listOpen && !fits)
             setListOpen(false);
     }, []);
 
-    /** Opens a spec as a tab here, or shows it - at `phase` when one is given. */
-    const openSpecTab = useCallback((workspace: string, spec: SpecInAddress, phase?: string) => {
+    /**
+     * Opens a file of a spec as a tab here, or shows it: the one of
+     * `phase`, else the last one written. Not written yet: a notice says
+     * so, and no tab opens. `quiet`: no notice either.
+     */
+    const openSpecTab = useCallback((workspace: string, spec: SpecInAddress, phase?: string, quiet = false): void => {
 
-        const what: TabWhat = { kind: "spec", workspace, spec: spec.spec, ...(spec.folder ? { folder: spec.folder } : {}) };
+        void readSpecFacts(workspace, spec)
+            .then(facts => {
 
-        if (phase) {
+                const stage = phase ? stageOfPhase(phase) : undefined;
+                const found = stage ? facts.phases.find(one => one.id === stage) : lastWritten(facts.phases);
 
-            setSpecPicks(current => ({ ...current, [tabId(what)]: phase }));
+                if (!found || !shownFile(found))
+                    return quiet ? undefined : addToast(found?.file ? `${found.file} is not written yet.` : `Spec ${spec.spec} has no file to show yet.`);
 
-            // Drawn already: it moves now. Drawn later: it starts there.
-            focusSdd(phase.includes("@") ? { ownerId: phase } : { phase });
-        }
+                const tab = specFileTab(workspace, spec, found);
 
-        open(what, spec.spec, `Spec ${spec.spec}${spec.folder ? ` in ${spec.folder}` : ""}`, true);
+                open(tab.what, tab.title, tab.tip, true);
+            })
+            .catch((error: Error) => quiet ? undefined : addToast(error.message));
 
-    }, [open]);
+    }, [open, addToast]);
 
     /** The + on a file in the pane: the file goes in the compose box as a chip. */
     const attach = useCallback((entry: FileEntry) => {
@@ -118,6 +128,6 @@ export function useTabs(
 
     return {
         diffLayout, setDiffLayout, ignoreSpace, setIgnoreSpace, blame, setBlame, agentDiffs, setAgentDiffs, askedAgentDiffs, replaceTurnTab,
-        tabs, setTabs, specPicks, layout, open, openSpecTab, attach, openToolText
+        tabs, setTabs, tabsMoved: start.moved, tabsRestored: start.restored, layout, open, openSpecTab, attach, openToolText
     };
 }

@@ -67,7 +67,8 @@ function Pages(): React.JSX.Element {
             specLine.restart();
             scrollTo(0, 0);
 
-            setDrawn(++count);
+            // At once: left to React, the browser paints an empty page in between, and the panel on the left blinks.
+            flushSync(() => setDrawn(++count));
         }));
 
         const offHistory = followHistory();

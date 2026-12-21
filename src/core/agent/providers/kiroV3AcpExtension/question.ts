@@ -1,5 +1,6 @@
 import { type AskHook, NOT_INTERACTIVE } from "../../AgentSession";
 import type { AcpExtensionSession } from "../acpExtensions";
+import { type AcpElicitationRequest, type AcpElicitationResponse, askElicitation } from "../acpElicitation";
 import { kiroMetaOf } from "./notices";
 
 /*
@@ -28,6 +29,9 @@ interface QuestionOption {
     description?: unknown;
 
     recommended?: unknown;
+
+    /** One sentence on why it is recommended (kiro-cli 3.13.0). */
+    recommendationReason?: unknown;
 
     subOptionsLabel?: unknown;
 
@@ -92,16 +96,48 @@ export function isKiroV3Question(update: unknown): boolean {
     return Array.isArray(kiroMetaOf(update)?.userInputOptions);
 }
 
+/**
+ * Puts an MCP server's question to the person and gives the server the
+ * answer. The server asks while one of its tools runs, and Kiro passes it
+ * on as `_kiro/mcp/elicitation`, not as ACP's `elicitation/create`:
+ * `{ sessionId, toolCallId, elicitation }`, where `elicitation` is the
+ * same form (read from kiro-cli 3.13.0's own code). So the form is read,
+ * shown and answered like one from any other agent - see
+ * {@link askElicitation}, which also says which forms are declined.
+ *
+ * Unanswered, Kiro tells the server the person cancelled the question.
+ */
+export function answerKiroV3McpQuestion(params: unknown, session: AcpExtensionSession): Promise<AcpElicitationResponse> {
+
+    const { elicitation } = (params ?? {}) as { elicitation?: AcpElicitationRequest | null };
+
+    return askElicitation(elicitation ?? {}, session.ask);
+}
+
 async function put(ask: AskHook, prompt: string, options: readonly QuestionOption[], multi: boolean, raw: unknown): Promise<string> {
 
     const choices = options.map(option => {
 
-        const about = [option.recommended === true ? "Recommended." : "", words(option.description)].filter(Boolean).join(" ");
+        const about = [recommendation(option), words(option.description)].filter(Boolean).join(" ");
 
         return { label: words(option.title), ...(about ? { description: about } : {}) };
     });
 
     return (await ask({ prompt, raw, ...(choices.length ? { options: choices } : {}), ...(multi ? { multi: true } : {}) }).answer).trim();
+}
+
+/** That a choice is the recommended one, and why when Kiro says why. */
+function recommendation(option: QuestionOption): string {
+
+    if (option.recommended !== true)
+        return "";
+
+    const why = words(option.recommendationReason);
+
+    if (!why)
+        return "Recommended.";
+
+    return `Recommended: ${why}${/[.!?]$/.test(why) ? "" : "."}`;
 }
 
 /** The choices that have a name to show. */

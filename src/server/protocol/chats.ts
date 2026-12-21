@@ -80,6 +80,9 @@ export interface ChatRow {
     /** Pinned: listed at the top. Archived: out of the list, under "Archived" at its foot. */
     mark?: ChatMark;
 
+    /** The runtime of its last conversation, by id. Absent: none has started yet. */
+    runtime?: string;
+
     /** A phase chat: the spec and phase SDD made it for. The list folds it under its spec. */
     spec?: ChatSpecLink;
 

@@ -69,6 +69,32 @@ export interface SpecPhaseView {
 
     /** The Idea step: Eesha writes it from the New spec form, with no chat. */
     chatless?: true;
+
+    /** The file it writes - `design.md`. The implementation writes none: the plan it works from, once that is written. */
+    file?: string;
+
+    /** Its file is there and not empty. Never on the implementation. */
+    written?: true;
+
+    /** The tasks are run from it, wave by wave: the implementation, or a written plan that starts its own tasks. */
+    plan?: true;
+
+    /** The runtime it would start on now, by its id. Only in `API.sddWidget`'s answer. */
+    runtime?: string;
+
+    /** It has a prompt of its own to show. */
+    prompt?: true;
+
+    /** Not a phase of its own on screen: the one before it starts its work and shows its chats. */
+    hidden?: true;
+}
+
+/** A plugin that has a page for a spec: its ref, and what the page is called. */
+export interface SpecPluginPage {
+
+    ref: string;
+
+    label: string;
 }
 
 /**
@@ -133,6 +159,12 @@ export interface SpecWidgetView {
 
     /** The first phase not done. Absent: every phase is done. */
     next?: SpecWidgetNext;
+
+    /** The plan has waves to draw as a graph. */
+    waves?: true;
+
+    /** The pages of the plugin the spec's phases run on. Absent: it has none. */
+    pages?: SpecPluginPage[];
 }
 
 /** One spec in the spec list: its list row, how it runs, and its phases. */
@@ -268,7 +300,7 @@ export interface NativeOffer {
  * the spec folder and the branch itself.
  */
 export type NewSpecAnswer =
-    | { name: string }
+    | { name: string; chatId?: string; note?: string }
     | { problem: string }
     | { chat: { folder: string; workspace: string; text: string } };
 

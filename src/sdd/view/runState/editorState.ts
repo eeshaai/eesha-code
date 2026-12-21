@@ -1,7 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { NOTHING_CLOSED, TYPE_SCALES } from "../runViewHelpers";
 import type { useShownPhase } from "./shownPhase";
 import type { useRunState } from "../runState";
+
+/** The narrowest file area that starts with its outline open, in pixels: the outline takes 224 of them. */
+const OUTLINE_ROOM = 760;
+
+/** The outline as opened or closed by hand. Kept outside the view: each file of a spec is a view of its own. */
+let outlinePicked: boolean | undefined;
 
 /** The editors and the notes: whole-document editing, the block editor, the outline rail and the note composer. */
 export function useEditorState(p: Pick<ReturnType<typeof useShownPhase>, "artifact"> & { props: Parameters<typeof useRunState>[0] }) {
@@ -80,10 +86,26 @@ export function useEditorState(p: Pick<ReturnType<typeof useShownPhase>, "artifa
 
     /**
      * The two side rails, each with its own switch, so both can be open
-     * at once. The outline starts open because a spec is long. Each
-     * setting holds for as long as the panel is open.
+     * at once. The outline starts open because a spec is long, but not
+     * in an area too narrow for it and the document. Opened or closed by
+     * hand, it stays that way in every file until the page is loaded again.
      */
-    const [outlineOpen, setOutlineOpen] = useState(true);
+    const [outlineOpen, setOutlineNow] = useState(outlinePicked ?? true);
+
+    const setOutlineOpen = (change: (open: boolean) => boolean) => {
+
+        outlinePicked = change(outlineOpen);
+        setOutlineNow(outlinePicked);
+    };
+
+    useLayoutEffect(() => {
+
+        const width = document.querySelector(".sdd-view")?.clientWidth;
+
+        if (outlinePicked === undefined && width !== undefined && width < OUTLINE_ROOM)
+            setOutlineNow(false);
+
+    }, []);
 
     /**
      * The outline items collapsed in each document, by file line, keyed
@@ -116,22 +138,6 @@ export function useEditorState(p: Pick<ReturnType<typeof useShownPhase>, "artifa
     // Open on load when a note was being rewritten before a reload: the
     // rewrite is kept (see `noteEdit`), and the field is in this rail.
     const [notesOpen, setNotesOpen] = useState(() => props.savedDocDrafts?.noteEdit !== undefined);
-
-    /**
-     * Note groups the reader has folded away, by line. Kept only while
-     * the panel is open; it is a view setting, not part of the note.
-     */
-    const [folded, setFolded] = useState<ReadonlySet<number>>(new Set());
-
-    const fold = (line: number) => setFolded(current => {
-
-        const next = new Set(current);
-
-        if (!next.delete(line))
-            next.add(line);
-
-        return next;
-    });
 
     /** A note being rewritten, and the text so far. */
     const [noteEdit, setNoteEdit] = useState<{ id: string; text: string } | undefined>(() => props.savedDocDrafts?.noteEdit);
@@ -204,5 +210,5 @@ export function useEditorState(p: Pick<ReturnType<typeof useShownPhase>, "artifa
         setComposing(undefined);
     };
 
-    return { editing, setEditing, diffing, setDiffing, closing, setClosing, editorRef, blockRef, typeStep, setTypeStep, typeScale, hoverLine, setHoverLine, pinned, setPinned, blockEdit, setBlockEdit, outlineOpen, setOutlineOpen, outlineClosed, setOutlineClosed, closedIn, toggleOutlineItem, notesOpen, setNotesOpen, folded, setFolded, fold, noteEdit, setNoteEdit, composing, setComposing, noteDrafts, setNoteDrafts, draftKey, notesAt, setNotesAt, notesJumps, notesBodyRef, noteFlashTimer, showNotes, openComposer, closeComposer, dropDraft, cancelComposer };
+    return { editing, setEditing, diffing, setDiffing, closing, setClosing, editorRef, blockRef, typeStep, setTypeStep, typeScale, hoverLine, setHoverLine, pinned, setPinned, blockEdit, setBlockEdit, outlineOpen, setOutlineOpen, closedIn, toggleOutlineItem, notesOpen, setNotesOpen, noteEdit, setNoteEdit, composing, setComposing, noteDrafts, notesAt, setNotesAt, notesBodyRef, noteFlashTimer, showNotes, openComposer, closeComposer, dropDraft, cancelComposer };
 }

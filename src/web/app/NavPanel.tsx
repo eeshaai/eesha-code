@@ -10,9 +10,11 @@ import GitPane from "../GitPane";
 import { NAV_MAX, NAV_MIN } from "../sideState";
 import SideView from "../SideView";
 import SpecsPane from "../SpecsPane";
+import type { SpecHere } from "../specsPane/tree";
 import { sddPlace } from "../workspacePick";
 import { useApp } from "./context";
 import { fileName, gitWhere, NO_AGENT_FILES } from "./helpers";
+import { stageOfPhase } from "./specFile";
 
 /*
  * The icon bar and the panel on the left with the one view it picked.
@@ -25,8 +27,16 @@ export function NavPanel() {
         settings, navWidth, listOpen, maximized, setNavWidth, view, chats, chatsLoaded, chatId, herePlace, kiroRows, openKiro, changeKiro, newChat,
         workspaces, deleteRow, markChat, aliases, views, visited, setNewSpecIn, viewPlace, chatOn, currentFile, revealFile, running, workspaceWorking,
         agentFiles, tabs, setRepos, attach, open, setTabs, setEditorHidden, setEditing, setFindingFile, setBesideHidden, setPanelState, setRevealFile,
-        gitAsk, addToast, hasFolder, setChangesBody
+        gitAsk, addToast, hasFolder, setChangesBody, pageSpec, stageNow
     } = useApp();
+
+    // Right after a move to a session the server has not said its stage yet: its row in the list knows it.
+    const early = chatId ? chats.find(row => row.chatId === chatId)?.spec : undefined;
+    const here: SpecHere | undefined = pageSpec
+        ? { ...pageSpec, ...(stageNow ? { stage: stageNow.id } : {}), ...(chatId ? { chatId } : {}) }
+        : early
+            ? { spec: early.spec, ...(early.folder ? { folder: early.folder } : {}), stage: stageOfPhase(early.phase), chatId }
+            : undefined;
 
     return !settings
         ? (
@@ -65,6 +75,8 @@ export function NavPanel() {
                                     chats={chats}
                                     place={herePlace}
                                     workspaces={workspaces}
+                                    aliases={aliases}
+                                    here={here}
                                     onNewSpec={workspace => setNewSpecIn({ place: sddPlace(workspace) })} />
                             </div>
                         )

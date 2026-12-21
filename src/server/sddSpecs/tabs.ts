@@ -8,7 +8,7 @@ import { eeshaHome } from "../paths";
 import type { PhaseOwner } from "../../chat/chatHost";
 import type { ChatSpecLink } from "../../shared/chatMessages";
 import { folderKey } from "../protocol";
-import { coreOf, cutOffKey, pendingKey, placeRoots, type SddSpecs, type SpecEntry } from "../sddSpecs";
+import { coreOf, cutOffKey, placeRoots, type SddSpecs, type SpecEntry } from "../sddSpecs";
 
 /*
  * Specs shown in tabs: opening one, its messages, a tab going away, and the controller behind each spec.
@@ -60,16 +60,6 @@ export async function open(sddSpecs: SddSpecs, view: string, place: SddPlace, sp
     });
 
     await entry.controller.refresh();
-
-    // A Kiro spec New spec just made: its first phase starts now,
-    // with the description, as Kiro's own `/spec new` would.
-    const start = sddSpecs.pendingStarts.get(pendingKey(place, spec));
-
-    if (start) {
-
-        sddSpecs.pendingStarts.delete(pendingKey(place, spec));
-        entry.controller.receive({ type: "run", stageId: start.stageId, note: start.note });
-    }
 
     if (cutOff)
         sddSpecs.server.toTab(view, { type: "eesha.note", text: `The phase '${entry.phaseNames?.get(cutOff) ?? cutOff}' was cut off when Eesha Code stopped while it ran. Its document may be half written - run it again.` });

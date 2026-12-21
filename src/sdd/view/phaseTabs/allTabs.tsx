@@ -4,7 +4,6 @@ import Markdown from "../../../view/Markdown";
 import { PhaseTab } from "../../../view/PhasePanel";
 import { problemsTab } from "../../../view/templates/ProblemsTab";
 import DocDiffView from "../DocDiffView";
-import LogPanel from "../../../view/templates/LogPanel";
 import WaveGraph from "../WaveGraph";
 import { stickyChain, Icon } from "../runViewHelpers";
 import type { usePhaseTabs } from "../phaseTabs";
@@ -15,18 +14,17 @@ export function useAllTabs(p: { ctx: Parameters<typeof usePhaseTabs>[0] }) {
     const { ctx } = p;
 
     const {
-        props, specStages, isRunning, startPhase, startTasks, queuedTasks, openFile, logsByTask,
-        stopPhase, sessionCost,
-        problems, docStage, artifact, content, draftingStage, current, promptPath,
-        promptText, setPanePick, pointPane, tabIds, pluginTabs,
+        startTasks, queuedTasks,
+        problems, docStage, artifact, content, promptPath,
+        promptText, tabIds, pluginTabs,
         editing, diffing, closing, setClosing, editorRef, blockRef, typeScale, hoverLine,
         setHoverLine, pinned, setPinned, blockEdit, setBlockEdit, composing, showNotes, openComposer,
         full, marks, setDrafts, draft, promptEditing, promptClosing, setPromptClosing,
         promptEditorRef, promptBodyRef, promptDraft, body, bodyRef, gutterChars, readingRef,
         baselineBody, docChain, notesHere, openNotes, tasks, units, unitsDone,
-        setLaunched, chats, chatTasksOf, isWorking, waves, yourTurn, runningWave, tasksRef,
-        goToRunningWave, pending, logLines, lanePicker, logEntries, phaseUsage, listedRuns, talksTo,
-        paneRun, paneLines, paneEntries, askingStage, logsLoading, unitById, questionBoxes, handed,
+        setLaunched, isWorking, waves, yourTurn, runningWave, tasksRef,
+        goToRunningWave, pending,
+        unitById, questionBoxes, handed,
         tillOf, tillFace, tillAsk, setTillAsk, tillPicked, setTillPicked, askTill, graphFace,
         blockOf, openBlock, commitBlock, saveNow, savePrompt, discardPrompt, promptChain,
         promptHeadings, goToPromptLine, discardDraft, goToLine, renderRevision, markdownComponents,
@@ -125,8 +123,8 @@ export function useAllTabs(p: { ctx: Parameters<typeof usePhaseTabs>[0] }) {
             title: openNotes.length
                 ? openNotes.length + " open review note" + (openNotes.length === 1 ? "" : "s")
                 : "The document - read it, pin a block, leave a note, edit a block in place or the whole file",
-            info: artifact === undefined ? undefined : docInfo("document", docTools, artifact),
-            render: () => artifact === undefined ? null : (
+            info: artifact === undefined || !docStage?.exists ? undefined : docInfo("document", docTools, artifact),
+            render: () => artifact === undefined || !docStage?.exists ? <EmptyNote icon="file" text="Not written yet." /> : (
                 <section
                     className={"sdd-doc" + (full ? " sdd-doc--full" : "")}
                     aria-label="Document">
@@ -250,9 +248,6 @@ export function useAllTabs(p: { ctx: Parameters<typeof usePhaseTabs>[0] }) {
                                     */}
                                     <div className="md-gutter">
                                         {marks.map(mark => {
-
-                                            const here = notesHere.get(mark.line) ?? [];
-                                            const open = here.filter(one => !one.resolved).length;
 
                                             return (
                                                 <React.Fragment key={mark.line}>
@@ -523,21 +518,6 @@ export function useAllTabs(p: { ctx: Parameters<typeof usePhaseTabs>[0] }) {
                         {notesRail}
                     </div>
                 </section>
-            )
-        },
-
-        logs: {
-            id: "logs",
-            label: "Logs",
-            count: logLines.length,
-            title: current ? `What ${currentLabel} said while it ran` : "Activity",
-            tools: lanePicker,
-            // No empty text: the tab is the log's own, so it draws the
-            // panel whether or not the phase has said anything yet.
-            render: () => (
-                <div className="log-tab">
-                    <LogPanel entries={logEntries} loading={logsLoading} />
-                </div>
             )
         },
 

@@ -1,21 +1,22 @@
 import { useEffect, useState } from "react";
 
 import { type MenuEntry, mostUrgent, type SessionGroup, SessionList, type SessionRow } from "../view/ui";
-import { API, type ChatMark, type ChatRow, type KiroRow, newestAt, type SpecExplorerView, type Workspace, workspaceKey } from "../server/protocol";
+import { API, type ChatMark, type ChatRow, type KiroRow, newestAt, type SpecExplorerView, type SpecSort, type Workspace, workspaceKey } from "../server/protocol";
 import { bridge } from "./bridge";
-import { type Aliases, chatsIn, copyName, folded, oldCopies } from "./chatGroups";
+import { type Aliases, chatsIn, copyName, folded, inSpecExplorer, oldCopies } from "./chatGroups";
 import { chatAddress } from "./pageRoute";
 import { isMac, modName } from "./shortcuts";
 import { loadClosedGroups, saveClosedGroups, type SessionGroupKey } from "./sideState";
 import SideView, { type SideViewAction } from "./SideView";
-import { askText, countsLine, type ListedSpec, workItemFacts } from "./sideViewFacts";
+import { askText, countsLine, type ListedFolder, listedFolders, type ListedSpec, workItemFacts } from "./sideViewFacts";
+import { chatsInTree } from "./specsPane/tree";
 import { useShownPlace } from "./WorkspacePicker";
 import { dueText } from "../view/chat/BackgroundStrip";
 
 export { StateDot } from "./chatList/StateDot";
 
 /*
- * The Sessions view of the panel on the left (see sideState.ts). It
+ * The Session explorer: the Sessions view of the panel on the left (see sideState.ts). It
  * lists the workspace the header's picker names (WorkspacePicker.tsx):
  * the page's own - the session's, or the workspace page's - else the one
  * picked last.
@@ -26,9 +27,10 @@ export { StateDot } from "./chatList/StateDot";
  * that narrows every group to the names that hold what is typed.
  *
  * Only sessions are listed here. The specs have their own view (the
- * Specs view, SpecsPane.tsx). A spec's phase chats are sessions, so they
- * are listed, with the checklist icon in front of their name
- * ("spec · Phase").
+ * Specs view, SpecsPane.tsx), and a spec's phase chats are listed there,
+ * not here. One that view has no line for - its spec is gone, or the
+ * workspace is archived - is listed here, with the checklist icon in
+ * front of its name, so it can still be opened.
  *
  * Then the groups, each hidden while it has nothing in it:
  * 1. Pinned - the pinned sessions of every workspace.
@@ -124,16 +126,37 @@ function itemNames(items: readonly MenuEntry[]): string {
     return items.flatMap(item => typeof item === "object" && "label" in item ? [item.label] : []).join(", ");
 }
 
+interface SpecsRead {
+
+    specs?: ListedSpec[];
+
+    folders?: ListedFolder[];
+
+    /** The order the workspace's specs are shown in. */
+    sort?: SpecSort;
+
+    problem?: string;
+}
+
+/**
+ * The last answer for each workspace. A move to another session or stage
+ * draws the page again: it starts from these, so the list is there at
+ * once, and reads them again.
+ */
+const lastRead = new Map<string, SpecsRead>();
+
+const NOT_READ: SpecsRead = {};
+
 /**
  * The specs of a saved workspace, read from the server and read again
  * when a spec changes. Nothing until the first answer, and for a place
  * that is no workspace or an archived one. The Specs view
  * (SpecsPane.tsx) reads them with this too.
  */
-export function useSpecs(workspace: Workspace | undefined): { specs?: ListedSpec[]; problem?: string } {
+export function useSpecs(workspace: Workspace | undefined): SpecsRead {
 
     const key = workspace && !workspace.archived ? workspaceKey(workspace) : undefined;
-    const [read, setRead] = useState<{ key: string; specs?: ListedSpec[]; problem?: string } | undefined>();
+    const [read, setRead] = useState<{ key: string } & SpecsRead | undefined>();
 
     useEffect(() => {
 
@@ -152,13 +175,11 @@ export function useSpecs(workspace: Workspace | undefined): { specs?: ListedSpec
                 if (answer.problem || !Array.isArray(answer.folders))
                     return setRead({ key, problem: answer.problem ?? "The server sent no list." });
 
-                // Specs made in another workspace on the same folder are that workspace's.
-                setRead({
-                    key,
-                    specs: answer.folders.flatMap(folder => folder.specs
-                        .filter(spec => !spec.elsewhere)
-                        .map(spec => ({ row: spec, ...(folder.main ? {} : { folder: folder.folder }) })))
-                });
+                const folders = listedFolders(answer.folders);
+                const now: SpecsRead = { folders, specs: folders.flatMap(folder => folder.specs), sort: answer.sort };
+
+                lastRead.set(key, now);
+                setRead({ key, ...now });
             })
             .catch(() => undefined);
 
@@ -178,7 +199,7 @@ export function useSpecs(workspace: Workspace | undefined): { specs?: ListedSpec
 
     }, [key, workspace?.folders.join("|")]);
 
-    return read && read.key === key ? read : {};
+    return read && read.key === key ? read : key ? lastRead.get(key) ?? NOT_READ : NOT_READ;
 }
 
 export default function ChatList({ chats, loaded, current, place, kiro, onOpenKiro, onRenameKiro, onDeleteKiro, onNew, workspaces, onRename, onDelete, onMark }: ChatListProps) {
@@ -207,8 +228,8 @@ export default function ChatList({ chats, loaded, current, place, kiro, onOpenKi
     const { shownKey, shown } = useShownPlace(chats, workspaces, place);
     const workspace = shown.workspace;
 
-    // Only for the work item card's count of specs.
-    const { specs } = useSpecs(workspace);
+    // For the work item card's count of specs, and to leave out the sessions the Spec explorer lists.
+    const { specs, folders: specFolders, problem: specsProblem } = useSpecs(workspace);
 
     /** The sessions whose old copies show. Starts with none. */
     const [copiesOpen, setCopiesOpen] = useState<string[]>([]);
@@ -269,8 +290,14 @@ export default function ChatList({ chats, loaded, current, place, kiro, onOpenKi
     };
 
     // The sessions of the shown workspace: pinned ones are under Pinned, archived ones under Done.
-    const here = chatsIn(chats, shownKey);
-    const copies = oldCopies(chats.filter(chat => matches(chat.title)));
+    // A spec's session is left out when the Spec explorer lists it. While the specs of this workspace are being read, all are.
+    const inTree = specFolders ? chatsInTree(specFolders, chats, shownKey) : undefined;
+    const elsewhere = (chat: ChatRow): boolean => inSpecExplorer(chat, workspaces)
+        && (chat.workspace !== shownKey || (inTree ? inTree.has(chat.chatId) : !specsProblem));
+
+    const own = chats.filter(chat => !elsewhere(chat));
+    const here = chatsIn(own, shownKey);
+    const copies = oldCopies(own.filter(chat => matches(chat.title)));
     const isFolded = (chat: ChatRow): boolean => chat.copyOf !== undefined && copies.get(chat.copyOf)?.includes(chat) === true;
 
     /** A session's row with its old copies folded under it. While they are hidden, its dot is the most urgent one of them all. */
@@ -293,7 +320,7 @@ export default function ChatList({ chats, loaded, current, place, kiro, onOpenKi
         };
     };
 
-    const pinned = chats.filter(chat => chat.mark === "pinned" && matches(chat.title));
+    const pinned = own.filter(chat => chat.mark === "pinned" && matches(chat.title));
     const done = here.filter(chat => chat.mark === "archived" && matches(chat.title));
     const unmarked = here.filter(chat => !chat.mark && matches(chat.title));
     const live = unmarked.filter(chat => !isFolded(chat));
@@ -396,7 +423,7 @@ export default function ChatList({ chats, loaded, current, place, kiro, onOpenKi
     return (
         <SideView
             name="sessions"
-            title="Sessions"
+            title="Session explorer"
             fact={needCount ? `${needCount} need${needCount === 1 ? "s" : ""} you` : undefined}
             actions={[
                 ...(canChat ? [{ icon: "edit-draft" as const, label: "New session", title: `New session in ${shown.label} (${mod}+Shift+O)`, onClick: () => onNew(shown.path, workspace ? shownKey : undefined) }] : [])

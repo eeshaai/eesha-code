@@ -5,14 +5,11 @@ import { TabBody } from "./phasePanel/TabBody";
 import { SplitColumns } from "./phasePanel/SplitColumns";
 
 /**
- * The shell both panels are laid out in: a title bar with its actions
- * on the right, a rail down the left, tabs filling the rest, and - when
+ * The shell a spec's file is laid out in: tabs filling the panel, and - when
  * asked for - a footer holding the open tab's file and tools.
  *
  * It knows nothing about specs, workflows, documents or runs. A tab is
- * an id, a label and something to render; the rail is whatever the
- * caller hands it (`WorkflowRail`), or nothing - the spec panel has no
- * rail and shows its phases in the header (`PhaseSteps`).
+ * an id, a label and something to render.
  */
 
 export interface PhaseTab {
@@ -66,21 +63,6 @@ export interface PhasePanelProps {
     /** Extra classes on the root, for a caller's own rules. */
     className?: string;
 
-    /** The top bar - title, path, whatever the caller wants read first. */
-    header?: React.ReactNode;
-
-    /**
-     * The actions at the right end of the top bar - Run, Stop, a gate's
-     * answer - reachable from any tab.
-     */
-    actions?: React.ReactNode;
-
-    /**
-     * The left column: the caller's own rail. Absent, there is no left
-     * column - the spec panel puts its phases in the header instead.
-     */
-    rail?: React.ReactNode;
-
     /**
      * Something above the tabs about the whole panel right now - a gate
      * waiting for an answer, which step the tabs describe.
@@ -93,9 +75,6 @@ export interface PhasePanelProps {
     activeTab?: string;
 
     onTab(id: string): void;
-
-    /** A column on the right, beside the tabs - the spec panel's sessions pane. */
-    aside?: React.ReactNode;
 
     /**
      * The column widths the person dragged, in percent of the panel. A
@@ -156,7 +135,7 @@ function tabLabel(tab: PhaseTab, open: boolean): React.ReactNode {
 }
 
 export default function PhasePanel({
-    className, header, actions, rail, card, tabs, activeTab, onTab, aside, widths, onWidths, footer, footerEnd
+    className, card, tabs, activeTab, onTab, widths, onWidths, footer, footerEnd
 }: PhasePanelProps) {
 
     const shown = tabs.find(tab => tab.id === activeTab) ?? tabs[0];
@@ -169,10 +148,6 @@ export default function PhasePanel({
             </>
         )
         : undefined;
-
-    const railColumn = rail !== undefined && (
-        <div className="phase-panel__rail">{rail}</div>
-    );
 
     const middle = (
         <div className="phase-panel__pane">
@@ -205,39 +180,20 @@ export default function PhasePanel({
         </div>
     );
 
-    const asideColumn = aside && (
-        <div className="phase-panel__aside">{aside}</div>
-    );
-
     return (
         <div className={"phase-panel" + (className ? " " + className : "")}>
-
-            {(header || actions) && (
-                <div className="phase-panel__header">
-
-                    <div className="phase-panel__header-main">{header}</div>
-
-                    {actions && <div className="phase-panel__actions">{actions}</div>}
-                </div>
-            )}
 
             <div className="phase-panel__body">
 
                 {onWidths
                     ? (
                         <SplitColumns
-                            rail={railColumn || undefined}
                             middle={middle}
-                            aside={asideColumn || undefined}
                             widths={widths}
                             onWidths={onWidths} />
                     )
                     : (
-                        <>
-                            {railColumn}
-                            {middle}
-                            {asideColumn}
-                        </>
+                        middle
                     )}
             </div>
 

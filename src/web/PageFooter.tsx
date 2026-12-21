@@ -12,7 +12,7 @@ import { openWindow } from "./openWindow";
 import { chatAddress } from "./pageRoute";
 import { RECENT_SHOWN, type RecentPlace, recentKey } from "./recent";
 import { askText, chatsOfSpec, phaseIdOf, phaseLines } from "./sideViewFacts";
-import { PHASE_LOOK } from "./SpecsPane";
+import { PHASE_LOOK } from "./specsPane/phaseLook";
 import { StepButton } from "./pageFooter/StepButton";
 
 /*
@@ -81,8 +81,8 @@ export interface PageFooterProps {
     /** Where ChatPane draws the chat's own items. */
     chatSlot?(element: HTMLElement | null): void;
 
-    /** The Logs item: absent with no session. */
-    logs?: { shown: boolean; onClick(): void };
+    /** The Logs item: absent with no session and no spec. `ofSpec`: a spec with no session beside it. */
+    logs?: { shown: boolean; ofSpec?: boolean; onClick(): void };
 
     /** The session's shell - the same way. */
     shell?: { shown: boolean; onClick(): void };
@@ -560,7 +560,7 @@ export default function PageFooter(props: PageFooterProps) {
                     {chatSlot ? <span className="eesha-foot-chat" ref={chatSlot} /> : null}
                     {logs
                         ? (
-                            <FooterItem label="Logs of this session" title="Logs of this session (Ctrl+Shift+U)" pressed={logs.shown} onClick={logs.onClick}>
+                            <FooterItem label={logs.ofSpec ? "Logs of this spec" : "Logs of this session"} title={logs.ofSpec ? "Logs of this spec" : "Logs of this session (Ctrl+Shift+U)"} pressed={logs.shown} onClick={logs.onClick}>
                                 <UiIcon name="logs" size="sm" />
                                 <span>Logs</span>
                             </FooterItem>

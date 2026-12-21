@@ -353,5 +353,5 @@ export function useTaskRows(p: Pick<ReturnType<typeof useDocRenderers>, "detailC
         </div>
     );
 
-    return { openTasks, setOpenTasks, toggleOpen, detailsToggle, taskDetails, runControl, taskBox, groupRow, taskTree, unitRow };
+    return { taskTree };
 }

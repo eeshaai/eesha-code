@@ -2,7 +2,7 @@ import { useEffect } from "react";
 
 import { ChatInfo, ChatRow, mainFolderOf, type Workspace, workspaceKey, worktreeOpen } from "../../server/protocol";
 import { bridge } from "../bridge";
-import { earlyChatPlace } from "../pageRoute";
+import { earlyChatPlace, type SpecInAddress } from "../pageRoute";
 import { type Aliases, folderName } from "../chatGroups";
 import type { TabsState } from "../editorTabs";
 import type { PanelState, View, Widths } from "../sideState";
@@ -47,6 +47,9 @@ export function usePlace(p: {
     workspacePage: boolean;
     workspaceAt: string | undefined;
     oldSpecLink: unknown;
+
+    /** A stage of a spec with no session: the page is that stage's. */
+    stageAt: SpecInAddress | undefined;
     sddWorkspace: Workspace | undefined;
     sddShown: ReturnType<typeof sddPlace> | undefined;
     tabs: TabsState;
@@ -57,10 +60,10 @@ export function usePlace(p: {
     navWidth: number;
     widths: Widths;
     panelState: PanelState;
-    layout: { current: { listOpen: boolean; navWidth: number; widths: Widths; chatBeside: boolean; workspacePage: boolean } };
+    layout: { current: { listOpen: boolean; navWidth: number; widths: Widths; chatBeside: boolean } };
 }) {
 
-    const { chat, chatId, chats, workspaces, aliases, unknown, moved, settings, workspacePage, workspaceAt, oldSpecLink, sddWorkspace, sddShown, tabs, editorHidden, besideHidden, setBesideHidden, listOpen, navWidth, widths, panelState, layout } = p;
+    const { chat, chatId, chats, workspaces, aliases, unknown, moved, settings, workspacePage, workspaceAt, oldSpecLink, stageAt, sddWorkspace, sddShown, tabs, editorHidden, besideHidden, setBesideHidden, listOpen, navWidth, widths, panelState, layout } = p;
 
     /** The session's workspace, for the header row: its name, "No workspace", or its first folder and how many more. */
     const chatPlace = chat?.workspace;
@@ -77,7 +80,7 @@ export function usePlace(p: {
     /** There is a chat the panels and tabs can show things of. */
     const chatOn = chat !== undefined && !unknown && !moved && !settings;
 
-    layout.current = { listOpen, navWidth, widths, chatBeside: chatOn, workspacePage };
+    layout.current = { listOpen, navWidth, widths, chatBeside: chatOn || stageAt !== undefined };
 
     /** The session has a folder: AI changes needs one. */
     const hasFolder = (chat?.folders.length ?? 0) > 0;
@@ -135,7 +138,7 @@ export function usePlace(p: {
     /** The editor shows: a tab is open and it was not hidden. */
     const editorShown = chatOn && tabs.tabs.length > 0 && !editorHidden;
 
-    /** On a workspace page: a spec tab, or a file the spec opened, shows beside the page. */
+    /** On a workspace page: a file or a diff shows in its place - or beside it, on a stage's page. */
     const workspaceEditorShown = workspacePage && tabs.tabs.length > 0 && !editorHidden;
 
     /** On the start page: a file or a diff that the Git or Files view opened shows beside the page. */
@@ -159,11 +162,14 @@ export function usePlace(p: {
      * The views the icon bar offers now: Specs on a page with a workspace,
      * Files and Git on every page (they say when there is nothing to show),
      * AI changes with a session that has a folder - it needs git, which
-     * records each turn.
+     * records each turn. Specs is there before the server says the
+     * session's workspace too, so the Spec explorer does not blink on a
+     * move to another session.
      */
+    const early = !chat && earlyPlace !== undefined && workspaces.some(one => workspaceKey(one) === earlyPlace);
     const views: View[] = [
         "sessions",
-        ...(!settings && sddShown ? ["specs" as const] : []),
+        ...(!settings && (sddShown || early) ? ["specs" as const] : []),
         ...(!settings ? ["files" as const, "git" as const] : []),
         ...(chatOn && hasFolder ? ["changes" as const] : [])
     ];

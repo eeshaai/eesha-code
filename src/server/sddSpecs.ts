@@ -118,16 +118,21 @@ export async function tagSpec(store: ChatStore, place: Pick<SddPlace, "key" | "m
  * Whether a spec belongs to this workspace: the one it was made in, while
  * that workspace is still in the list. A spec with no such workspace -
  * made by someone else, or in a workspace since removed - belongs to the
- * folder's first workspace, the one keyed by the folder itself.
+ * folder's first workspace, the one keyed by the folder itself. With no
+ * such workspace in the list it belongs to every workspace on the folder,
+ * so it is never hidden from all of them.
+ *
+ * `added`: the folder is one the workspace has besides its main one. A
+ * spec there that no workspace in the list made is always this one's too.
  */
-export function specIsHere(store: ChatStore, place: Pick<SddPlace, "key" | "mainFolder">, spec: string, keys: ReadonlySet<string>): boolean {
+export function specIsHere(store: ChatStore, place: Pick<SddPlace, "key" | "mainFolder">, spec: string, keys: ReadonlySet<string>, added = false): boolean {
 
     const saved = store.get<Record<string, unknown>>(SPEC_WORKSPACES_KEY);
     const tag = saved && typeof saved === "object" ? saved[specTag(place.mainFolder, spec)] : undefined;
 
     return typeof tag === "string" && keys.has(tag)
         ? tag === place.key
-        : place.key === folderKey(place.mainFolder);
+        : added || place.key === folderKey(place.mainFolder) || !keys.has(folderKey(place.mainFolder));
 }
 
 /** The saved spec order of a workspace - the key the Specs view uses. */
@@ -178,6 +183,17 @@ export function placeRoots(place: SddPlace): string[] {
     return [...place.folders];
 }
 
+/**
+ * A phase or a wave of the spec runs now. With no tab nothing is posted,
+ * so the controller itself is asked. Having no tab says nothing: a
+ * session of the spec opened with its file closed has none either, and
+ * nothing runs.
+ */
+export function works(entry: Pick<SpecEntry, "working" | "view" | "released" | "controller">): boolean {
+
+    return entry.view ? entry.working : !entry.released && entry.controller.busy;
+}
+
 /** Core over one workspace for New Spec and the Specs view. */
 export function coreOf(server: SddHostServer, place: SddPlace): Promise<SddCore> {
 
@@ -211,10 +227,10 @@ export class SddSpecs {
     made = 0;
 
     /**
-     * A Kiro spec New spec just made, and the first phase to start with
-     * the description typed there - started when the spec's page opens,
-     * so its permission cards have a tab to show in. Kept in memory: a
-     * restart in between leaves an empty spec, and Run starts it.
+     * A Kiro spec New spec just made, and its first phase with the
+     * description typed there. The phase starts right after the spec is
+     * made (`startFirst`). Kept until it did start, so a start that was
+     * refused still has the description the next time. In memory only.
      */
     readonly pendingStarts = new Map<string, { stageId: string; note: string }>();
 
@@ -288,7 +304,7 @@ export class SddSpecs {
     /** How many specs have a phase or wave running now - shown with the chats' count. */
     get working(): number {
 
-        return [...this.entries].filter(entry => entry.working || (!entry.view && !entry.released)).length;
+        return [...this.entries].filter(works).length;
     }
 
     /** See list in sddSpecs/listing.ts. */
@@ -341,10 +357,11 @@ export class SddSpecs {
      * Starts a phase of a spec from outside the spec's own page - `>spec`
      * and the spec's box beside it. The spec's own controller runs it,
      * made with no tab when no tab shows the spec. `note`: text typed for
-     * the phase's first pass. Answers the phase chat it runs in, or why
-     * it did not start.
+     * the phase's first pass. `revise`: the phase's document is written,
+     * and `note` says what to change in it. Answers the phase chat it runs
+     * in, or why it did not start.
      */
-    async start(place: SddPlace, spec: string, stageId: string, note?: string): Promise<{ chatId: string } | { problem: string }> {
+    async start(place: SddPlace, spec: string, stageId: string, note?: string, revise = false): Promise<{ chatId: string } | { problem: string }> {
 
         const core = await coreOf(this.server, place);
 
@@ -352,7 +369,11 @@ export class SddSpecs {
             return { problem: `There is no spec '${spec}' in ${place.mainFolder}.` };
 
         const entry = find(this, place, spec) ?? make(this, place, spec);
-        const answer = await entry.controller.startPhase(stageId, note);
+        const first = this.pendingStarts.get(pendingKey(place, spec));
+        const answer = await entry.controller.startPhase(stageId, note ?? (first?.stageId === stageId ? first.note : undefined), revise);
+
+        if ("chatId" in answer)
+            this.pendingStarts.delete(pendingKey(place, spec));
 
         // A spec with no tab shows as working while its phase runs.
         this.server.toAll({ type: "eesha.specsChanged" });
@@ -360,10 +381,22 @@ export class SddSpecs {
         return answer;
     }
 
-    /** The workspace's spec order. Kept under the key `specSort`. */
+    /**
+     * Starts the first phase of a Kiro spec New spec just made, with its
+     * description, as Kiro's own `/spec new` would. Nothing: the spec has
+     * no such start waiting - every other style's phases start by hand.
+     */
+    async startFirst(place: SddPlace, spec: string): Promise<{ chatId: string } | { problem: string } | undefined> {
+
+        const first = this.pendingStarts.get(pendingKey(place, spec));
+
+        return first ? this.start(place, spec, first.stageId) : undefined;
+    }
+
+    /** The workspace's spec order: most recent first until A to Z is picked. Kept under the key `specSort`. */
     sortOf(place: SddPlace): SpecSort {
 
-        return this.server.store.get<SpecSort>(sddStorePrefix(place.key) + SORT_KEY) === "recent" ? "recent" : "alpha";
+        return this.server.store.get<SpecSort>(sddStorePrefix(place.key) + SORT_KEY) === "alpha" ? "alpha" : "recent";
     }
 
     /** Keeps the workspace's spec order, and every tab reads its list again. */

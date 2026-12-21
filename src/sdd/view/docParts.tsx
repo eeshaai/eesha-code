@@ -33,7 +33,7 @@ export function idsOnButton(ids: string[]) {
 export function useDocParts(ctx: RunState & ImplementState & DocEditing) {
 
     const {
-        page, specStages, requestDocument, saveDocument, gate, decide, isRunning, startPhase, startTasks, runCommand, runningCommands,
+        specStages, requestDocument, saveDocument, gate, decide, isRunning, startPhase, startTasks, runCommand, runningCommands,
         stopCommand, runWorkflow, workflows, queuedTasks, markDone, openFile, stopPhase, stopAfterCurrent, setStopAfterCurrent,
         nextSessionIn, position, executionLens, artifact, busy, draftingStage, promptPath, followNext, shownTab, editing, setEditing,
         diffing, setDiffing, typeStep, setTypeStep, typeScale, blockEdit, outlineOpen, setOutlineOpen, closedIn, toggleOutlineItem,
@@ -41,11 +41,11 @@ export function useDocParts(ctx: RunState & ImplementState & DocEditing) {
         planStage, planLabel, setLaunched, chatFor, isWorking, waves, implementing, yourTurn, runningWave, waveRowOf, openWork, nextUp,
         nextStep, showChat, boundary, gateApproves, blockedWork, toggleTask, handed, tillFace, askTill, outOfOrder, savePrompt,
         discardPrompt, promptOutline, promptSection, promptOutlineBodyRef, goToPromptLine, discardDraft, renderers, renderRevision,
-        detailComponents, markdownComponents, railsAllowed, outlineRail, notesRail, items, card, currentLabel, nameOf
+        detailComponents, markdownComponents, outlineRail, notesRail, card, currentLabel, nameOf
     } = useDocRenderers({ ctx });
-    const { startAll, blockedNext, primary, pathLine, metaChip, actions, outlineToggle } = useDocHeader({
+    const { primary, pathLine, metaChip, outlineToggle } = useDocHeader({
         planStage, position, openWork, specStages, boundary, gate, gateApproves, followNext, decide, isRunning, yourTurn, markDone,
-        nextSessionIn, implementing, runningWave, draftingStage, setStopAfterCurrent, stopAfterCurrent, stopPhase, page, startPhase,
+        nextSessionIn, implementing, runningWave, draftingStage, setStopAfterCurrent, stopAfterCurrent, stopPhase, startPhase,
         blockedWork, nextStep, startTasks, handed, setLaunched, nextUp, planLabel, openFile, shownTab, executionLens, meta, outlineOpen,
         setOutlineOpen
     });
@@ -56,7 +56,7 @@ export function useDocParts(ctx: RunState & ImplementState & DocEditing) {
         promptSection, closedIn, toggleOutlineItem, goToPromptLine
     });
     const {
-        openTasks, setOpenTasks, toggleOpen, detailsToggle, taskDetails, runControl, taskBox, groupRow, taskTree, unitRow
+        taskTree
     } = useTaskRows({
         detailComponents, renderRevision, outOfOrder, stopCommand, runningCommands, runCommand, workflows, runWorkflow, blockEdit,
         toggleTask, isWorking, queuedTasks, busy, blockedWork, startTasks, handed, setLaunched, waveRowOf, waves, tillFace, askTill,
@@ -64,11 +64,11 @@ export function useDocParts(ctx: RunState & ImplementState & DocEditing) {
     });
 
     return {
-        renderers, renderRevision, detailComponents, markdownComponents, railsAllowed, outlineRail,
-        notesRail, items, card, currentLabel, nameOf, startAll, blockedNext, primary, pathLine,
-        metaChip, actions, outlineToggle, docTools, docInfo, promptTools, promptOutlineRail, openTasks,
-        setOpenTasks, toggleOpen, detailsToggle, taskDetails, runControl, taskBox, groupRow,
-        taskTree, unitRow
+        renderers, renderRevision, detailComponents, markdownComponents, outlineRail,
+        notesRail, card, currentLabel, nameOf, primary, pathLine,
+        metaChip, outlineToggle, docTools, docInfo, promptTools, promptOutlineRail, 
+        
+        taskTree
     } as const;
 }
 

@@ -11,6 +11,7 @@ import { noticeText, showNotice } from "../notices";
 import { chatAddress, goTo, workspaceAddress } from "../pageRoute";
 import { specLine } from "../sddLine";
 import { applyFontSize, applyTheme } from "../theme";
+import { applyEditorSide } from "../editorSide";
 import { applyWindows } from "../windowMode";
 import type { SddPlace } from "../workspacePick";
 import { fileName, showUpgraded } from "./helpers";
@@ -30,6 +31,9 @@ export function usePageMessages(
     editor: ReturnType<typeof useTabs>,
     panels: ReturnType<typeof usePanels>,
     sddShown: SddPlace | undefined,
+
+    /** The page is a session or a stage of a spec. */
+    ofSpec: boolean,
     addToast: (text: string, chatId?: string, offer?: Toast["offer"]) => void,
     loadChats: () => Promise<void>) {
 
@@ -40,13 +44,13 @@ export function usePageMessages(
 
     /**
      * The workspaces whose specs this tab shows: those of its spec tabs,
-     * and the page's own while the Sessions or Specs view lists its specs. A spec's notice
+     * and the page's own on a spec's session or stage, and while the Sessions or Specs view lists its specs. A spec's notice
      * (`eesha.sddNote`) is shown only here. Kept in a ref so the page's
      * message handler, set up once, reads the current one.
      */
     const sddShowing = useRef<(string | undefined)[]>([]);
 
-    sddShowing.current = [listOpen && (panelState.view === "sessions" || panelState.view === "specs") ? sddShown?.key : undefined, ...tabs.tabs.flatMap(tab => tab.what.kind === "spec" ? [tab.what.workspace] : [])];
+    sddShowing.current = [ofSpec || (listOpen && (panelState.view === "sessions" || panelState.view === "specs")) ? sddShown?.key : undefined, ...tabs.tabs.flatMap(tab => tab.what.kind === "spec" ? [tab.what.workspace] : [])];
 
     /** The tabs open now, for the same reason. */
     const openIds = useRef<string[]>([]);
@@ -86,6 +90,9 @@ export function usePageMessages(
 
                 case "eesha.windows":
                     return applyWindows(message.windows);
+
+                case "eesha.editorArea":
+                    return applyEditorSide(message.editorArea);
 
                 case "eesha.chat":
                     return setChat(message.chat);

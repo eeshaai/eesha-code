@@ -25,7 +25,7 @@ import { claudeMemoryFolders, memoryEnv } from "./memory/claudeMemory";
 import { oursOnly, runtimeMemoryUse } from "./memory/runtimeMemory";
 import type { Memory } from "./memory/Memory";
 import { isInside, searchFolders } from "./folders";
-import type { PromptRequest } from "./protocol";
+import type { PromptRequest, SpecPluginPage } from "./protocol";
 import { readServerSettings } from "./settings";
 import { shellEnv } from "./shellEnv";
 import { workspaceByKey } from "./workspaces";
@@ -483,4 +483,27 @@ export function runAndTell(cwd: string, command: string, note: (text: string) =>
         running.add(stop);
         run.onStop?.(stop);
     });
+}
+
+/** The plugin a phase runs on unless settings.json names another. It has no page of its own. */
+const OWN_PLUGIN = "ai@1";
+
+/**
+ * The names of the pages of the plugin `uses` names, for the session's
+ * menu. Read from the plugin folders each time, so only for a plugin
+ * that is not the one Eesha Code brings: that one has no page.
+ */
+export function pluginPages(server: Pick<SddHostServer, "workerPath" | "resources">, folders: readonly string[], uses: string): SpecPluginPage[] {
+
+    if (uses === OWN_PLUGIN)
+        return [];
+
+    const built = buildRegistry(
+        server.workerPath,
+        folders.map(folder => ({ path: folder, origin: "folder" as const })),
+        undefined,
+        undefined,
+        { sandboxed: !profileDebugFlag(), builtinAppsRoot: path.join(server.resources, "plugins") });
+
+    return built.registry.apps().filter(app => app.ref === uses).map(app => ({ ref: app.ref, label: app.plugin.ui!.label }));
 }

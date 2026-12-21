@@ -2361,7 +2361,7 @@ describe("the SDD module", () => {
         const workspace = JSON.parse((await post("/api/chats", {})).text).workspaces[0];
         const key = folderKey(workspace.folders[0]);
 
-        expect(JSON.parse((await post("/api/sdd/specs", { workspace: key })).text)).toEqual({ specs: [], notes: [], sort: "alpha" });
+        expect(JSON.parse((await post("/api/sdd/specs", { workspace: key })).text)).toEqual({ specs: [], notes: [], sort: "recent" });
 
         // Other tests in this file leave chats behind: what matters is that none is added.
         const chatsBefore = JSON.parse((await post("/api/chats", {})).text).chats;

@@ -5,7 +5,7 @@ import { API } from "../../server/protocol";
 import type { ExplorerState } from "../../server/explorerState";
 import { bridge } from "../bridge";
 import { NO_TABS, TabsState } from "../editorTabs";
-import { savedOf, tabsOf, withFileTabs } from "../explorerSaved";
+import { joinFileTabs, savedOf, tabsOf, withFileTabs } from "../explorerSaved";
 
 /*
  * A session's file tabs: brought back when the session shows, and kept
@@ -17,6 +17,7 @@ export function useSessionTabs(
     chatId: string | undefined,
     tabs: TabsState,
     setTabs: (update: (current: TabsState) => TabsState) => void,
+    tabsMoved: boolean,
     addToast: (text: string, chatId?: string) => void) {
 
     /** The session the file tabs belong to, once its kept tabs are back. Until then nothing is kept. */
@@ -40,7 +41,7 @@ export function useSessionTabs(
                 if (moved)
                     return;
 
-                setTabs(current => withFileTabs(current, kept.state ? tabsOf(kept.state, true) : NO_TABS));
+                setTabs(current => (tabsMoved ? joinFileTabs : withFileTabs)(current, kept.state ? tabsOf(kept.state, true) : NO_TABS));
                 setTabsFor(chatId);
 
                 if (kept.gone)
@@ -49,7 +50,7 @@ export function useSessionTabs(
 
         return () => { moved = true; };
 
-    }, [sessionShown, chatId, tabsFor, addToast]);
+    }, [sessionShown, chatId, tabsFor, tabsMoved, addToast]);
 
     // Each change to a session's file tabs is kept for next time, a moment after the last one.
     useEffect(() => {

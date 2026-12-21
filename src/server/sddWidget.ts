@@ -4,12 +4,14 @@ import * as path from "path";
 import type { DiscoveredSpec } from "../sdd/discovery/discover";
 import { unansweredQuestions } from "../sdd/documents/openQuestions";
 import { isIdea, isTerminal } from "../sdd/model/style";
+import { hasContent } from "../core/loader/hasContent";
 import { baseline, readNotes } from "../sdd/panel/reviewStore";
 import { blockedBy } from "../sdd/view/openQuestionGate";
+import { parseWaves } from "../sdd/view/taskList";
 import type { SpecStage } from "../shared/runMessages";
 import { changedCount, diffBlocks } from "../view/diff/blockDiff";
 import { anchorNotes, reviseInstruction } from "../view/templates/reviewNotes";
-import type { SpecWidgetDoc, SpecWidgetNext, SpecWidgetView } from "./protocol";
+import type { SpecPhaseView, SpecPluginPage, SpecWidgetDoc, SpecWidgetNext, SpecWidgetView } from "./protocol";
 
 /*
  * What the widget over a phase chat shows about its spec - see
@@ -32,6 +34,46 @@ export interface WidgetFacts {
 
     /** The style's `blockOnOpenQuestions:` - true unless the style says no. */
     blockOnOpenQuestions: boolean;
+
+    /** The pages of the plugin the spec's phases run on. */
+    pages?: SpecPluginPage[];
+
+    /** The runtime a phase would start on now, by the phase's id. */
+    runtimes?: Readonly<Record<string, string>>;
+}
+
+/**
+ * The phases of a spec, as the page draws them: where each one is, the
+ * file it writes and whether that is there. The implementation writes
+ * none, so its file is the plan it works from: the last written document
+ * before it.
+ */
+export function phasesOf(spec: DiscoveredSpec): SpecPhaseView[] {
+
+    const states = spec.state?.stages ?? [];
+    const written = (artifact: string | undefined): artifact is string => artifact !== undefined && hasContent(path.join(spec.folder, artifact));
+
+    return states.map(({ stage, status }, index) => {
+
+        const terminal = isTerminal(stage);
+        const artifact = stage.produces[0];
+
+        const file = terminal
+            ? states.slice(0, index).map(one => one.stage.produces[0]).filter(written).pop()
+            : artifact;
+
+        return {
+            id: stage.id,
+            label: stage.label,
+            status,
+            ...(isIdea(stage) ? { chatless: true as const } : {}),
+            ...(file ? { file: path.basename(file) } : {}),
+            ...(!terminal && written(artifact) ? { written: true as const } : {}),
+            ...(terminal || (stage.actionable && written(artifact)) ? { plan: true as const } : {}),
+            ...(stage.instructions ? { prompt: true as const } : {}),
+            ...(terminal && states[index - 1]?.stage.actionable ? { hidden: true as const } : {})
+        };
+    });
 }
 
 /** Two paths to one file - as the spec's page compares them. */
@@ -66,18 +108,16 @@ function read(file: string): string | undefined {
  */
 export function specWidget(spec: DiscoveredSpec, root: string, facts: WidgetFacts, phase?: string): SpecWidgetView {
 
-    const states = spec.state?.stages ?? [];
+    const phases = phasesOf(spec).map(phase => ({ ...phase, ...(facts.runtimes?.[phase.id] ? { runtime: facts.runtimes[phase.id] } : {}) }));
+    const plan = phases.find(one => one.plan)?.file;
 
     const view: SpecWidgetView = {
         spec: spec.name,
-        phases: states.map(state => ({
-            id: state.stage.id,
-            label: state.stage.label,
-            status: state.status,
-            ...(isIdea(state.stage) ? { chatless: true as const } : {})
-        })),
+        phases,
         working: facts.working,
-        waiting: facts.waiting
+        waiting: facts.waiting,
+        ...(plan && parseWaves(read(path.join(spec.folder, plan))).length ? { waves: true as const } : {}),
+        ...(facts.pages?.length ? { pages: facts.pages } : {})
     };
 
     const doc = docOf(spec, root, phase ?? lastWritten(spec));

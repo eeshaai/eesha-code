@@ -10,18 +10,18 @@
  * No Node imports here - the page is built from this file too.
  */
 
-import type { ThemeChoice, WindowChoice } from "./protocol/settings";
+import type { EditorAreaChoice, ThemeChoice, WindowChoice } from "./protocol/settings";
 import type { ChatInfo } from "./protocol/chats";
 import type { UpgradedView } from "./protocol/updates";
 import type { DiffFrom, ReviewFile } from "./protocol/git";
 import type { SideChatsView } from "./protocol/sides";
 
 export { type GitRepo, type GitFile, type GitOperation, type GitStatus, type GitBranch, type GitLists, type GitCommit, type GitGraphRefs, type GitCommitPage, type GitCommitFile, type GitCommitDetails, type DiffFrom, type ToolTextAsk, type GitDiffAsk, type GitDiff, type GitAction, type GitBlame, type GitBlameCommit, type ReviewFile } from "./protocol/git";
-export { type ThemeChoice, type WindowChoice, type SettingsView, type RuntimeToolsView, type HookView, type SettingsChange } from "./protocol/settings";
+export { type EditorAreaChoice, type ThemeChoice, type WindowChoice, type SettingsView, type RuntimeToolsView, type HookView, type SettingsChange } from "./protocol/settings";
 export { type ChatInfo, type ChatRow, type AskTool, type ListAnswer, type ChatRowAsk, ALREADY_ANSWERED, type KiroRow, type SearchHit, type ChatMark, folderKey, ALIAS_LIMIT, isChatMark, type AiOptions, type SessionInfo } from "./protocol/chats";
 export { type Workspace, type WorkspaceWorktree, type WorktreeSetup, type WorktreeSetupView, type WorktreeFolderView, worktreeOpen, isWorktree, sessionBranchName, branchNameFor, type WorktreeOffer, type WorktreeView, type WorkspaceLink, linkWord, linkTag, workspaceKey, newestAt, placeKey, mainFolderOf, workFoldersOf } from "./protocol/workspaces";
 export { type ScheduleView, type ScheduleAsk } from "./protocol/schedules";
-export { type SpecRowView, type SpecListView, type SpecSort, type SpecPhaseView, type SpecWidgetDoc, type SpecWidgetNext, type SpecWidgetView, type SpecTreeRow, type SpecFolderView, type SpecExplorerView, type RecentSpecView, type RecentSpecsView, type SpecSessionView, type NewSpecOffers, type NativeOffer, type NewSpecAnswer, type NewSpecAsk, type CopyStylePlace, type CopyStyleOffers, type CopyStyleAsk, type WriteStyleAsk, type StyleChat, type WriteStyleAnswer, type StyleCheck } from "./protocol/sdd";
+export { type SpecRowView, type SpecListView, type SpecSort, type SpecPhaseView, type SpecPluginPage, type SpecWidgetDoc, type SpecWidgetNext, type SpecWidgetView, type SpecTreeRow, type SpecFolderView, type SpecExplorerView, type RecentSpecView, type RecentSpecsView, type SpecSessionView, type NewSpecOffers, type NativeOffer, type NewSpecAnswer, type NewSpecAsk, type CopyStylePlace, type CopyStyleOffers, type CopyStyleAsk, type WriteStyleAsk, type StyleChat, type WriteStyleAnswer, type StyleCheck } from "./protocol/sdd";
 export { type FolderEntry, type FolderListing, type FileItem } from "./protocol/files";
 export { API } from "./protocol/api";
 export { type EvalTask, type EvalFinding, type EvalVariantAsk, type EvalRow, type EvalVariantView, type EvalPick, type EvalView, type EvalToolReport, type EvalTurnReport, type EvalFileChange, type EvalVariantReport, type EvalReport, EVAL_VARIANTS_MAX, EVAL_TEXT_MAX, EVAL_NAME } from "./protocol/evals";
@@ -50,6 +50,9 @@ export type ToPage =
 
     /** Where pages open was changed on the settings page: every tab uses it from the next click. */
     | { type: "eesha.windows"; windows: WindowChoice }
+
+    /** The settings page, or the button in a tab row, moved the editor area. */
+    | { type: "eesha.editorArea"; editorArea: EditorAreaChoice }
 
 
     /** A short notice - a toast. */

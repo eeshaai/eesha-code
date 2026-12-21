@@ -1,50 +1,42 @@
 import React, { useEffect, useMemo, useState } from "react";
 
-import { API, type SpecSessionView } from "../server/protocol";
 import SddSpecView from "../sdd/view/SddSpecView";
-import { focusSdd, setSddHost } from "../sdd/view/host";
+import { setSddHost } from "../sdd/view/host";
 import { SpecPageContext, type SpecPageExtras } from "../sdd/view/specPage";
-import { Button, type MenuEntry, PopoverDefaults } from "../view/ui";
-import { bridge } from "./bridge";
-import { chatAddress } from "./pageRoute";
+import { Button, PopoverDefaults } from "../view/ui";
+import type { LogEntry } from "../view/templates/logEntry";
 import { sddLine, specLine, type SpecShown } from "./sddLine";
-import SpecBox from "./SpecBox";
-import { readSpecNote, specNoteKey, writeSpecNote } from "./specNote";
 
 /*
- * The SDD editor: a spec as an editor tab, beside a session - the spec
- * page. Its phases are in its header; the box over the document says
- * what waits for you (SpecBox.tsx) and ends with the one main button;
- * the ⋯ menu
- * holds the other views (Prompt, Logs, Wave graph) and the spec's older
- * chats. The phase's conversation is not here: it is the phase chat, a
- * normal session beside it. Its line to the server is sddLine.ts, set
- * here once when this file loads.
+ * One file of a spec as an editor tab: the document a stage writes, or
+ * for the implementation the plan it works from. `view`: the stage's
+ * prompt, the wave graph or a plugin's page in its place. The stage's
+ * conversation is not here: it is the stage's session, beside the tab,
+ * which also has the ⋯ menu that opens those views (app/StageParts.tsx).
+ * Its line to the server is sddLine.ts, set here once when this file
+ * loads.
  *
  * Only the tab in front is drawn. Brought to the front again, it opens
  * its spec on the server again and draws from what the server sends.
  */
 setSddHost(sddLine);
 
-/** How a chat of a spec is named in the ⋯ menu: its phase - `implement@wave:2` is "implement", one chat holds every wave. */
-function ownerName(ownerId: string): string {
-
-    const at = ownerId.indexOf("@");
-
-    return at < 0 ? ownerId : ownerId.slice(0, at);
-}
-
-export default function SddEditor({ spec, phase, chatWaits, onGoToChat }: {
+export default function SddEditor({ spec, phase, view, controls, onStage, onLog }: {
     spec: SpecShown;
 
-    /** The phase to show first - the phase of the chat beside it. */
-    phase?: string;
+    /** The stage whose file this is. */
+    phase: string;
 
-    /** A question waits in the chat beside the spec, and that chat is the spec's. */
-    chatWaits?: boolean;
+    view?: string;
 
-    /** Puts the cursor in the message box of the chat beside the spec. */
-    onGoToChat(): void;
+    /** Where the session shows the plan's Start and Stop buttons. Nothing: they show over the plan. */
+    controls: HTMLElement | null;
+
+    /** Opens another stage's file: a reference to it was clicked in this one. */
+    onStage(phase: string): void;
+
+    /** The spec's own log lines, for the drawer's Logs tab. */
+    onLog(entries: LogEntry[]): void;
 }) {
 
     const id = JSON.stringify([spec.workspace, spec.spec, spec.folder ?? ""]);
@@ -57,71 +49,7 @@ export default function SddEditor({ spec, phase, chatWaits, onGoToChat }: {
 
     const at = `${id}#${round}`;
 
-    /** The spec's chats, newest first - the ⋯ menu's "Chats of this spec". */
-    const [sessions, setSessions] = useState<SpecSessionView[]>([]);
-
-    useEffect(() => {
-
-        let live = true;
-        let timer: ReturnType<typeof setTimeout> | undefined;
-
-        const read = () => void bridge.request<{ sessions?: SpecSessionView[] }>(API.sddSessions, { workspace: spec.workspace, spec: spec.spec, ...(spec.folder ? { folder: spec.folder } : {}) })
-            .then(answer => {
-
-                if (!live)
-                    return;
-
-                // Newest first, each chat once: the runs of one chat (the waves) are one row.
-                const seen = new Set<string>();
-
-                setSessions((answer.sessions ?? [])
-                    .filter(one => one.chatId)
-                    .sort((left, right) => right.at - left.at)
-                    .filter(one => !seen.has(one.chatId!) && seen.add(one.chatId!) !== undefined));
-            })
-            .catch(() => undefined);
-
-        read();
-
-        const off = bridge.onPage(message => {
-
-            if (message.type === "eesha.specsChanged") {
-
-                clearTimeout(timer);
-                timer = setTimeout(read, 300);
-            }
-        });
-
-        return () => { live = false; clearTimeout(timer); off(); };
-
-    }, [id]);
-
-    const extras = useMemo((): SpecPageExtras => {
-
-        const tab = { spec: spec.spec, ...(spec.folder ? { folder: spec.folder } : {}) };
-
-        const menu: MenuEntry[] = sessions.length
-            ? [
-                "divider",
-                { heading: "Chats of this spec" },
-                ...sessions.slice(0, 12).map((one): MenuEntry => ({
-                    label: `${ownerName(one.ownerId)} · ${new Date(one.at).toLocaleDateString()}`,
-                    href: chatAddress(one.chatId, tab),
-                    end: one.chatId === bridge.chatId ? "this chat" : one.current ? undefined : "older"
-                }))
-            ]
-            : [];
-
-        const noteKey = specNoteKey(spec.workspace, spec.spec, spec.folder);
-
-        return {
-            box: end => <SpecBox workspace={spec.workspace} spec={spec.spec} folder={spec.folder} phase={phase} chatWaits={chatWaits} onGoToChat={onGoToChat} end={end} />,
-            menu,
-            note: () => readSpecNote(noteKey),
-            noteSent: () => writeSpecNote(noteKey, "")
-        };
-
-    }, [sessions, spec.workspace, spec.spec, spec.folder, phase, chatWaits, onGoToChat]);
+    const extras = useMemo((): SpecPageExtras => ({ phase, ...(view ? { view } : {}), controls, onStage, onLog }), [phase, view, controls, onStage, onLog]);
 
     useEffect(() => {
 
@@ -131,10 +59,6 @@ export default function SddEditor({ spec, phase, chatWaits, onGoToChat }: {
         });
 
         setState({ at });
-
-        // A wave chat's phase is `implement@wave:2`: the view finds its phase from it.
-        if (phase)
-            focusSdd(phase.includes("@") ? { ownerId: phase } : { phase });
 
         return () => specLine.show(undefined);
 

@@ -132,7 +132,25 @@
     flex-direction: column;
 }
 
+// A stage's session: the path in grey, then the session's name.
+.eesha-agent__line {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+}
+
+.eesha-agent__path {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--color-fg-muted);
+}
+
 .eesha-agent__name {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -934,41 +952,79 @@
         flex: 0 0 auto;
     }
 
-    // The spec page has no tab row: the other views are in the header's ⋯ menu.
-    .sdd-view--menu .phase-panel__tabs--row > .ee-tabs__list {
+    // One view at a time: the session's ⋯ menu opens the others as tabs of their own.
+    .phase-panel__tabs--row > .ee-tabs__list {
         display: none;
     }
 }
 
-// The box over a spec's document (SpecBox.tsx): one line of what waits
-// for you, a coloured edge when the agent waits or works.
-.eesha-spec-box {
+// Over the message box of a stage's session: what comes next and the
+// button that goes there, or the plan's Start and Stop buttons.
+.eesha-next-stage {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: var(--spacing-md);
-    padding: var(--spacing-sm) var(--spacing-lg);
-    border-bottom: 1px solid var(--color-border);
-    border-left: 3px solid transparent;
+    margin-bottom: var(--spacing-sm);
+    padding: var(--spacing-sm) var(--spacing-md);
+    border-radius: var(--radius-md);
     background: var(--color-bg-elevated);
 
     &__text {
-        flex: 1 1 auto;
+        flex: 1 1 200px;
         min-width: 0;
         line-height: 1.4;
         color: var(--color-fg);
     }
 
-    &--waiting {
-        border-left-color: var(--map-waiting);
+    // The plan has nothing to start or stop now.
+    &--plan:empty {
+        display: none;
+    }
+}
+
+// A stage of a spec with no session yet, in the session's place.
+.eesha-stage-page {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+
+    &__words {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: auto;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: var(--spacing-sm);
+        padding: var(--spacing-lg);
+        text-align: center;
+
+        h2 {
+            margin: 0;
+            font-size: var(--font-size-lg);
+            font-weight: 600;
+            color: var(--color-fg-strong);
+        }
+
+        p {
+            margin: 0 0 var(--spacing-sm);
+            color: var(--color-fg-muted);
+        }
     }
 
-    &--working {
-        border-left-color: var(--color-action-bg);
+    &__foot {
+        flex: 0 0 auto;
+        width: 100%;
+        max-width: 860px;
+        margin: 0 auto;
+        padding: var(--spacing-md) var(--spacing-lg);
     }
 
-    &--done &__text,
-    &--quiet {
-        color: var(--color-fg-muted);
+    &__problem {
+        margin: 0 0 var(--spacing-sm);
+        color: var(--color-text-error);
     }
 }
 

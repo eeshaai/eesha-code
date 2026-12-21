@@ -103,6 +103,7 @@ async function main(): Promise<void> {
         theme: settings.theme,
         fontSize: settings.fontSize,
         windows: settings.windows,
+        editorArea: settings.editorArea,
         key: ensureKey(),
         webRoot: path.join(__dirname, "web"),
         workerPath: path.join(__dirname, "pluginWorker.js"),

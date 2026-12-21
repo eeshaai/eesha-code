@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { RunStatus } from "../../../core/models/run";
 import { pluginAppTabs } from "../../../view/templates/PluginAppTab";
 import { RunPick, stageOf } from "../sessionRuns";
 import { onSddFocus } from "../host";
+import { SpecPageContext } from "../specPage";
 import { parseWaves } from "../taskList";
 import { positionOf, beforeGate, underReview, lensDocOf } from "../runViewHelpers";
 import type { useRunState } from "../runState";
@@ -41,8 +42,22 @@ export function useShownPhase(p: { props: Parameters<typeof useRunState>[0] }) {
 
     const position = positionOf(specStages);
 
-    /** Which chip's document is on screen - selection, not a state. */
-    const [selectedName, setSelectedName] = useState<string | undefined>(undefined);
+    /** The page's say: which stage's file this tab is. Then the stage never changes here - another one opens its own tab. */
+    const page = useContext(SpecPageContext);
+
+    /** The stage picked here, when the page names none. */
+    const [pickedName, setPickedName] = useState<string | undefined>(undefined);
+
+    /** Which stage's document is on screen - selection, not a state. */
+    const selectedName = page.phase ?? pickedName;
+
+    const setSelectedName = (name: string) => {
+
+        if (page.phase === undefined)
+            setPickedName(name);
+        else if (name !== page.phase)
+            page.onStage?.(name);
+    };
 
     const chosen = specStages.find(stage => stage.name === selectedName);
 
@@ -120,10 +135,14 @@ export function useShownPhase(p: { props: Parameters<typeof useRunState>[0] }) {
 
     /**
      * The open tab: the one a phase opened on, until the reader picks
-     * another. Set when the phase is opened - see the effect on
-     * `current` - and never changed by the panel after that.
+     * another. Set when the phase is opened, and moved to the document
+     * when that is written or its phase ends - see the effects on
+     * `current` and `drafting` in documentState.ts.
      */
-    const [tab, setTab] = useState<string | undefined>(undefined);
+    const [tabPicked, setTab] = useState<string | undefined>(undefined);
+
+    /** The page names the stage: it names the view too, or it is the stage's file. */
+    const tab = page.phase !== undefined ? page.view : tabPicked;
 
     /** A tab asked for while the phase is changing - see `pointPane`. */
     const nextTab = useRef<string | undefined>(undefined);
@@ -197,13 +216,14 @@ export function useShownPhase(p: { props: Parameters<typeof useRunState>[0] }) {
     /**
      * Which tabs this phase gets, in screen order. A document phase
      * edits and reviews; an execution phase has tasks; a document not
-     * yet written has only its log and prompt. The conversation is not
-     * a tab: it is the phase chat, a normal session beside the spec.
+     * yet written has only its prompt. The conversation is not a tab: it
+     * is the phase chat, a normal session beside the spec. The log is
+     * not one either: the drawer's Logs tab has it (see specLog.ts).
      */
     const tabIds = [
         ...(executionLens ? ["tasks"] : []),
-        ...(!executionLens && docStage?.exists ? ["doc"] : []),
-        "logs",
+        // With no prompt either, the Doc tab says it is not written yet.
+        ...(!executionLens && (docStage?.exists || !promptPath || page.phase !== undefined) ? ["doc"] : []),
         ...(promptPath ? ["prompt"] : []),
 
         // The execution phase only, beside its prompt, and only when the
@@ -245,16 +265,15 @@ export function useShownPhase(p: { props: Parameters<typeof useRunState>[0] }) {
     /**
      * The tab a phase opens on: tasks for a plan, the document for a
      * written phase, and for a phase still to be written what it will be
-     * told (its prompt), or its log.
+     * told (its prompt).
      */
     const firstTab = executionLens ? "tasks"
-        : docStage?.exists ? "doc"
-            : promptPath ? "prompt" : "logs";
+        : docStage?.exists || !promptPath || page.phase !== undefined ? "doc" : "prompt";
 
     /** The tab actually open: the pick, when this phase offers it; otherwise {@link firstTab}. */
     const shownTab = tab !== undefined && (tabIds.includes(tab) || pluginTabs.some(plugin => plugin.id === tab))
         ? tab
         : firstTab;
 
-    return { specStages, documents, requestDocument, saveDocument, gate, decide, isRunning, title, startPhase, startTasks, runCommand, runWorkflow, workflows, queuedTasks, waitingTasks, markDone, openSession, taskSessions, openFile, logsByTask, taskStatuses, stopPhase, sessionCost, stopAfterCurrent, setStopAfterCurrent, nextSessionAt, runningCommands, stopCommand, nextSessionIn, setNextSessionIn, notes, saveNotes, baselines, requestBaseline, problems, notesToChat, pluginApps, pluginSandboxed, pluginBridge, sessionRuns, sessionLines, requestSessionLines, widths, saveWidths, position, selectedName, setSelectedName, chosen, executionLens, landed, selected, docStage, artifact, content, busy, draftingStage, current, promptPath, promptText, tab, setTab, nextTab, panePick, setPanePick, paneStageOf, pointPane, followNext, lensHasWaves, tabIds, pluginTabs, firstTab, shownTab };
+    return { specStages, documents, requestDocument, saveDocument, gate, decide, isRunning, title, startPhase, startTasks, runCommand, runWorkflow, workflows, queuedTasks, waitingTasks, markDone, openSession, taskSessions, openFile, logsByTask, taskStatuses, stopPhase, sessionCost, stopAfterCurrent, setStopAfterCurrent, nextSessionAt, runningCommands, stopCommand, nextSessionIn, notes, saveNotes, baselines, requestBaseline, problems, notesToChat, pluginApps, pluginSandboxed, pluginBridge, sessionRuns, sessionLines, requestSessionLines, widths, saveWidths, position, setSelectedName, executionLens, selected, docStage, artifact, content, busy, draftingStage, current, promptPath, promptText, tab, setTab, nextTab, panePick, paneStageOf, pointPane, followNext, tabIds, pluginTabs, firstTab, shownTab };
 }

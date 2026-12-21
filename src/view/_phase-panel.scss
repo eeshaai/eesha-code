@@ -1,42 +1,32 @@
 @use "scale" as *;
 
-// The spec panel's layout, and any other panel whose rows each bring
-// their own tabs. Column, then row: header across the top, rail and
-// pane side by side under it. Exactly the viewport, with no scrolling
-// of its own - the rail and each tab's content scroll.
+// A spec file's layout, and any other panel whose rows each bring
+// their own tabs. Exactly the viewport, with no scrolling of its own -
+// each tab's content scrolls.
 .phase-panel {
 
     display: flex;
     flex-direction: column;
     height: 100vh;
     overflow: hidden;
-
-    &__header {
-        flex: 0 0 auto;
-        display: flex;
-        align-items: center;
-        gap: var(--spacing-lg);
-        padding: var(--spacing-sm) var(--spacing-lg);
-        border-bottom: 1px solid var(--color-border);
-        background: var(--color-bg-elevated);
-    }
-
-    &__header-main {
-        flex: 1 1 auto;
-        min-width: 0;
-    }
-
-    // What happens next - one primary button, at the end of the bar where
-    // the eye lands after the title.
-    &__actions {
-        flex: 0 0 auto;
-        display: flex;
-        align-items: center;
-        gap: var(--spacing-sm);
-    }
 }
 
-// "drafting design…" beside Stop, in the header's own muted voice.
+// The plan's Start button, or what runs and Stop - in the session, or over the plan.
+.sdd-view__plan-button {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: var(--spacing-sm);
+    width: 100%;
+}
+
+.phase-panel__card > .sdd-view__plan-button {
+    padding: var(--spacing-sm) var(--spacing-lg);
+    border-bottom: 1px solid var(--color-border);
+}
+
+// "implementing wave 2…" beside Stop.
 .sdd-view__doing {
     font-size: var(--font-size-base);
     color: var(--color-fg-muted);
@@ -48,28 +38,6 @@
         flex: 1;
         display: flex;
         min-height: 0;
-    }
-
-    // Sized for a phase name and a Start button, no more - the rail is
-    // phases only, and a wider column would be empty.
-    &__rail {
-        flex: 0 0 auto;
-        min-width: 0;
-        overflow: auto;
-        border-right: 1px solid var(--color-border);
-        background: var(--color-bg-elevated);
-    }
-
-    // A workflow rail is a tree of stages and steps, so it needs more room
-    // than a spec's handful of phase names.
-    // Its width when the panel has no drag bars. With them, the UI
-    // library's split sizes the column instead - see SplitColumns.
-    &__body > &__rail {
-        width: space(52);
-    }
-
-    &--wide .phase-panel__body > .phase-panel__rail {
-        width: space(72);
     }
 
     &__pane {
@@ -155,13 +123,19 @@
         border-left: 1px solid var(--color-border);
     }
 
-    // Full screen: the tab row, the tab's content and the footer. The header,
-    // the card and the sessions pane are hidden, not removed, so a draft
-    // typed in the sessions pane is still there on the way back.
-    &--full &__header,
-    &--full &__card,
-    &--full &__aside,
-    &--full &__resizer {
+    // Full screen: the panel over the whole page - the chat, the panel on
+    // the left, the tabs and the page's footer are under it. Below the
+    // windows, menus and toasts (1050 and up), which still show over it.
+    // What is hidden is not removed, so a draft typed in it is still there
+    // on the way back.
+    &--full {
+        position: fixed;
+        inset: 0;
+        z-index: 1000;
+        background: var(--color-bg);
+    }
+
+    &--full &__card {
         display: none;
     }
 
@@ -188,14 +162,6 @@
         line-height: 1.4;
         color: var(--color-fg-muted);
     }
-
-    &--gate {
-        border-left: 3px solid var(--map-waiting);
-    }
-
-    &--gate .phase-card__text {
-        color: var(--color-fg);
-    }
 }
 
 // The open tab's content. Each tab's own root fills this and scrolls
@@ -212,25 +178,6 @@
     }
 }
 
-// The column on the right of the tabs - the spec panel's sessions pane.
-// Its width is the default until a bar drags it; the inline width then
-// wins over this one.
-.phase-panel__aside {
-    flex: 0 0 auto;
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    min-height: 0;
-    border-left: 1px solid var(--color-border);
-    background: var(--color-bg);
-}
-
-// Its width when the panel has no drag bars. With them, the UI
-// library's split sizes the column instead - see SplitColumns.
-.phase-panel__body > .phase-panel__aside {
-    width: space(96);
-}
-
 // The columns in the UI library's ResizableSplit - see SplitColumns in
 // PhasePanel.tsx. The split sizes each column in percent; the columns
 // fill what they are given and scroll inside themselves.
@@ -238,16 +185,6 @@
 
     flex: 1;
     min-width: 0;
-
-    // The bar draws the line between columns, so the columns drop
-    // their own.
-    .phase-panel__rail {
-        border-right: none;
-    }
-
-    .phase-panel__aside {
-        border-left: none;
-    }
 
     // A one-pixel line, but a wider strip to grab. Coloured while the
     // pointer is on it. `touch-action: none` so a finger's drag is not
@@ -266,59 +203,6 @@
     }
 }
 
-// The spec's phases as one row of steps in the header - see
-// `PhaseSteps`. Wraps onto another line on a narrow panel; never hides
-// a name.
-.phase-steps {
-
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--spacing-xs);
-    min-width: 0;
-
-    &__pick {
-        display: inline-flex;
-        align-items: center;
-        gap: var(--spacing-sm);
-        min-height: var(--control-height);
-        padding: 0 var(--spacing-md);
-        border: none;
-        border-radius: var(--radius-md);
-        background: transparent;
-        color: inherit;
-        font-family: inherit;
-        font-size: var(--font-size-base);
-        white-space: nowrap;
-        cursor: pointer;
-
-        &:hover {
-            background: var(--color-bg-hover);
-        }
-    }
-
-    // The open phase: the rail's own selected look, with the line under
-    // it rather than beside it, since the steps run across.
-    &__pick--on {
-        background: var(--color-bg-selected);
-        color: var(--color-fg-selected);
-        font-weight: 700;
-        box-shadow: inset 0 -2px 0 var(--color-primary);
-    }
-
-    &__sep {
-        color: var(--color-fg-muted);
-        opacity: 0.6;
-    }
-
-    // "next" after the phase to start next.
-    &__next {
-        font-size: var(--font-size-xs);
-        font-weight: normal;
-        color: var(--color-fg-muted);
-    }
-}
-
 // The box a Logs tab's panel fills - the same in both panels, since
 // both tabs are the log and nothing else. LogPanel owns its own
 // scrolling and typography inside it.
@@ -326,18 +210,6 @@
     display: flex;
     flex: 1 1 auto;
     min-height: 0;
-}
-
-// The Source tab: which file and line, then the step's YAML.
-.step-source {
-    flex: 1 1 auto;
-    min-height: 0;
-    overflow: auto;
-
-    &__where {
-        margin-bottom: var(--spacing-sm);
-        color: var(--color-fg-muted);
-    }
 }
 
 // A plugin's page - see `PluginAppTab`. The iframe is the whole tab.

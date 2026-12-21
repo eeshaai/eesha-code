@@ -1,4 +1,4 @@
-import { type ChatRow, type ChatRowAsk, folderKey, type SpecTreeRow, type WorkspaceLink } from "../server/protocol";
+import { type ChatRow, type ChatRowAsk, folderKey, type SpecFolderView, type SpecTreeRow, type WorkspaceLink } from "../server/protocol";
 import { chatsIn } from "./chatGroups";
 
 /*
@@ -17,6 +17,36 @@ export interface ListedSpec {
     folder?: string;
 }
 
+/** One folder of the shown workspace that has specs, or whose specs could not be read. */
+export interface ListedFolder {
+
+    /** Its full path. */
+    folder: string;
+
+    specs: ListedSpec[];
+
+    /** Why its specs could not be read. */
+    problem?: string;
+}
+
+/**
+ * The folders the Specs view lists, in the server's order - the main one
+ * first. A folder with no specs is left out. Specs made in another
+ * workspace on the same folder are that workspace's, so not listed.
+ */
+export function listedFolders(folders: readonly SpecFolderView[]): ListedFolder[] {
+
+    return folders
+        .map((one): ListedFolder => ({
+            folder: one.folder,
+            specs: one.specs
+                .filter(spec => !spec.elsewhere)
+                .map(spec => ({ row: spec, ...(one.main ? {} : { folder: one.folder }) })),
+            ...(one.problem ? { problem: one.problem } : {})
+        }))
+        .filter(one => one.specs.length > 0 || one.problem !== undefined);
+}
+
 type SpecChat = Pick<ChatRow, "workspace" | "spec">;
 
 /** The phase chats of a spec of this workspace - its own folder's only. */
@@ -26,29 +56,6 @@ export function chatsOfSpec<T extends SpecChat>(chats: readonly T[], workspace: 
 
     return chatsIn(chats, workspace).filter(chat => chat.spec?.spec === spec.row.name
         && (chat.spec.folder ? folderKey(chat.spec.folder) : "") === folder);
-}
-
-/**
- * A spec waits for you: the server says so, or one of its phase chats
- * waits - a question asked in a phase chat is the chat's, not the spec
- * run's, so the server does not know it.
- */
-export function specWaits(chats: readonly Pick<ChatRow, "workspace" | "spec" | "waiting">[], workspace: string, spec: ListedSpec): boolean {
-
-    return spec.row.waiting === true || chatsOfSpec(chats, workspace, spec).some(chat => chat.waiting !== undefined);
-}
-
-/**
- * What a spec's row says under its name: the phase it is at, by the name
- * its style gives it ("Design"). "implementing" while the last waves run
- * after every phase is done, and "done" once they are.
- */
-export function specPhase(row: Pick<SpecTreeRow, "style" | "phase" | "phases">): string {
-
-    if (!row.style)
-        return "no style";
-
-    return row.phases.find(phase => phase.id === row.phase)?.label ?? row.phase ?? "";
 }
 
 /** The phase of a phase chat: one wave of Implementation (`implement@wave:2`) is Implementation's. */
@@ -124,23 +131,6 @@ export function phaseLines(row: Pick<SpecTreeRow, "phases" | "working" | "waitin
                 : phase.status === "next" ? workingIds.has(phase.id) ? "working" : "current"
                     : "later"
     }));
-}
-
-/**
- * The phase chat a spec's card names: the first that waits for you, else
- * the first that works. Nothing while none does either. `chats`: the
- * spec's phase chats (`chatsOfSpec`).
- */
-export function busyPhaseChat<T extends Pick<ChatRow, "waiting" | "working">>(chats: readonly T[]): { chat: T; state: "waiting" | "working" } | undefined {
-
-    const waiting = chats.find(chat => chat.waiting !== undefined);
-
-    if (waiting)
-        return { chat: waiting, state: "waiting" };
-
-    const working = chats.find(chat => chat.working);
-
-    return working ? { chat: working, state: "working" } : undefined;
 }
 
 /**

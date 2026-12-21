@@ -6,6 +6,7 @@ import { CommandBlock } from "../CommandBlock";
 import { StyleCheckCard } from "../StyleCheck";
 import { WorktreeLine } from "../WorktreeLine";
 import { useApp } from "./context";
+import { NextStage } from "./StageParts";
 
 /*
  * The agent pane: its head, the chat itself, the row that brings a
@@ -18,7 +19,7 @@ export function AgentMain() {
     const {
         unknown, moved, newChat, chatOn, viewShown, changesBody, logsShown, logsBody, sessionOpen, detailsBody, jobsBody, footerBody, runBody,
         openToolText, watchCommand, panelState, footerPop, setFooterPop, toggleJobs, setProgress, showChanges, sessionExtras,
-        setAgentFiles, setTurnMessages, takeSend, chatWorktree, styleShown, styleCheck, threadSides, chat, repos, setFinishingSession, setFinishing, addToast, openStyleFile
+        setAgentFiles, setTurnMessages, takeSend, chatWorktree, styleShown, styleCheck, threadSides, chat, repos, setFinishingSession, setFinishing, addToast, openStyleFile, specLog, pageSpec
     } = useApp();
 
     return unknown
@@ -52,6 +53,7 @@ export function AgentMain() {
                                 ...(footerBody ? { footer: footerBody } : {}),
                                 ...(runBody ? { run: runBody } : {})
                             }}
+                            moreLogs={specLog}
                             onOpenToolText={openToolText}
                             onWatch={watchCommand}
                             runShown={panelState.drawer === "run"}
@@ -68,7 +70,7 @@ export function AgentMain() {
                             onAgentFiles={setAgentFiles}
                             onTurnMessages={setTurnMessages}
                             takeSend={takeSend}
-                            composeTop={chatWorktree || (styleShown && styleCheck.check)
+                            composeTop={pageSpec?.stage || chatWorktree || (styleShown && styleCheck.check)
                                 ? (
                                     <>
                                         {chatWorktree
@@ -91,6 +93,7 @@ export function AgentMain() {
                                                     onOpen={openStyleFile} />
                                             )
                                             : null}
+                                        <NextStage />
                                     </>
                                 )
                                 : undefined} />

@@ -1,6 +1,6 @@
 /*
- * The SDD run view's tabs, each drawn: Doc, Tasks, Wave graph, Prompt,
- * Logs and the others a phase can have; and the Run till here dialog.
+ * The SDD run view's tabs, each drawn: Doc, Tasks, Wave graph, Prompt
+ * and the others a phase can have; and the Run till here dialog.
  * The phase's conversation is not here: it is the phase chat, a normal
  * session beside the spec.
  *
@@ -20,14 +20,14 @@ export function usePhaseTabs(ctx: RunState & ImplementState & DocEditing & DocPa
         startTasks, queuedTasks, units, setLaunched, isWorking, waves, unitById, handed, tillOf, tillFace, tillAsk, setTillAsk, tillPicked,
         setTillPicked, allTabs, tabs
     } = useAllTabs({ ctx });
-    const { tillPath, tillRun, tillSteps, tillChats, tillLeft, tillTarget, tillWhy, tillDialog } = useTillDialog({
+    const { tillDialog } = useTillDialog({
         tillAsk, tillOf, units, tillPicked, waves, isWorking, queuedTasks, unitById, tillFace, setTillAsk, setTillPicked, startTasks,
         handed, setLaunched
     });
 
     return {
-        allTabs, tabs, tillPath, tillRun, tillSteps, tillChats, tillLeft, tillTarget,
-        tillWhy, tillDialog
+        allTabs, tabs, 
+        tillDialog
     } as const;
 }
 

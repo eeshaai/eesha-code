@@ -2,13 +2,13 @@ import type { AcpPermissionToolCall } from "./acpApproval";
 import type { AcpExtension, AcpExtensionSession, AcpExtensionTurn, AcpSessionSetup } from "./acpExtensions";
 import { AGENT_CAPABILITIES } from "./acpNotes";
 import { answerCompactSelect, compactKiroV3 } from "./kiroV3AcpExtension/compact";
-import { answerKiroV3Question, isKiroV3Question } from "./kiroV3AcpExtension/question";
+import { answerKiroV3McpQuestion, answerKiroV3Question, isKiroV3Question } from "./kiroV3AcpExtension/question";
 import { askKiroV3Usage, readKiroV3Info, readKiroV3ShellOutput, steerKiroV3, stopKiroV3Command } from "./kiroV3AcpExtension/turn";
 import { heldMcpGovernance, heldMcpStatus, openKiroV3SignInPage, readKiroV3McpGovernance, readKiroV3McpStatus, signInKiroV3Mcp } from "./kiroV3AcpExtension/mcp";
 import { heldWarnings, kiroMetaOf, kiroV3AgentFileErrorText, kiroV3ModeNotFoundText, kiroV3RateLimitText, kiroV3SystemText, textOf, warning } from "./kiroV3AcpExtension/notices";
 
 export { answerCompactSelect, compactKiroV3, planCompactCut, readCompactAsk } from "./kiroV3AcpExtension/compact";
-export { answerKiroV3Question, isKiroV3Question } from "./kiroV3AcpExtension/question";
+export { answerKiroV3McpQuestion, answerKiroV3Question, isKiroV3Question } from "./kiroV3AcpExtension/question";
 export { readKiroV3McpStatus, withoutSignInLinks, signInKiroV3Mcp, openKiroV3SignInPage, readKiroV3McpGovernance, kiroV3GovernanceText, kiroV3McpText, kiroV3McpList } from "./kiroV3AcpExtension/mcp";
 export { kiroV3SystemText, kiroV3RateLimitText, kiroV3ModeNotFoundText, kiroV3AgentFileErrorText } from "./kiroV3AcpExtension/notices";
 export { steerKiroV3, stopKiroV3Command, readKiroV3Steering, kiroV3FallbackText, kiroV3QueuedText, readKiroV3Info, askKiroV3Usage, readKiroV3ShellOutput } from "./kiroV3AcpExtension/turn";
@@ -100,6 +100,9 @@ export const KIRO_V3_SELECT_WAIT_MS = 15_000;
 /** A question from Kiro to the person - see {@link answerKiroV3Question}. */
 export const KIRO_V3_QUESTION = "_kiro/userInput";
 
+/** A question from an MCP server to the person - see {@link answerKiroV3McpQuestion}. */
+export const KIRO_V3_MCP_QUESTION = "_kiro/mcp/elicitation";
+
 /** Session notes this file keeps - see `AcpExtensionTurn.note`. */
 export const HELD = "kiro.v3.held";
 export const PARTS = "kiro.v3.parts";
@@ -147,7 +150,8 @@ export const kiroV3Extension: AcpExtension = {
     requests: {
         [KIRO_V3_OPEN_URL]: (params, session) => openKiroV3SignInPage(params, session),
         [KIRO_V3_COMPACT_SELECT]: (params, session) => answerCompactSelect(params, session),
-        [KIRO_V3_QUESTION]: (params, session) => answerKiroV3Question(params, session)
+        [KIRO_V3_QUESTION]: (params, session) => answerKiroV3Question(params, session),
+        [KIRO_V3_MCP_QUESTION]: (params, session) => answerKiroV3McpQuestion(params, session)
     },
 
     isQuestion: update => isKiroV3Question(update),

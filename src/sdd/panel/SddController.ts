@@ -299,8 +299,8 @@ export class SddController {
     }
 
     /** See startPhase in sddController/launch.ts. */
-    startPhase(stageId: string, note?: string): Promise<{ chatId: string } | { problem: string }> {
-        return startPhase(this, stageId, note);
+    startPhase(stageId: string, note?: string, revise = false): Promise<{ chatId: string } | { problem: string }> {
+        return startPhase(this, stageId, note, revise);
     }
 
     /**

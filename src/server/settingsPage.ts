@@ -128,6 +128,7 @@ export async function settingsView(runningPort: number, inUse: ReadonlySet<strin
         theme: own.theme,
         fontSize: own.fontSize,
         windows: own.windows,
+        editorArea: own.editorArea,
         port: own.port,
         connectors,
         runningPort,

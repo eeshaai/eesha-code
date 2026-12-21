@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import type { AgentFile } from "../../view/chat/pendingChanges";
+import type { LogEntry } from "../../view/templates/logEntry";
 import { type FileSelection } from "../../view/ui";
 import { type PickedLines } from "../../view/diff/partApply";
 import { API, GitAction, GitDiff, GitDiffAsk, type GitStatus } from "../../server/protocol";
@@ -77,11 +78,14 @@ export interface EditorHelp {
 
     onGoToSession(): void;
 
-    /** A question waits for you in the chat beside this spec, and that chat is the spec's. */
-    chatWaits(what: { spec: string; folder?: string }): boolean;
+    /** The log lines of the spec in front - the drawer's Logs tab shows them. */
+    onSpecLog(entries: LogEntry[]): void;
 
-    /** The phase a spec tab shows when it comes to the front. Nothing: the spec's own first phase. */
-    specPhase(what: Extract<TabWhat, { kind: "spec" }>): string | undefined;
+    /** Opens another stage's file of the same spec. */
+    onSpecStage(what: Extract<TabWhat, { kind: "spec" }>, phase: string): void;
+
+    /** Where the session shows the plan's Start and Stop buttons. */
+    specControls: HTMLElement | null;
 }
 
 /** What a tab needs besides the page's help: whether the agent works, and a question before a step that loses work. */

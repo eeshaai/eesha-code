@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { FeatureSettings, GeneralSettings, type HookDraft, type HookMomentChoice, HooksSettings, type IconName, Modal, RuntimeSettings, SettingsFrame, SettingsIntro, StorageSettings } from "../view/ui";
-import { API, SettingsChange, SettingsView, ThemeChoice, WindowChoice } from "../server/protocol";
+import { FeatureSettings, GeneralSettings, type HookDraft, type HookMomentChoice, HooksSettings, type IconName, Modal, RuntimeSettings, Select, SettingsFrame, SettingsIntro, StorageSettings } from "../view/ui";
+import { API, type EditorAreaChoice, SettingsChange, SettingsView, ThemeChoice, WindowChoice } from "../server/protocol";
 import { bridge } from "./bridge";
 import ConnectorsPage from "./ConnectorsPage";
 import EnvironmentSettings from "./EnvironmentSettings";
@@ -80,6 +80,12 @@ const THEMES: { value: ThemeChoice; label: string }[] = [
 const WINDOWS: { value: WindowChoice; label: string }[] = [
     { value: "app", label: "App window" },
     { value: "tab", label: "Browser tab" }
+];
+
+/** Which side of a session its open files take - `eesha.editorArea`. */
+const EDITOR_AREAS: { value: EditorAreaChoice; label: string }[] = [
+    { value: "right", label: "Right" },
+    { value: "center", label: "Center" }
 ];
 
 type Clearing = "trash" | "scratch";
@@ -637,6 +643,33 @@ export default function SettingsPage({ section }: {
                 fileProblem={view.problem}
                 textBoxHref={section === "general" ? undefined : settingsAddress("general")}
                 problem={problem} />
+
+            {section === "general"
+                ? (
+                    <section className="ee-settings__group">
+                        <h2 className="ee-settings__heading">Layout</h2>
+                        <div className="ee-settings__row" data-setting="editorArea">
+                            <div className="ee-settings__row-text">
+                                <span className="ee-settings__row-name">Editor area</span>
+                                <span className="ee-settings__row-note">Where files open. The chat takes the other side.</span>
+                            </div>
+                            <div className="ee-settings__row-control">
+                                <Select
+                                    aria-label="Editor area"
+                                    size="sm"
+                                    sort={false}
+                                    hideSearch
+                                    disabled={busy}
+                                    items={EDITOR_AREAS}
+                                    labelKey="label"
+                                    valueKey="value"
+                                    value={view.editorArea}
+                                    onChange={side => change({ editorArea: side === "center" ? "center" : "right" })} />
+                            </div>
+                        </div>
+                    </section>
+                )
+                : null}
 
             {section === "general"
                 ? (

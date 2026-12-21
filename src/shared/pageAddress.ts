@@ -21,8 +21,9 @@ import { type ChatRow, type Workspace, workspaceKey } from "../server/protocol";
  *    new one.
  * 3. A spec kept in a folder of the workspace other than its main one
  *    adds `?specFolder=<that folder>`.
- * 4. A workspace page with a spec open beside it is `/<workspace>?spec=<name>`.
- *    A spec has no address of its own: specs are only in a workspace.
+ * 4. A spec with no session on screen is `/<workspace>?spec=<name>&stage=<id>`:
+ *    one stage of it, before its session is started. With no stage, the
+ *    page picks one - or goes to the spec's last session.
  */
 
 /** The first part of the address of a session in no workspace. */
@@ -44,6 +45,9 @@ const NAME_LIMIT = 48;
 export interface SpecBeside {
     spec: string;
     folder?: string;
+
+    /** The stage on screen, by its id. Only on a workspace's page: a session is of one stage already. */
+    stage?: string;
 }
 
 /**
@@ -134,7 +138,7 @@ export function workspacePath(key: string, parts: ReadonlyMap<string, string>, s
     if (!spec)
         return joined([place]);
 
-    const query = new URLSearchParams({ spec: spec.spec, ...(spec.folder ? { specFolder: spec.folder } : {}) });
+    const query = new URLSearchParams({ spec: spec.spec, ...(spec.folder ? { specFolder: spec.folder } : {}), ...(spec.stage ? { stage: spec.stage } : {}) });
 
     return `${joined([place])}?${query}`;
 }
@@ -178,7 +182,8 @@ export function resolveAddress(pathname: string, search: string, chats: readonly
             return undefined;
 
         const name = query.get("spec") || undefined;
-        const spec = name ? { spec: name, ...(folder ? { folder } : {}) } : undefined;
+        const stage = query.get("stage") || undefined;
+        const spec = name ? { spec: name, ...(folder ? { folder } : {}), ...(stage ? { stage } : {}) } : undefined;
 
         return { route: { workspace: key, ...(spec ? { spec } : {}) }, address: workspacePath(key, parts, spec)! };
     }

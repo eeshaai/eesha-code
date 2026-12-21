@@ -15,7 +15,7 @@ export function PageFooterBar() {
     const {
         lineSpec, sddWorkspace, link, linkPhase, setBesideHidden, setPanelState, branchRepo, setVisited, setGitAsk, chat, settings, aliases,
         folderLabel, chatOn, chats, chatId, openChat, specsAt, lineTab, openSpecTab, setEditing, setFooterBody, logsShown, toggleLogs, panelState, toggleShell,
-        hasFolder, running, recent, workspaces, hereKeys, addToast, version, install, building, setUpdateOpen, buildAndRestart, footerPop, setFooterPop
+        hasFolder, running, recent, workspaces, hereKeys, addToast, version, install, building, setUpdateOpen, buildAndRestart, footerPop, setFooterPop, stageAt
     } = useApp();
 
     /** The spec this session works on, for the footer: its phase chat's, or the one it is tied to. */
@@ -51,7 +51,7 @@ export function PageFooterBar() {
             onOpenChat={openChat}
             {...(footerSpec ? { spec: footerSpec } : {})}
             {...(specsAt && lineTab ? { onOpenSpec: () => openSpecTab(specsAt, lineTab, link?.phase) } : {})}
-            {...(chatOn ? { onEditFolders: () => setEditing(true), chatSlot: setFooterBody, logs: { shown: logsShown, onClick: toggleLogs }, shell: { shown: panelState.drawer === "shell", onClick: toggleShell } } : {})}
+            {...(chatOn ? { onEditFolders: () => setEditing(true), chatSlot: setFooterBody, logs: { shown: logsShown, onClick: toggleLogs }, shell: { shown: panelState.drawer === "shell", onClick: toggleShell } } : stageAt ? { logs: { shown: panelState.drawer === "logs", ofSpec: true, onClick: toggleLogs } } : {})}
             {...(chatOn && hasFolder ? { onOpenGit: showGit, git: { off: running, onStep: footerStep } } : {})}
             recent={recent}
             workspaces={workspaces}

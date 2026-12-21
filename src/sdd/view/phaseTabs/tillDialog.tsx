@@ -131,5 +131,5 @@ export function useTillDialog(p: Pick<ReturnType<typeof useAllTabs>, "tillAsk" |
         </Modal>
     );
 
-    return { tillPath, tillRun, tillSteps, tillChats, tillLeft, tillTarget, tillWhy, tillDialog };
+    return { tillDialog };
 }

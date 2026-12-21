@@ -4,13 +4,14 @@ import { specEventsPath } from "../../core/events/eventFile";
 import { parseEvents, sessionRuns } from "../../core/events/runEvents";
 import { logger } from "../../core/logging/logger";
 import { listSpecs, specRow } from "../../sdd/panel/specList";
-import { IDEA, IMPLEMENT } from "../../sdd/model/style";
-import { type SddPlace } from "../ServerSddHost";
+import { aiSourcesFor } from "../../sdd/config/sddConfig";
+import { IMPLEMENT, isIdea, lockOf, type Style } from "../../sdd/model/style";
+import { pluginPages, type SddPlace } from "../ServerSddHost";
 import { folderKey, mainFolderOf, type RecentSpecsView, type RecentSpecView, type SpecExplorerView, type SpecFolderView, type SpecListView, type SpecRowView, type SpecSessionView, type SpecSort, type SpecTreeRow, type SpecWidgetView, type Workspace, workFoldersOf, workspaceKey } from "../protocol";
 import type { PlacedSpec } from "../sddPaths";
-import { specWidget } from "../sddWidget";
+import { phasesOf, specWidget } from "../sddWidget";
 import { readWorkspaces } from "../workspaces";
-import { coreOf, inFolder, placeOf, specIsHere, type SddSpecs } from "../sddSpecs";
+import { coreOf, inFolder, placeOf, specIsHere, type SddSpecs, works } from "../sddSpecs";
 import { find } from "./tabs";
 
 /*
@@ -39,7 +40,7 @@ export async function list(sddSpecs: SddSpecs, place: SddPlace): Promise<SpecLis
             ...(spec.detection.style ? { style: spec.detection.style } : {}),
             ...(facts.phase ? { phase: facts.phase } : {}),
             ...(facts.progress ? { done: facts.progress.done, total: facts.progress.total } : {}),
-            working: live !== undefined && (live.working || (!live.view && !live.released)),
+            working: live !== undefined && works(live),
             waiting: live?.waiting === true,
             modified: spec.modified,
             ...(specIsHere(sddSpecs.server.store, place, spec.name, keys) ? {} : { elsewhere: true as const })
@@ -70,7 +71,7 @@ export async function explorer(sddSpecs: SddSpecs, place: SddPlace): Promise<Spe
 
         try {
 
-            return { folder, main, ...await tree(sddSpecs, main ? place : inFolder(place, folder), sort, keys) };
+            return { folder, main, ...await tree(sddSpecs, main ? place : inFolder(place, folder), sort, keys, !main) };
 
         } catch (error) {
 
@@ -134,7 +135,7 @@ export async function recent(sddSpecs: SddSpecs, count: number): Promise<RecentS
                     ...(spec.detection.style ? { style: spec.detection.style } : {}),
                     ...(facts.phase ? { phase: facts.phase } : {}),
                     ...(facts.progress ? { done: facts.progress.done, total: facts.progress.total } : {}),
-                    working: live !== undefined && (live.working || (!live.view && !live.released)),
+                    working: live !== undefined && works(live),
                     waiting: live?.waiting === true,
                     modified: spec.modified,
                     workspace: workspaceKey(owner),
@@ -157,8 +158,8 @@ export async function recent(sddSpecs: SddSpecs, count: number): Promise<RecentS
     return { specs: specs.slice(0, count) };
 }
 
-/** One folder's specs for the spec list, this workspace's own first. */
-export async function tree(sddSpecs: SddSpecs, place: SddPlace, sort: SpecSort, keys: ReadonlySet<string>): Promise<Pick<SpecFolderView, "specs" | "notes">> {
+/** One folder's specs for the spec list, this workspace's own first. `added`: not its main folder. */
+export async function tree(sddSpecs: SddSpecs, place: SddPlace, sort: SpecSort, keys: ReadonlySet<string>, added = false): Promise<Pick<SpecFolderView, "specs" | "notes">> {
 
     const core = await coreOf(sddSpecs.server, place);
     const { notes, specs } = await listSpecs(core, sort);
@@ -175,18 +176,13 @@ export async function tree(sddSpecs: SddSpecs, place: SddPlace, sort: SpecSort, 
             ...(spec.detection.style ? { style: spec.detection.style } : {}),
             ...(facts.phase ? { phase: facts.phase } : {}),
             ...(facts.progress ? { done: facts.progress.done, total: facts.progress.total } : {}),
-            working: live !== undefined && (live.working || (!live.view && !live.released)),
+            working: live !== undefined && works(live),
             waiting: live?.waiting === true,
             modified: spec.modified,
-            ...(specIsHere(sddSpecs.server.store, place, spec.name, keys) ? {} : { elsewhere: true as const }),
+            ...(specIsHere(sddSpecs.server.store, place, spec.name, keys, added) ? {} : { elsewhere: true as const }),
             ...(kind ? { native: kind } : {}),
             root: path.relative(place.mainFolder, path.dirname(spec.folder)).split(path.sep).join("/") || ".",
-            phases: (spec.state?.stages ?? []).map(state => ({
-                id: state.stage.id,
-                label: state.stage.label,
-                status: state.status,
-                ...(state.stage.id === IDEA ? { chatless: true as const } : {})
-            }))
+            phases: phasesOf(spec)
         };
     });
 
@@ -246,13 +242,21 @@ export async function widget(sddSpecs: SddSpecs, place: SddPlace, name: string, 
     const live = find(sddSpecs, place, name);
     const style = (await core.listStyles()).find(one => one.id === spec.detection.style);
 
+    // As the spec's own page works it out - see stages.ts in src/sdd/panel.
+    const runtimes = Object.fromEntries((spec.state?.stages ?? []).filter(one => !isIdea(one.stage)).map(({ stage }) => [
+        stage.id,
+        aiSourcesFor(core.config, style?.ai, stage.ai, style?.scope, style?.native ? lockOf({ native: style.native, ai: style.ai } as Style, stage) : undefined).provider
+    ]));
+
     return specWidget(spec, place.mainFolder, {
-        working: live !== undefined && (live.working || (!live.view && !live.released)),
+        runtimes,
+        working: live !== undefined && works(live),
         waiting: live?.waiting === true,
 
         // `!== false`, as the spec's page reads it: a style that did
         // not load must not drop the check.
-        blockOnOpenQuestions: style?.blockOnOpenQuestions !== false
+        blockOnOpenQuestions: style?.blockOnOpenQuestions !== false,
+        pages: pluginPages(sddSpecs.server, place.folders, core.config.ai.uses)
     }, phase);
 }
 

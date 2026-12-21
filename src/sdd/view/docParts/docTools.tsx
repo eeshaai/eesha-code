@@ -15,7 +15,7 @@ export function useDocTools(p: Pick<ReturnType<typeof useDocRenderers>, "artifac
      * In the footer's left part while the Doc tab is open, between the
      * outline's switch and the file name (see `docInfo`): they act on
      * what that tab is showing, and have no business being on screen
-     * while the log is open. Full screen keeps the footer, so they stay
+     * while another tab is open. Full screen keeps the footer, so they stay
      * in the same place there too.
      */
     const docTools = artifact === undefined ? undefined : (
@@ -184,8 +184,8 @@ export function useDocTools(p: Pick<ReturnType<typeof useDocRenderers>, "artifac
                         className={"sdd-doc__toggle" + (full ? " sdd-doc__toggle--on" : "")}
                         aria-label={full ? "Leave full screen" : "Full screen"}
                         title={full
-                            ? "Back to the panel - Escape does it too"
-                            : "The document takes the whole panel - the header stands down"}
+                            ? "Leave full screen - Escape does it too"
+                            : "The document fills the whole screen"}
                         onClick={() => setFull(!full)}>
                         <Icon name={full ? "exit" : "full"} />
                     </Button>
@@ -312,8 +312,8 @@ export function useDocTools(p: Pick<ReturnType<typeof useDocRenderers>, "artifac
                         className={"sdd-doc__toggle" + (full ? " sdd-doc__toggle--on" : "")}
                         aria-label={full ? "Leave full screen" : "Full screen"}
                         title={full
-                            ? "Back to the panel - Escape does it too"
-                            : "The prompt takes the whole panel - the header stands down"}
+                            ? "Leave full screen - Escape does it too"
+                            : "The prompt fills the whole screen"}
                         onClick={() => setFull(!full)}>
                         <Icon name={full ? "exit" : "full"} />
                     </Button>

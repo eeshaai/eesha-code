@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import type { AgentFile } from "../../view/chat/pendingChanges";
 import { API, type ChatInfo, type ChatRow, type StyleChat, type Workspace } from "../../server/protocol";
 import { bridge } from "../bridge";
 import { useSpecs } from "../ChatList";
-import type { EditorTab, TabsState, TabWhat } from "../editorTabs";
+import type { EditorTab, TabWhat } from "../editorTabs";
 import { chatAddress, goTo, type SpecInAddress } from "../pageRoute";
 import { phaseLabel } from "../sideViewFacts";
 import { useStyleCheck } from "../StyleCheck";
@@ -28,8 +28,6 @@ export function useSpecLink(p: {
     agentFiles: AgentFile[];
     sddWorkspace: Workspace | undefined;
     sddShown: SddPlace | undefined;
-    specRestored: boolean;
-    tabs: TabsState;
     editorShown: boolean;
     activeTab: EditorTab | undefined;
     open: (what: TabWhat, title: string, tip: string, keep: boolean) => void;
@@ -38,7 +36,7 @@ export function useSpecLink(p: {
     addToast: (text: string) => void;
 }) {
 
-    const { chat, chatId, chats, chatOn, running, agentFiles, sddWorkspace, sddShown, specRestored, tabs, editorShown, activeTab, open, openSpecTab, setNewSpecIn, addToast } = p;
+    const { chat, chatId, chats, chatOn, running, agentFiles, sddWorkspace, sddShown, editorShown, activeTab, open, openSpecTab, setNewSpecIn, addToast } = p;
 
     /** `>spec` works here: the session is in a workspace. Its key. */
     const specsAt = sddShown?.key;
@@ -87,8 +85,8 @@ export function useSpecLink(p: {
     /**
      * One `>spec>NAME>action` (see shared/specPaths.ts): the server runs
      * it and says what the page does next. `quiet`: only tie the chat to
-     * the spec - a problem is not said. `text`: for `next`, what the
-     * spec's box beside it says - the phase's first pass gets it.
+     * the spec - a problem is not said. `text`: for `next`, a note for the
+     * phase's first pass.
      */
     const specAction = useCallback(async (spec: string, action: SpecAction, quiet = false, text?: string): Promise<void> => {
 
@@ -129,7 +127,7 @@ export function useSpecLink(p: {
             return goTo(chatAddress(answer.chatId, tab));
 
         if (answer.chatId || answer.open)
-            openSpecTab(specsAt, tab, answer.open?.phase);
+            openSpecTab(specsAt, tab, answer.open?.phase ?? phaseLink?.phase);
 
     }, [specsAt, phaseLink, chatId, watch, addToast, openSpecTab]);
 
@@ -205,27 +203,6 @@ export function useSpecLink(p: {
     /** That spec shows now as the editor's tab beside the chat. */
     const lineSpecShown = lineTab !== undefined && editorShown && activeTab?.what.kind === "spec"
         && activeTab.what.spec === lineTab.spec && (activeTab.what.folder ?? "") === (lineTab.folder ?? "");
-
-    /**
-     * A phase chat opens beside its spec - the spec page: the document
-     * big in the middle, this chat narrow on the right. Once per chat and
-     * page load, so a spec tab closed by hand stays closed.
-     */
-    const openedSpecFor = useRef<string | undefined>(undefined);
-
-    useEffect(() => {
-
-        if (!specRestored || !link || !specsAt || !chat || openedSpecFor.current === chat.chatId)
-            return;
-
-        openedSpecFor.current = chat.chatId;
-
-        const there = tabs.tabs.some(tab => tab.what.kind === "spec" && tab.what.spec === link.spec && (tab.what.folder ?? "") === (link.folder ?? ""));
-
-        if (!there)
-            openSpecTab(specsAt, { spec: link.spec, ...(link.folder ? { folder: link.folder } : {}) }, link.phase);
-
-    }, [specRestored, link, specsAt, chat, tabs.tabs, openSpecTab]);
 
     // A phase chat's phase by the name its spec's style gives it - read
     // from the spec list, the same one the Sessions view reads.

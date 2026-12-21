@@ -59,6 +59,9 @@ function append(
 
 export default function SddSpecView() {
 
+    /** The server said how the spec stands. */
+    const [loaded, setLoaded] = useState(false);
+
     const [title, setTitle] = useState("");
     const [specStages, setSpecStages] = useState<SpecStage[]>([]);
 
@@ -209,6 +212,7 @@ export default function SddSpecView() {
 
                 setTitle(message.spec.name);
                 setSpecStages(message.spec.stages);
+                setLoaded(true);
                 setGate(message.spec.gate);
 
             } else if (message.type === "document")
@@ -316,6 +320,10 @@ export default function SddSpecView() {
             flushLogs();
         };
     }, [pluginBridge]);
+
+    // Before the server's first answer nothing is known of the file: not "Not written yet".
+    if (!loaded)
+        return <></>;
 
     return (
         <SddRunView

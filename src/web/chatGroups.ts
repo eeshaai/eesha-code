@@ -188,6 +188,15 @@ export function chatsIn<T extends Pick<ChatRow, "workspace">>(chats: readonly T[
 }
 
 /**
+ * A spec's session in a workspace that is there and not archived. The
+ * Spec explorer lists it, so the Session explorer does not.
+ */
+export function inSpecExplorer(chat: Pick<ChatRow, "workspace" | "spec">, workspaces: readonly Workspace[]): boolean {
+
+    return chat.spec !== undefined && workspaces.some(one => !one.archived && workspaceKey(one) === groupKey(chat));
+}
+
+/**
  * The old copies "Go back to here" made, by the session they came from,
  * newest first. The list folds them under that session, wherever it is
  * listed. Left out, so listed as rows of their own: a copy that is pinned

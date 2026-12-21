@@ -43,11 +43,13 @@ export type TabWhat =
     | { kind: "turn"; diff: TurnDiff }
 
     /**
-     * A spec of the page's workspace: its phases, documents and Next. One
-     * tab per spec. `folder`: the workspace folder it is in, when that is
+     * One file of a spec: the document `phase` writes, or for the
+     * implementation the plan it works from. `view`: something else of
+     * that phase in its place - its prompt, the wave graph, a plugin's
+     * page. `folder`: the workspace folder the spec is in, when that is
      * not the main one.
      */
-    | { kind: "spec"; workspace: string; spec: string; folder?: string }
+    | { kind: "spec"; workspace: string; spec: string; folder?: string; phase: string; view?: string }
 
     /**
      * One whole text of a chat's tool call - what it returned, one
@@ -108,7 +110,7 @@ export function tabId(what: TabWhat): string {
             return `turn:${what.diff.turn ? "turn" : "now"}:${what.diff.path}`;
 
         case "spec":
-            return `spec:${what.workspace}|${what.folder ?? ""}|${what.spec}`;
+            return `spec:${what.workspace}|${what.folder ?? ""}|${what.spec}|${what.phase}|${what.view ?? ""}`;
 
         case "tool":
             return `tool:${what.chatId}|${what.callId}|${toolTextKey(what.ask)}`;

@@ -8,12 +8,12 @@ import { loadRecent, noteRecent, type RecentPlace, recentKey } from "../recent";
  * browser (recent.ts).
  */
 
-export function useRecentPlaces(chatOn: boolean, chatId: string | undefined, activeTab: EditorTab | undefined, footerPop: string | undefined) {
+export function useRecentPlaces(chatOn: boolean, chatId: string | undefined, activeTab: EditorTab | undefined, footerPop: string | undefined, stagePlace: { workspace: string; spec: string; folder?: string } | undefined) {
 
     /** The footer's Recent: the sessions and specs opened last in this browser (recent.ts). */
     const [recent, setRecent] = useState<RecentPlace[]>(loadRecent);
 
-    // Recent: the session on screen, and a spec tab brought to the front.
+    // Recent: the session on screen, and a spec whose file came to the front or whose stage is the page.
     useEffect(() => {
 
         if (chatOn && chatId)
@@ -21,7 +21,7 @@ export function useRecentPlaces(chatOn: boolean, chatId: string | undefined, act
 
     }, [chatOn, chatId]);
 
-    const frontSpec = activeTab?.what.kind === "spec" ? activeTab.what : undefined;
+    const frontSpec = activeTab?.what.kind === "spec" ? activeTab.what : stagePlace;
     const frontSpecKey = frontSpec ? recentKey({ kind: "spec", workspace: frontSpec.workspace, spec: frontSpec.spec, ...(frontSpec.folder ? { folder: frontSpec.folder } : {}) }) : undefined;
 
     useEffect(() => {

@@ -131,7 +131,7 @@ export async function phaseChatOf(workspace: string, spec: SpecInAddress, pick: 
     return (phase ? newest(chats.filter(one => one.ownerId === phase)) : undefined) ?? newest(chats);
 }
 
-/** A spec tab's part of an address. Nothing for any other tab. */
+/** The spec a tab is a file of. Nothing for any other tab. */
 export function specTabOf(what: TabWhat | undefined): SpecInAddress | undefined {
 
     return what?.kind === "spec" ? { spec: what.spec, ...(what.folder ? { folder: what.folder } : {}) } : undefined;

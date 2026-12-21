@@ -1,33 +1,61 @@
 import { createContext } from "react";
-import type React from "react";
 
-import type { MenuEntry } from "../../view/ui";
+import type { LogEntry } from "../../view/templates/logEntry";
 
 /*
- * What the page around a spec adds to the spec's view (SddRunView.tsx),
- * without the view knowing the page: the box over the document that says
- * what waits for you, items at the end of the header's ⋯ menu - the
- * spec's older chats - and the note typed in the box beside the spec.
- * The page's SddEditor.tsx provides it. Nothing provided: the view draws
- * without them.
+ * What the page around a spec tells the spec's view (SddRunView.tsx),
+ * without the view knowing the page: which stage's file this tab is, and
+ * where the plan's buttons go. The page's SddEditor.tsx provides it.
+ * Nothing provided: the view picks its own stage.
  */
 export interface SpecPageExtras {
 
-    /**
-     * Drawn over the document, above everything else of the phase.
-     * `end`: the spec's main button (Start Requirements), drawn at the
-     * end of the box's line - the line that says when to press it.
-     */
-    box?(end: React.ReactNode): React.ReactNode;
+    /** The stage whose file is on screen. The view never moves to another one: `onStage` opens that one's own tab. */
+    phase?: string;
 
-    /** Added at the end of the header's ⋯ menu. */
-    menu?: MenuEntry[];
+    /** What of the stage shows, by the view's tab id: `prompt`, `waves` or a plugin's page. Absent: its file. */
+    view?: string;
 
-    /** What is typed in the box beside the spec: Start sends it along as the phase's first note. */
-    note?(): string;
+    /** Where the session shows the plan's Start and Stop buttons. None: they show over the plan. */
+    controls?: HTMLElement | null;
 
-    /** Start sent the note: the box beside the spec empties. */
-    noteSent?(): void;
+    /** Opens another stage's file. */
+    onStage?(phase: string): void;
+
+    /** Hears the spec's own log lines, for the drawer's Logs tab - see specLog.ts. */
+    onLog?(entries: LogEntry[]): void;
 }
 
 export const SpecPageContext = createContext<SpecPageExtras>({});
+
+/** A place in one of the spec's documents: the criteria `refs` of it, or a task's row in the plan. */
+export interface SpecJump {
+
+    artifact: string;
+
+    /** The stage that writes the document. */
+    target: string;
+
+    refs: string[];
+
+    task?: string;
+
+    nonce: number;
+}
+
+/** A place in a document whose own tab is still to be drawn: that tab takes it when it is. */
+let waiting: SpecJump | undefined;
+
+export function leaveJump(jump: SpecJump): void {
+
+    waiting = jump;
+}
+
+export function takeJump(phase: string | undefined): SpecJump | undefined {
+
+    const jump = waiting?.target === phase ? waiting : undefined;
+
+    waiting = undefined;
+
+    return jump;
+}

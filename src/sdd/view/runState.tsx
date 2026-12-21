@@ -22,34 +22,34 @@ export function useRunState(props: SddViewProps) {
         specStages, documents, requestDocument, saveDocument, gate, decide, isRunning, title, startPhase, startTasks, runCommand,
         runWorkflow, workflows, queuedTasks, waitingTasks, markDone, openSession, taskSessions, openFile, logsByTask, taskStatuses,
         stopPhase, sessionCost, stopAfterCurrent, setStopAfterCurrent, nextSessionAt, runningCommands, stopCommand, nextSessionIn,
-        setNextSessionIn, notes, saveNotes, baselines, requestBaseline, problems, notesToChat, pluginApps, pluginSandboxed, pluginBridge,
-        sessionRuns, sessionLines, requestSessionLines, widths, saveWidths, position, selectedName, setSelectedName, chosen, executionLens,
-        landed, selected, docStage, artifact, content, busy, draftingStage, current, promptPath, promptText, tab, setTab, nextTab,
-        panePick, setPanePick, paneStageOf, pointPane, followNext, lensHasWaves, tabIds, pluginTabs, firstTab, shownTab
+        notes, saveNotes, baselines, requestBaseline, problems, notesToChat, pluginApps, pluginSandboxed, pluginBridge,
+        sessionRuns, sessionLines, requestSessionLines, widths, saveWidths, position, setSelectedName, executionLens,
+        selected, docStage, artifact, content, busy, draftingStage, current, promptPath, promptText, tab, setTab, nextTab,
+        panePick, paneStageOf, pointPane, followNext, tabIds, pluginTabs, firstTab, shownTab
     } = useShownPhase({ props });
     const {
         editing, setEditing, diffing, setDiffing, closing, setClosing, editorRef, blockRef, typeStep, setTypeStep, typeScale, hoverLine,
-        setHoverLine, pinned, setPinned, blockEdit, setBlockEdit, outlineOpen, setOutlineOpen, outlineClosed, setOutlineClosed, closedIn,
-        toggleOutlineItem, notesOpen, setNotesOpen, folded, setFolded, fold, noteEdit, setNoteEdit, composing, setComposing, noteDrafts,
-        setNoteDrafts, draftKey, notesAt, setNotesAt, notesJumps, notesBodyRef, noteFlashTimer, showNotes, openComposer, closeComposer,
+        setHoverLine, pinned, setPinned, blockEdit, setBlockEdit, outlineOpen, setOutlineOpen, closedIn,
+        toggleOutlineItem, notesOpen, setNotesOpen, noteEdit, setNoteEdit, composing, setComposing, noteDrafts,
+        notesAt, setNotesAt, notesBodyRef, noteFlashTimer, showNotes, openComposer, closeComposer,
         dropDraft, cancelComposer
     } = useEditorState({ artifact, props });
     const {
-        full, setFull, marks, setMarks, margin, setMargin, drafts, setDrafts, draft, dirty, arrived, promptEditing, setPromptEditing,
+        full, setFull, marks, drafts, setDrafts, draft, dirty, promptEditing, setPromptEditing,
         promptClosing, setPromptClosing, promptEditorRef, promptBodyRef, promptDraft, promptDirty, settled, meta, body, offset, bodyRef,
-        scrollTops, flashTimer, cited, unread, prefixByArtifact, previewsByArtifact, knownByArtifact, lineAnchors, fileLines, gutterChars,
+        scrollTops, flashTimer, previewsByArtifact, knownByArtifact, lineAnchors, fileLines, gutterChars,
         readingRef, baselineBody, blockChanges, planArtifact, inlinePlan, inlineRows, citingTasks
     } = useDocumentState({
         props, artifact, content, promptPath, promptText, docStage, requestDocument, setTab, nextTab, firstTab, current, pointPane,
-        documents, setBlockEdit, specStages, noteDrafts, blockEdit, noteEdit, editing, executionLens, typeScale, shownTab, baselines,
+        documents, setBlockEdit, specStages, noteDrafts, blockEdit, noteEdit, editing, executionLens, draftingStage, typeScale, shownTab, baselines,
         requestBaseline
     });
     const {
-        outline, docScroll, docHere, docSection, docChain, outlineBodyRef, anchored, notesHere, orphans, openNotes, marginLeft, marginRoom,
-        notesInline, marginRef, changedBlocks, jump, setJump, jumps, followCitation, followTask, flashing
+        outline, docSection, docChain, outlineBodyRef, anchored, notesHere, orphans, openNotes, 
+        changedBlocks, followCitation, followTask, flashing
     } = useReadingState({
         inlinePlan, body, offset, inlineRows, bodyRef, artifact, editing, full, typeScale, shownTab, executionLens, pinned, outlineOpen,
-        notes, settled, margin, blockChanges, openFile, setSelectedName, planArtifact, specStages, content, scrollTops, draft, setPinned,
+        notes, settled, blockChanges, openFile, setSelectedName, planArtifact, specStages, content, scrollTops, draft, setPinned,
         flashTimer, composing, closeComposer, notesAt, notesOpen, notesBodyRef, setNotesAt, noteFlashTimer
     });
 
@@ -58,28 +58,28 @@ export function useRunState(props: SddViewProps) {
         startPhase, startTasks, runCommand, runWorkflow, workflows, queuedTasks, waitingTasks,
         markDone, openSession, taskSessions, openFile, logsByTask, taskStatuses, stopPhase,
         sessionCost, stopAfterCurrent, setStopAfterCurrent, nextSessionAt, runningCommands, stopCommand,
-        nextSessionIn, setNextSessionIn, notes, saveNotes,
+        nextSessionIn, notes, saveNotes,
         baselines, requestBaseline, notesToChat,
         problems, pluginApps, pluginSandboxed, pluginBridge,
-        sessionRuns, sessionLines, requestSessionLines, widths, saveWidths, position, selectedName,
-        setSelectedName, chosen, executionLens, landed, selected, docStage, artifact, content, busy,
-        draftingStage, current, promptPath, promptText, tab, setTab, nextTab, panePick, setPanePick,
+        sessionRuns, sessionLines, requestSessionLines, widths, saveWidths, position, 
+        setSelectedName, executionLens, selected, docStage, artifact, content, busy,
+        draftingStage, current, promptPath, promptText, tab, setTab, nextTab, panePick, 
         paneStageOf, pointPane, followNext,
-        lensHasWaves, tabIds, pluginTabs, firstTab, shownTab, editing, setEditing, diffing, setDiffing,
+        tabIds, pluginTabs, firstTab, shownTab, editing, setEditing, diffing, setDiffing,
         closing, setClosing, editorRef, blockRef, typeStep, setTypeStep, typeScale, hoverLine,
         setHoverLine, pinned, setPinned, blockEdit, setBlockEdit, outlineOpen, setOutlineOpen,
-        outlineClosed, setOutlineClosed, closedIn, toggleOutlineItem, notesOpen, setNotesOpen,
-        folded, setFolded, fold, noteEdit, setNoteEdit, composing, setComposing, noteDrafts,
-        setNoteDrafts, draftKey, notesAt, setNotesAt, notesJumps, notesBodyRef, noteFlashTimer,
+        closedIn, toggleOutlineItem, notesOpen, setNotesOpen,
+        noteEdit, setNoteEdit, composing, setComposing, noteDrafts,
+        notesAt, setNotesAt, notesBodyRef, noteFlashTimer,
         showNotes, openComposer, closeComposer, dropDraft, cancelComposer, full, setFull, marks,
-        setMarks, margin, setMargin, drafts, setDrafts, draft, dirty, arrived, promptEditing,
+        drafts, setDrafts, draft, dirty, promptEditing,
         setPromptEditing, promptClosing, setPromptClosing, promptEditorRef, promptBodyRef,
         promptDraft, promptDirty, settled, meta, body, offset, bodyRef, scrollTops, flashTimer,
-        cited, unread, prefixByArtifact, previewsByArtifact, knownByArtifact, lineAnchors, fileLines,
+        previewsByArtifact, knownByArtifact, lineAnchors, fileLines,
         gutterChars, readingRef, baselineBody, blockChanges, planArtifact, inlinePlan, inlineRows, citingTasks,
-        outline, docScroll, docHere, docSection, docChain, outlineBodyRef, anchored, notesHere,
-        orphans, openNotes, marginLeft, marginRoom, notesInline, marginRef,
-        changedBlocks, jump, setJump, jumps, followCitation, followTask, flashing
+        outline, docSection, docChain, outlineBodyRef, anchored, notesHere,
+        orphans, openNotes, 
+        changedBlocks, followCitation, followTask, flashing
     } as const;
 }
 

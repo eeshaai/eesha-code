@@ -4,7 +4,7 @@ import { defaultRuntimeOf, startRuntime } from "../../chat/chatRules";
 import { foundOnly } from "../doctor";
 import { writeAtomic } from "../paths";
 import type { SettingsChange } from "../protocol";
-import { serverSettingsFrom, FONT_SIZE, isFontSize, WINDOW_MODES, workingFoldersProblem } from "../settings";
+import { EDITOR_AREAS, serverSettingsFrom, FONT_SIZE, isFontSize, WINDOW_MODES, workingFoldersProblem } from "../settings";
 import { PAGE_FLAGS, THEMES, checkSettingsText, fileText, knownRuntimes, load, settingsFile, shownRuntimes } from "../settingsPage";
 import { runtimeToolsChange } from "./runtimes";
 
@@ -78,6 +78,14 @@ async function applyChange(change: SettingsChange): Promise<{ problem: string } 
             return { problem: "Pages open in an app window or a browser tab." };
 
         json.eesha = { ...section(json, "eesha"), windows: change.windows };
+    }
+
+    if (change.editorArea !== undefined) {
+
+        if (!EDITOR_AREAS.includes(change.editorArea))
+            return { problem: "The editor area is on the right or in the center." };
+
+        json.eesha = { ...section(json, "eesha"), editorArea: change.editorArea };
     }
 
     if (change.port !== undefined) {
