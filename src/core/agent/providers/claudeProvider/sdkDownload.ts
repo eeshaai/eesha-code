@@ -1,4 +1,4 @@
-import { spawn } from "child_process";
+import { spawn, spawnSync } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
 import { pathToFileURL } from "url";
@@ -57,24 +57,47 @@ export interface NpmResult {
 /** Runs npm with these arguments in this folder. A parameter so tests can pass a fake one. */
 export type RunNpm = (args: readonly string[], cwd: string) => Promise<NpmResult>;
 
-/** Runs the real npm. On Windows npm is npm.cmd, so it goes through the shell; every argument is a fixed word. */
-export const runNpm: RunNpm = (args, cwd) => new Promise(resolve => {
+/** How long one npm download may take before it counts as failed. */
+const NPM_LIMIT_MS = 5 * 60_000;
 
-    let output = "";
+/** Runs the real npm. */
+export const runNpm: RunNpm = (args, cwd) => runProgram("npm", args, cwd, NPM_LIMIT_MS);
 
-    // Through the shell as one line, which Node accepts without a warning; the words need no quoting.
-    const child = process.platform === "win32"
-        ? spawn(["npm", ...args].join(" "), { cwd, shell: true, windowsHide: true })
-        : spawn("npm", [...args], { cwd, windowsHide: true });
+/**
+ * Runs a program and waits for it, but never longer than `limitMs`: it is
+ * then stopped, and the answer says so. On Windows npm is npm.cmd, so it
+ * goes through the shell; every argument is a fixed word. Exported for tests.
+ */
+export function runProgram(program: string, args: readonly string[], cwd: string, limitMs: number): Promise<NpmResult> {
 
-    child.stdout.on("data", chunk => { output += String(chunk); });
-    child.stderr.on("data", chunk => { output += String(chunk); });
+    return new Promise(resolve => {
 
-    const timer = setTimeout(() => child.kill(), 5 * 60_000);
+        let output = "";
 
-    child.on("error", error => { clearTimeout(timer); resolve({ ok: false, output: output + error.message }); });
-    child.on("close", code => { clearTimeout(timer); resolve({ ok: code === 0, output }); });
-});
+        // Through the shell as one line, which Node accepts without a warning; the words need no quoting.
+        const child = process.platform === "win32"
+            ? spawn([program, ...args].join(" "), { cwd, shell: true, windowsHide: true })
+            : spawn(program, [...args], { cwd, windowsHide: true });
+
+        child.stdout.on("data", chunk => { output += String(chunk); });
+        child.stderr.on("data", chunk => { output += String(chunk); });
+
+        const timer = setTimeout(() => {
+
+            // On Windows `child` is only the shell. Stopping it alone leaves npm running.
+            if (process.platform === "win32" && child.pid !== undefined)
+                spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+            else
+                child.kill();
+
+            // Answered here, not on "close": a program that does not stop would hold every session.
+            resolve({ ok: false, output: `${output}\n${program} did not finish within ${limitMs / 1000} seconds, so it was stopped.` });
+        }, limitMs);
+
+        child.on("error", error => { clearTimeout(timer); resolve({ ok: false, output: output + error.message }); });
+        child.on("close", code => { clearTimeout(timer); resolve({ ok: code === 0, output }); });
+    });
+}
 
 /** The npm arguments: the one tested version, without the Claude program, without running any install script. */
 export function installArguments(version: string = CLAUDE_SDK_VERSION): string[] {
@@ -137,31 +160,54 @@ async function download(run: RunNpm, log: (text: string) => void): Promise<strin
 
         try {
 
+            // A folder without the code file is broken, and a rename onto it fails.
+            if (!fs.existsSync(file))
+                await fs.promises.rm(folder, REMOVE);
+
             fs.renameSync(temp, folder);
 
         } catch (error) {
 
             // Another Eesha Code process finished the same download first.
             if (!fs.existsSync(file))
-                throw error;
+                throw new Error(
+                    `Eesha Code downloaded Claude's Agent SDK but could not put it in ${folder}. `
+                    + `Delete that folder if it is there, then start the session again.\n\n${(error as Error).message}`);
         }
 
-        removeOtherVersions(parent);
+        await removeOtherVersions(parent, log);
 
         return file;
 
     } finally {
 
-        fs.rmSync(temp, { recursive: true, force: true });
+        await removeQuietly(temp, log);
     }
 }
 
 /** Deletes copies of other SDK versions, left by an older Eesha Code. */
-function removeOtherVersions(parent: string): void {
+async function removeOtherVersions(parent: string, log: (text: string) => void): Promise<void> {
 
     for (const entry of fs.readdirSync(parent))
         if (entry !== CLAUDE_SDK_VERSION && !entry.startsWith("."))
-            fs.rmSync(path.join(parent, entry), { recursive: true, force: true });
+            // eslint-disable-next-line no-await-in-loop
+            await removeQuietly(path.join(parent, entry), log);
+}
+
+/** Windows refuses to delete a file another program has open, often only for a moment: tried a few times. */
+const REMOVE = { recursive: true, force: true, maxRetries: 3, retryDelay: 100 };
+
+/** Deletes a folder that is not needed. A failure is only logged: the SDK works without this. */
+async function removeQuietly(folder: string, log: (text: string) => void): Promise<void> {
+
+    try {
+
+        await fs.promises.rm(folder, REMOVE);
+
+    } catch (error) {
+
+        log(`Could not delete ${folder}. ${(error as Error).message}`);
+    }
 }
 
 function lastLines(text: string, count = 12): string {

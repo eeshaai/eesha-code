@@ -2,11 +2,11 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useProfileDirectory } from "../../../loader/profilePaths";
 import {
-    CLAUDE_SDK_VERSION, claudeSdkFile, claudeSdkFolder, ensureClaudeSdk, forgetClaudeSdk, installArguments, RunNpm
+    CLAUDE_SDK_VERSION, claudeSdkFile, claudeSdkFolder, ensureClaudeSdk, forgetClaudeSdk, installArguments, RunNpm, runProgram
 } from "../claudeProvider/sdkDownload";
 
 /*
@@ -48,6 +48,20 @@ function fakeNpm(calls: { args: readonly string[]; cwd: string }[], ok = true): 
 
         return { ok: true, output: "added 1 package" };
     };
+}
+
+/** Makes deleting these folders fail, as Windows does while another program has a file in them open. */
+function refuseToDelete(which: (folder: string) => boolean) {
+
+    const real = fs.promises.rm;
+
+    return vi.spyOn(fs.promises, "rm").mockImplementation(async (folder, options) => {
+
+        if (which(String(folder)))
+            throw new Error("EBUSY: resource busy or locked");
+
+        return real(folder, options);
+    });
 }
 
 describe("the Claude Agent SDK download", () => {
@@ -107,6 +121,66 @@ describe("the Claude Agent SDK download", () => {
 
         expect(fs.existsSync(old)).toBe(false);
         expect(fs.existsSync(claudeSdkFolder())).toBe(true);
+    });
+
+    it("repairs a version folder that has lost its code file", async () => {
+
+        fs.mkdirSync(path.join(claudeSdkFolder(), "node_modules"), { recursive: true });
+        fs.writeFileSync(path.join(claudeSdkFolder(), "package.json"), "{}");
+
+        const file = await ensureClaudeSdk(fakeNpm([]));
+
+        expect(fs.existsSync(file)).toBe(true);
+    });
+
+    it("still gives the SDK when an old copy cannot be deleted, and logs why", async () => {
+
+        const old = claudeSdkFolder("0.0.1");
+        const logged: string[] = [];
+
+        fs.mkdirSync(old, { recursive: true });
+
+        const rm = refuseToDelete(folder => folder === old);
+
+        try {
+
+            expect(fs.existsSync(await ensureClaudeSdk(fakeNpm([]), text => logged.push(text)))).toBe(true);
+
+        } finally {
+
+            rm.mockRestore();
+        }
+
+        expect(logged.join("\n")).toContain(`Could not delete ${old}. EBUSY`);
+    });
+
+    it("says what npm said, also when the download folder cannot be deleted", async () => {
+
+        const rm = refuseToDelete(() => true);
+
+        try {
+
+            await expect(ensureClaudeSdk(fakeNpm([], false))).rejects.toThrow(/network request failed/);
+
+        } finally {
+
+            rm.mockRestore();
+        }
+    });
+
+    it("stops a program that runs too long, with what it started, and answers", async () => {
+
+        // Writes a file after 3 seconds, unless it is really stopped.
+        fs.writeFileSync(path.join(profile, "slow.js"), "setTimeout(() => require('fs').writeFileSync('late.txt', ''), 3000);");
+
+        const result = await runProgram("node", ["slow.js"], profile, 1000);
+
+        expect(result.ok).toBe(false);
+        expect(result.output).toContain("node did not finish within 1 seconds");
+
+        await new Promise(resolve => setTimeout(resolve, 3000));
+
+        expect(fs.existsSync(path.join(profile, "late.txt"))).toBe(false);
     });
 
     it("pins the same version package-lock.json installs, so what is downloaded is what was tested", () => {

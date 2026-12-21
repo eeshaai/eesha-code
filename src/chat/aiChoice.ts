@@ -211,6 +211,9 @@ async function fetchCatalogue(provider: string, env: AiChoiceEnv): Promise<Catal
 
     const built = await listingProvider(provider, env);
 
+    // Outside the time limit below: it may be a download, which has its own limit.
+    await built.prepareModels?.();
+
     const modes = withinFetchLimit(built.modes?.()).catch(error => {
 
         logger.warning(`No mode list from '${provider}' for the picker. ${String(error)}`);
