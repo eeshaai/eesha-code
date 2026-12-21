@@ -1,0 +1,38 @@
+name: Runtime request
+description: Ask for an AI agent program that Eesha Code does not support yet.
+labels: [runtime-request]
+body:
+  - type: input
+    id: agent
+    attributes:
+      label: Which agent program
+      description: Its name and a link to its page.
+    validations:
+      required: true
+  - type: dropdown
+    id: acp
+    attributes:
+      label: Does it speak ACP (Agent Client Protocol)?
+      description: An agent that speaks ACP can often be added today, with Add a runtime in Settings. See section 3.8 of docs/manual.md.
+      options:
+        - "Yes"
+        - "No"
+        - I do not know
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why you want it
+      description: What you would use it for in Eesha Code.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Output of `eesha --version`
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `eesha doctor`
+      render: text

@@ -1,0 +1,59 @@
+name: Bug
+description: Something in Eesha Code does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting this. A security problem goes in a private report, not here: see "Report a security problem" on the page before this one.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected to see instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen
+      description: The steps, one per line, from starting Eesha Code to the problem.
+      placeholder: |
+        1. eesha start
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Output of `eesha --version`
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `eesha doctor`
+      description: It says which agent programs Eesha Code found on your machine.
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: runtime
+    attributes:
+      label: Runtime and model
+      description: The runtime and model the chat used, if the problem is in a chat. For example claude with Sonnet, or kiro-cli.
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Screenshots, or lines from the log in ~/.eesha/logs. Remove anything private first.

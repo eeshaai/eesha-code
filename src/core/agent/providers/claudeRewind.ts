@@ -1,5 +1,7 @@
 import type { deleteSession, forkSession, getSessionMessages } from "@anthropic-ai/claude-agent-sdk";
 
+import { importClaudeSdk } from "./claudeProvider/sdkDownload";
+
 /*
  * Going back to an earlier message in a chat on Claude: the saved
  * conversation is copied, up to just before that message, into a new
@@ -310,12 +312,17 @@ export async function forkClaudeConversation(
     }
 }
 
-/** The SDK, loaded on first use - ESM-only, so `import()`, the same as `ClaudeProvider` loads it. */
+/** The SDK, loaded on first use, the same way `ClaudeProvider` loads it (see sdkDownload.ts). */
 let sdkModule: Promise<ClaudeHistorySdk> | undefined;
 
 function loadSdk(): Promise<ClaudeHistorySdk> {
 
-    return sdkModule ??= (import("@anthropic-ai/claude-agent-sdk") as unknown as Promise<ClaudeHistorySdk>);
+    return sdkModule ??= (importClaudeSdk() as Promise<ClaudeHistorySdk>).catch(error => {
+
+        sdkModule = undefined;
+
+        throw error;
+    });
 }
 
 /** The runtimes whose conversations {@link cutClaudeConversation} can cut. */

@@ -1,0 +1,48 @@
+name: Install or start problem
+description: npm install fails, or the eesha command does not start.
+labels: [install]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The command you ran and the full error it printed.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Output of `eesha --version`
+      description: Write "does not run" if the command does not run at all.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `eesha doctor`
+      description: Write "does not run" if the command does not run at all.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: node
+    attributes:
+      label: Output of `node --version` and `npm --version`
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: os-version
+    attributes:
+      label: Operating system version
+      description: For example Windows 11 24H2, macOS 15.2, or Ubuntu 24.04.

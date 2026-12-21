@@ -9,7 +9,6 @@ const sass = require("sass");
  *   cli.js            the command - start, stop, status, run
  *   server.js         the server the command starts in the background
  *   pluginWorker.js   the sandbox a user plugin runs in
- *   claude-agent-sdk/ the Claude Agent SDK's code file and its licence
  *   resources/styles/ SDD's built-in styles, read from disk
  *   resources/schemas/sdd-style.schema.json
  *                     the style rules, copied beside a copied style
@@ -27,9 +26,9 @@ const sass = require("sass");
  *   - node-pty, the real terminal behind the drawer's Shell tab, cannot be
  *     compiled in either. It is an optional dependency: where npm cannot
  *     install it, everything else works;
- *   - the Claude Agent SDK is loaded with import() at run time and
- *     cannot be compiled in, so its one code file is copied beside
- *     server.js - see claudeSdkBeside.
+ *   - the Claude Agent SDK is not shipped at all: its licence says "All
+ *     rights reserved". The first Claude session downloads it from npm
+ *     into ~/.eesha - see src/core/agent/providers/claudeProvider/sdkDownload.ts.
  *
  * Source maps are written for debugging here. package.json leaves them
  * out of the npm package, because a map holds the original source.
@@ -83,24 +82,6 @@ const CLAUDE_SDK = "@anthropic-ai/claude-agent-sdk";
 
 const runtimeDependencies = ["@github/copilot", "koffi", "node-pty", CLAUDE_SDK];
 
-const claudeSdkFolder = path.join(__dirname, "node_modules", "@anthropic-ai", "claude-agent-sdk");
-
-/*
- * Points the code's import() of the Claude Agent SDK at the copy beside
- * server.js. Looked up by name, the SDK would have to be installed by
- * npm as a dependency, and npm then also installs its large Claude
- * program, which is not wanted.
- */
-const claudeSdkBeside = {
-    name: "claude-sdk-beside",
-    setup(build) {
-        build.onResolve({ filter: /^@anthropic-ai\/claude-agent-sdk$/ }, () => ({
-            path: "./claude-agent-sdk/sdk.mjs",
-            external: true
-        }));
-    }
-};
-
 // Minified. keepNames keeps function and class names, so a stack trace
 // in the log still says where it failed.
 const node = {
@@ -108,8 +89,12 @@ const node = {
     platform: "node",
     format: "cjs",
     target: "node20",
-    external: runtimeDependencies.filter(name => name !== CLAUDE_SDK),
-    plugins: [claudeSdkBeside],
+    external: runtimeDependencies,
+    define: {
+        ...shared.define,
+        // The built code downloads the Claude Agent SDK instead of loading it from node_modules.
+        __CLAUDE_SDK_FROM__: JSON.stringify("download")
+    },
     minify: true,
     keepNames: true
 };
@@ -156,11 +141,6 @@ async function main() {
         await esbuild.build(options);
 
     fs.copyFileSync(path.join(__dirname, "src", "web", "index.html"), path.join(out, "web", "index.html"));
-
-    fs.mkdirSync(path.join(out, "claude-agent-sdk"));
-
-    for (const file of ["sdk.mjs", "LICENSE.md"])
-        fs.copyFileSync(path.join(claudeSdkFolder, file), path.join(out, "claude-agent-sdk", file));
 
     fs.cpSync(path.join(__dirname, "resources", "styles"), path.join(out, "resources", "styles"), { recursive: true });
 

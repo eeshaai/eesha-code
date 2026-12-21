@@ -11,8 +11,9 @@ describe("workspaceFolderName", () => {
 
     it("keeps the path readable, so the folder can be found by eye", () => {
 
-        expect(workspaceFolderName(path.join("C:", "code", "eesha-code")))
-            .toMatch(/^c-code-eesha-code-[0-9a-f]{8}$/);
+        // C:\code\eesha-code on Windows (on the current drive), /code/eesha-code elsewhere.
+        expect(workspaceFolderName(path.resolve(path.sep, "code", "eesha-code")))
+            .toMatch(/^([a-z]-)?code-eesha-code-[0-9a-f]{8}$/);
     });
 
     it("is stable for the same path", () => {

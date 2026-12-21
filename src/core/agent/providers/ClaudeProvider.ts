@@ -63,6 +63,15 @@ export class ClaudeProvider implements AgentProvider {
         return { current: "default", modes: CLAUDE_MODES.map(mode => ({ ...mode })) };
     }
 
+    /** Gets the SDK, downloading it the first time. Not without a CLI: there is no list to ask for then. */
+    public async prepareModels(): Promise<void> {
+
+        const settings = await loadEngineSettings(this.deps.workspaceFolder?.());
+
+        if (cliBinary(new EnvService({ denied: settings.env.denied }).spawnEnv()))
+            await loadSdk();
+    }
+
     /**
      * The models this account can run, as the CLI reports them.
      *

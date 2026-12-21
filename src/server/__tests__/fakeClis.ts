@@ -85,12 +85,32 @@ export function fakeClis(state: FakeState = {}, only: readonly ("az" | "gh")[] =
     for (const name of only) {
 
         fs.writeFileSync(path.join(folder, `${name}.cmd`), `@"${process.execPath}" "%~dp0fake.js" ${name} %*\r\n`);
-        fs.writeFileSync(path.join(folder, name), `#!/bin/sh\nexec "${process.execPath}" "$(dirname "$0")/fake.js" ${name} "$@"\n`, { mode: 0o755 });
+        // The full path of fake.js is written in, so the script needs no other program from PATH.
+        fs.writeFileSync(path.join(folder, name), `#!/bin/sh\nexec "${process.execPath}" "${path.join(folder, "fake.js")}" ${name} "$@"\n`, { mode: 0o755 });
     }
 
-    // Any folder with a real az or gh is left out, so the one that is "not installed" is really not found.
-    const rest = (before ?? "").split(path.delimiter).filter(one => one && !["az", "gh"].some(name =>
-        ["", ".cmd", ".exe", ".bat"].some(end => fs.existsSync(path.join(one, name + end)))));
+    const hasRealCli = (one: string) => ["az", "gh"].some(name =>
+        ["", ".cmd", ".exe", ".bat"].some(end => fs.existsSync(path.join(one, name + end))));
+
+    // A folder with a real az or gh must not be on PATH, so the one that is "not installed" is really not found.
+    // On Windows that folder is left out. On Linux and macOS it is often /usr/bin, which the tests
+    // also need for git and sh, so it is swapped for a folder of links to everything in it but az and gh.
+    const rest = (before ?? "").split(path.delimiter).filter(one => one).flatMap(one => {
+
+        if (!hasRealCli(one))
+            return [one];
+
+        if (process.platform === "win32")
+            return [];
+
+        const copy = fs.mkdtempSync(path.join(os.tmpdir(), "eesha path-"));
+
+        for (const entry of fs.readdirSync(one))
+            if (entry !== "az" && entry !== "gh")
+                fs.symlinkSync(path.join(one, entry), path.join(copy, entry));
+
+        return [copy];
+    });
 
     process.env.PATH = [folder, ...rest].join(path.delimiter);
 

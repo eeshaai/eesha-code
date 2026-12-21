@@ -31,6 +31,13 @@ export interface AgentProvider {
     models?(): Promise<ModelChoice[] | undefined>;
 
     /**
+     * Work that must be done once before {@link models} can answer, and
+     * may take minutes: Claude's SDK is downloaded on first use. Apart
+     * from `models`, so the time limit on the list does not count it.
+     */
+    prepareModels?(): Promise<void>;
+
+    /**
      * The runtime's own built-in tools - the ones a tool picker can turn
      * off. MCP tools are not in it; those follow the MCP servers.
      *

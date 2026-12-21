@@ -1,3 +1,6 @@
+// Must come first: it hides Node's SQLite warning before SQLite is loaded.
+import "./hideSqliteWarning";
+
 import { spawn, spawnSync } from "child_process";
 import * as fs from "fs";
 import * as http from "http";
