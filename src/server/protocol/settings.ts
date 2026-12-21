@@ -10,6 +10,9 @@ export type ThemeChoice = "dark" | "light" | "system";
 /** Where Eesha Code's pages open: an app window (no address bar or tabs), or a normal browser tab. */
 export type WindowChoice = "app" | "tab";
 
+/** Where files open: right of the session, or in the center with the chat on the right. */
+export type EditorAreaChoice = "right" | "center";
+
 /** What the settings page shows - `POST /api/settings`. */
 export interface SettingsView {
 
@@ -29,6 +32,9 @@ export interface SettingsView {
 
     /** `eesha.windows` - where Eesha Code's pages open. */
     windows: WindowChoice;
+
+    /** `eesha.editorArea` - which side of a session its open files take. */
+    editorArea: EditorAreaChoice;
 
     /** The port in the file - used from the next start. */
     port: number;
@@ -131,6 +137,9 @@ export interface SettingsChange {
 
     /** Where Eesha Code's pages open. */
     windows?: WindowChoice;
+
+    /** Which side of a session its open files take. */
+    editorArea?: EditorAreaChoice;
 
     port?: number;
 

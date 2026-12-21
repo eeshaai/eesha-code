@@ -1,10 +1,11 @@
 import { API, GitStatus } from "../../server/protocol";
 import { designComment } from "../../shared/design";
+import { workspaceKey } from "../../server/protocol";
 import { bridge } from "../bridge";
 import EditorArea, { type EditorHelp } from "../EditorArea";
 import { tabNames } from "../diffTabs";
 import { runGitAction } from "../gitRequest";
-import { closeTab, keepTab, showTab, tabId } from "../editorTabs";
+import { closeTab, keepTab, showTab } from "../editorTabs";
 import { pathKey, pathParts } from "../fileMarks";
 import { linesForMessage } from "../pickedLines";
 import { useApp } from "./context";
@@ -18,7 +19,7 @@ import { fileName, gitWhere } from "./helpers";
 /** What the tabs need from the page (EditorArea.tsx). */
 function useEditorHelp(): EditorHelp {
 
-    const { chat, sddWorkspace, marks, agentFiles, turnMessages, diffLayout, setDiffLayout, ignoreSpace, setIgnoreSpace, blame, setBlame, repos, setRepos, addToast, askedAgentDiffs, open, agentDiffs, attach, replaceTurnTab, chatOn, prompts, chats, chatId, watched, specPicks } = useApp();
+    const { chat, sddWorkspace, marks, agentFiles, turnMessages, diffLayout, setDiffLayout, ignoreSpace, setIgnoreSpace, blame, setBlame, repos, setRepos, addToast, askedAgentDiffs, open, agentDiffs, attach, replaceTurnTab, prompts, chats, chatId, openSpecTab, controlsBody, setSpecLog } = useApp();
 
     return {
         folders: chat?.folders ?? sddWorkspace?.folders ?? [],
@@ -79,35 +80,28 @@ function useEditorHelp(): EditorHelp {
             replaceTurnTab.current = tab.id;
             bridge.toChat({ type: diff.turn ? "diffFile" : "diffTurn", changed: { root: diff.from.root, before: diff.from.before, after: diff.from.after }, path: diff.from.file });
         },
-        // The chat is always beside the editor: this puts the cursor in its
-        // message box - or, while a question waits, on the question card,
-        // which takes the message box's place.
+        // Puts the cursor in the message box - or, while a question waits,
+        // on the question card, which takes the message box's place.
         onGoToSession: () => {
             const ask = document.querySelector<HTMLElement>(".eesha-main .chat-view__ask");
             const target = ask?.querySelector<HTMLElement>("input, textarea, button") ?? document.querySelector<HTMLTextAreaElement>(".eesha-main .ee-prompt-input__textarea");
             ask?.scrollIntoView({ block: "nearest" });
             target?.focus();
         },
-        // A question waits in the chat beside the spec, and that chat is
-        // the spec's: its phase chat, or a chat tied to it.
-        chatWaits: what => {
-            const mine = (one?: { spec: string; folder?: string }) => one !== undefined && one.spec === what.spec && (one.folder ?? "") === (what.folder ?? "");
-            return chatOn && (prompts.length > 0 || chats.find(row => row.chatId === chatId)?.waiting !== undefined)
-                && (mine(chat?.spec ? { spec: chat.spec.spec, folder: chat.spec.folder } : undefined) || (watched !== undefined && mine(watched)));
-        },
-        specPhase: what => specPicks[tabId(what)]
-            ?? (chat?.spec && chat.spec.spec === what.spec && (chat.spec.folder ?? "") === (what.folder ?? "") ? chat.spec.phase : undefined)
+        onSpecLog: setSpecLog,
+        onSpecStage: (what, phase) => openSpecTab(what.workspace, { spec: what.spec, ...(what.folder ? { folder: what.folder } : {}) }, phase),
+        specControls: controlsBody,
+        ...(sddWorkspace ? { workspace: workspaceKey(sddWorkspace) } : {})
     };
 }
 
 /**
- * The editor's column, between the panel on the left and the agent pane
- * (or a spec's pane on a workspace page). Nothing beside it on the start
- * page. A session's drawer opens at its foot.
+ * The editor's column. `beside`: what is on its other side - nothing on
+ * the start page. `drawer`: the session's drawer opens at its foot.
  */
-export function EditorColumn({ beside }: { beside?: string }) {
+export function EditorColumn({ beside, drawer = false }: { beside?: "chat" | "session"; drawer?: boolean }) {
 
-    const { tabs, setTabs, chatOn, running, workspaceWorking, setEditorHidden, besideHidden, setBesideHidden, editorShown } = useApp();
+    const { tabs, setTabs, chatOn, running, workspaceWorking, setEditorHidden, besideHidden, setBesideHidden } = useApp();
     const editorHelp = useEditorHelp();
 
     return (
@@ -124,7 +118,7 @@ export function EditorColumn({ beside }: { beside?: string }) {
                 {...(beside ? { beside } : {})}
                 maximized={besideHidden}
                 onMaximize={() => setBesideHidden(now => !now)} />
-            {editorShown ? <AgentDrawer /> : null}
+            {drawer ? <AgentDrawer /> : null}
         </div>
     );
 }

@@ -8,9 +8,9 @@ import { addWorkspace, consoleErrors, type Eesha, newSpec, openSection, pickPlac
 /*
  * A spec run end to end on the fake runtime: every drafting phase runs
  * in a chat of its own, asks its one question there, and writes its
- * document; the implement phase ticks the plan's tasks. The spec shows
- * as a tab beside the chat, with the box over its document that says
- * what waits for you.
+ * document; the implement phase ticks the plan's tasks. Each document
+ * opens as a tab of its own when it is written, and the session says
+ * which stage comes next.
  */
 
 let eesha: Eesha;
@@ -40,20 +40,28 @@ function specFolder(name: string): string {
     return path.join(eesha.work, ".eesha", "specs", name);
 }
 
-/** The spec's tab, beside the page or the chat. */
-function specTab(page: Page) {
+/** The editor area: the spec's files, and any other open file. */
+function editor(page: Page) {
 
     return page.getByRole("region", { name: "Editor" });
 }
 
 /**
- * Presses Next for a phase. The page moves to the new chat the phase
- * runs in - the spec tab beside it - which the page title names.
+ * Starts a stage from its own page. From the session of the stage before
+ * it, "Go to <stage>" leads there. The page then moves to the new session.
  */
-async function next(page: Page, spec: string, phase: string, chat = phase): Promise<void> {
+async function start(page: Page, spec: string, stage: string): Promise<void> {
 
-    await specTab(page).getByRole("button", { name: new RegExp(`^Start ${phase}`) }).click();
-    await expect(page).toHaveTitle(new RegExp(`${spec} · ${chat}`));
+    const go = page.getByRole("button", { name: `Go to ${stage}` });
+    const begin = page.getByRole("button", { name: `Start ${stage}` });
+
+    await expect(go.or(begin)).toBeVisible({ timeout: 30_000 });
+
+    if (await go.isVisible())
+        await go.click();
+
+    await begin.click();
+    await expect(page).toHaveTitle(new RegExp(`${spec} · ${stage}`));
     await expect(page).toHaveURL(sessionWithSpec(spec));
 }
 
@@ -81,39 +89,59 @@ test("a spec runs every phase on the fake runtime", async ({ page }) => {
     await pickPlaceItem(page, "Workspace page");
     await newSpec(page, "greeting");
 
-    // Requirements: started by Next, in a chat of its own.
-    await next(page, "greeting", "Requirements");
+    // No session yet: the page is the stage's own, and nothing runs until Start.
+    await expect(page.getByRole("heading", { name: "New requirements session" })).toBeVisible();
+    await expect(page).toHaveURL(/[?&]spec=greeting&stage=requirements/);
+    await page.screenshot({ path: test.info().outputPath("new-session.png") });
 
-    // The spec is beside its phase chat, so the chat's head has no Open
-    // spec; the box over the document says a question waits.
-    await expect(page.getByRole("button", { name: "Open spec", exact: true })).toHaveCount(0);
-    await expect(specTab(page).getByRole("button", { name: "Go to the question" })).toBeVisible();
+    await start(page, "greeting", "Requirements");
+
+    // Not written yet: no tab, so the session has the whole width.
+    await expect(page.getByRole("radio", { name: "Answer A" })).toBeVisible();
+    await expect(editor(page)).toHaveCount(0);
+
+    // Written: its tab opens with no click.
+    const doc = editor(page).getByRole("region", { name: "Document" });
 
     await answerQuestion(page);
-    await expect(specTab(page).getByRole("button", { name: /^Start Design/ })).toBeVisible();
-    await expect(specTab(page).getByText(/requirements\.md is written\./)).toBeVisible();
+    await expect(page.getByText("Requirements is done. Design is next.")).toBeVisible({ timeout: 30_000 });
+    await expect(editor(page).getByRole("tab", { name: "requirements.md · greeting" })).toBeVisible();
+    await expect(doc.getByRole("heading", { name: /Requirement 1: Sample behaviour/ })).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath("requirements.png") });
+
+    // The footer has no Full screen, text size or Reload: the file is read again when it changes.
+    await expect(editor(page).getByRole("button", { name: "Full screen" })).toHaveCount(0);
+    await expect(editor(page).getByRole("button", { name: "Reload" })).toHaveCount(0);
+    await expect(editor(page).getByRole("button", { name: "Bigger text" })).toHaveCount(0);
 
     const requirements = fs.readFileSync(path.join(specFolder("greeting"), "requirements.md"), "utf8");
 
     expect(requirements).toContain("### Requirement 1: Sample behaviour");
     expect(requirements).toContain("The person answered the fake question: Answer A.");
 
-    // Design and Tasks: each started by Next, each asks once. Next moves
-    // the page to the new chat of the phase it starts, so its question
-    // shows with no click on anything.
-    for (const [title, after] of [["Design", /^Start Tasks/], ["Tasks", /^Start Implementation/]] as const) {
+    // Design and Tasks: each on its own page first, then in a session of
+    // its own. The tabs that are open stay open.
+    for (const [title, after] of [["Design", "Tasks"], ["Tasks", "Implementation"]] as const) {
 
-        await next(page, "greeting", title);
+        await start(page, "greeting", title);
         await answerQuestion(page);
-        await expect(specTab(page).getByRole("button", { name: after })).toBeVisible();
+        await expect(page.getByText(`${title} is done. ${after} is next.`)).toBeVisible({ timeout: 30_000 });
     }
+
+    for (const name of ["requirements.md · greeting", "design.md · greeting", "tasks.md · greeting"])
+        await expect(editor(page).getByRole("tab", { name, exact: true })).toBeVisible();
 
     expect(fs.existsSync(path.join(specFolder("greeting"), "design.md"))).toBe(true);
     expect(fs.readFileSync(path.join(specFolder("greeting"), "tasks.md"), "utf8")).toContain("## Task Dependency Graph");
 
     // Implementation: both waves run, one after the other, in the one
-    // Implementation chat, and tick their tasks. The page moves to it.
-    await next(page, "greeting", "Implementation");
+    // Implementation chat, and tick their tasks. Its page opens tasks.md,
+    // and has the plan's Start button. The page moves to the session.
+    await page.getByRole("button", { name: "Go to Implementation" }).click();
+    await expect(editor(page).getByRole("tab", { name: "tasks.md · greeting (Implementation)" })).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath("implementation.png") });
+    await page.locator(".eesha-stage-page").getByRole("button", { name: /^Start Implementation/ }).click();
+    await expect(page).toHaveTitle(/greeting · Implementation/);
 
     const tasks = path.join(specFolder("greeting"), "tasks.md");
 
@@ -126,7 +154,7 @@ test("a spec runs every phase on the fake runtime", async ({ page }) => {
 
     // A message typed into the Implementation chat runs there - once the
     // spec has stopped working: while a wave runs, SDD refuses it.
-    await expect(specTab(page).getByRole("button", { name: "Stop", exact: true })).toBeHidden({ timeout: 30_000 });
+    await expect(page.locator(".eesha-next-stage").getByRole("button", { name: "Stop", exact: true })).toBeHidden({ timeout: 30_000 });
 
     // The Implementation chat runs on the spec's AI: its box has no Model button.
     await expect(page.getByRole("main").getByRole("button", { name: /^Model:/ })).toHaveCount(0);
@@ -138,22 +166,107 @@ test("a spec runs every phase on the fake runtime", async ({ page }) => {
 
     await expect(page.getByText("No tasks were handed over")).toBeVisible();
 
-    // The Specs view's card for the spec opens a phase chat with the spec
-    // as a tab. A phase chat's address is `/<workspace>/<spec>/<session>`.
-    await openSection(page, "Specs");
-    await expect(specsView(page).getByRole("article", { name: "greeting" }).getByRole("link", { name: "Open", exact: true }))
-        .toHaveAttribute("href", /^\/[^/?]+\/greeting\/[^/?]+$/);
+    // The Spec explorer is a tree: spec, repo, stages, sessions. After a
+    // reload with a spec's session open, the lines to that session are open.
+    // A phase chat's address is `/<workspace>/<spec>/<session>`.
+    await page.reload();
+    await openSection(page, "Spec explorer");
 
-    // The Sessions view has no spec rows: it lists the phase chats as
-    // sessions, by their names - "greeting · <phase>".
-    await openSection(page, "Sessions");
-    await expect(sessions(page).getByRole("link", { name: /^greeting · / }).first()).toBeVisible();
+    const tree = specsView(page);
+    const spec = tree.getByRole("button", { name: /^greeting/ });
 
-    // The spec's ⋯ menu lists its other views and its chats.
-    await specTab(page).getByRole("button", { name: "More of this spec" }).click();
-    await expect(page.getByRole("menuitem", { name: /^Logs/ })).toBeVisible();
-    await expect(page.getByRole("menuitem", { name: /^requirements · / })).toBeVisible();
-    await page.keyboard.press("Escape");
+    await expect(spec).toHaveAttribute("aria-expanded", "true");
+    await expect(tree.getByRole("link", { name: /^greeting · Implementation/ })).toHaveAttribute("aria-current", "page");
+    await expect(tree.getByRole("link", { name: "Design" })).toHaveAttribute("href", /^\/[^/?]+\/greeting\/[^/?]+$/);
+
+    // From here on, each frame drawn: whether the panel is there, has the stages, and marks the one on screen.
+    await page.evaluate(() => {
+
+        const seen: string[] = (window as unknown as { seen: string[] }).seen = [];
+        const look = (): void => {
+
+            const view = document.querySelector(".eesha-view--specs");
+
+            seen.push(!view ? "no panel" : !view.textContent!.includes("Requirements") ? "no stages" : view.querySelector(".eesha-tree__row--here") ? "stages" : "no line marked");
+            requestAnimationFrame(look);
+        };
+
+        look();
+    });
+
+    // A click on a stage opens its newest session. The tree stays as it is, and the stage's file is in front.
+    await tree.getByRole("link", { name: "Design" }).click();
+    await expect(page).toHaveTitle(/greeting · Design/);
+    await expect(tree.getByRole("link", { name: "Design" })).toHaveAttribute("aria-current", "page");
+    await expect(editor(page).getByRole("tab", { name: "design.md · greeting", exact: true })).toHaveAttribute("aria-selected", "true");
+
+    // The panel did not blink: no frame without it, or without its lines.
+    expect(await page.evaluate(() => [...new Set((window as unknown as { seen: string[] }).seen)])).toEqual(["stages"]);
+
+    // Its sessions, under it.
+    await tree.getByRole("button", { name: "Sessions of Design" }).click();
+    await expect(tree.getByRole("link", { name: /^greeting · Design/ })).toHaveAttribute("aria-current", "page");
+    await page.screenshot({ path: test.info().outputPath("tree.png") });
+
+    // Search, and Collapse all.
+    await tree.getByRole("textbox", { name: "Search specs" }).fill("zzz");
+    await expect(tree.getByText("No spec has this word in its name.")).toBeVisible();
+    await tree.getByRole("button", { name: "Clear the search" }).click();
+    await expect(tree.getByRole("link", { name: "Design", exact: true })).toBeVisible();
+    await tree.getByRole("button", { name: "Collapse all" }).click();
+    await expect(tree.getByRole("link")).toHaveCount(0);
+
+    // The order: most recent first until A to Z is picked, which stays.
+    await tree.getByRole("button", { name: "Sort" }).click();
+    await page.screenshot({ path: test.info().outputPath("sort.png") });
+    await page.getByRole("menuitem", { name: "A to Z" }).click();
+    await expect(tree.getByRole("button", { name: "Sort" })).toHaveAttribute("title", "Sort: A to Z");
+
+    // A pin stays after a reload, and so does the order.
+    await spec.hover();
+    await tree.getByRole("button", { name: "Pin greeting" }).click();
+    await page.reload();
+    await openSection(page, "Spec explorer");
+    await expect(tree.getByRole("button", { name: "Unpin greeting" })).toBeVisible();
+    await expect(tree.getByRole("button", { name: "Sort" })).toHaveAttribute("title", "Sort: A to Z");
+
+    // The Idea has no session: its page says so, and opens its document.
+    await tree.getByRole("link", { name: "Idea" }).click();
+    await expect(page.getByText("idea.md was written by New spec. It has no session.")).toBeVisible();
+    await expect(editor(page).getByRole("tab", { name: "idea.md · greeting" })).toBeVisible();
+    await tree.getByRole("link", { name: "Implementation" }).click();
+    await expect(page).toHaveTitle(/greeting · Implementation/);
+
+    // The Session explorer lists no session of a spec.
+    await openSection(page, "Session explorer");
+    await expect(sessions(page).getByText("No sessions here yet.")).toBeVisible();
+    await expect(sessions(page).getByRole("link", { name: /^greeting · / })).toHaveCount(0);
+
+    // The session's ⋯ menu opens the wave graph as a tab.
+    await page.getByRole("button", { name: "Session actions" }).click();
+    await page.getByRole("menuitem", { name: "Wave graph" }).click();
+    await expect(editor(page).getByRole("tab", { name: "Wave graph · greeting" })).toHaveAttribute("aria-selected", "true");
+    await page.screenshot({ path: test.info().outputPath("waves.png") });
+
+    // The stage's file is not in front now: a button in the session's head shows it.
+    await page.locator(".eesha-agent__head").getByRole("button", { name: "tasks.md" }).click();
+    await expect(editor(page).getByRole("tab", { name: "tasks.md · greeting (Implementation)" })).toHaveAttribute("aria-selected", "true");
+
+    // The editor area moves to the middle and back.
+    const left = async (selector: string) => (await page.locator(selector).first().boundingBox())!.x;
+
+    expect(await left(".eesha-agent__head")).toBeLessThan(await left(".eesha-editor-side"));
+    await page.getByRole("button", { name: "Move the editor area to the center" }).click();
+    await expect.poll(async () => await left(".eesha-agent__head") > await left(".phase-panel")).toBe(true);
+    await page.screenshot({ path: test.info().outputPath("center.png") });
+    await page.getByRole("button", { name: "Move the editor area to the right" }).click();
+    await expect.poll(async () => await left(".eesha-agent__head") < await left(".phase-panel")).toBe(true);
+
+    // The spec's own lines are in the drawer's Logs, under the spec's name.
+    await page.getByRole("button", { name: "Logs of this session" }).click();
+    await expect(page.locator(".eesha-logs")).toContainText("greeting · Implementation");
+    await page.screenshot({ path: test.info().outputPath("logs.png") });
+    await page.getByRole("button", { name: "Logs of this session" }).click();
 
     // Maximize: the spec takes the row - the chat and the panel on the left
     // hide - until the same button gives them back as they were. There is
@@ -162,20 +275,20 @@ test("a spec runs every phase on the fake runtime", async ({ page }) => {
 
     await expect(panel).toBeVisible();
 
-    await specTab(page).getByRole("button", { name: "Maximize the editor" }).click();
+    await editor(page).getByRole("button", { name: "Maximize the editor" }).click();
     await expect(reply).toBeHidden();
     await expect(panel).toBeHidden();
     await page.screenshot({ path: test.info().outputPath("maximized.png") });
 
     await expect(page.getByRole("button", { name: "Show the chat" })).toHaveCount(0);
 
-    await specTab(page).getByRole("button", { name: "Restore the editor" }).click();
+    await editor(page).getByRole("button", { name: "Restore the editor" }).click();
     await expect(reply).toBeVisible();
     await expect(panel).toBeVisible();
 
     // A section's key while maximized ends it and shows the panel with
     // that section open - here Files.
-    await specTab(page).getByRole("button", { name: "Maximize the editor" }).click();
+    await editor(page).getByRole("button", { name: "Maximize the editor" }).click();
     await page.keyboard.press("ControlOrMeta+Shift+E");
     await expect(reply).toBeVisible();
     await expect(panel).toBeVisible();
@@ -193,16 +306,16 @@ test("at Agent's Choice a phase's write asks with a card in the phase chat", asy
     await newSpec(page, "asking");
 
     // Requirements at Auto: it writes with no card.
-    await next(page, "asking", "Requirements");
+    await start(page, "asking", "Requirements");
     await answerQuestion(page);
-    await expect(specTab(page).getByRole("button", { name: /^Start Design/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Go to Design" })).toBeVisible({ timeout: 30_000 });
 
     // The level is per runtime, for every session on the server: set in
     // this phase chat's box, it holds for the next phase's chat too.
     await setLevel(page, /^Agent's Choice/);
     await expect(page.getByRole("button", { name: /^Permissions: Agent's Choice/ })).toBeVisible();
 
-    await next(page, "asking", "Design");
+    await start(page, "asking", "Design");
     await answerQuestion(page);
 
     const allow = page.getByRole("button", { name: "Allow once" });
@@ -212,7 +325,7 @@ test("at Agent's Choice a phase's write asks with a card in the phase chat", asy
 
     await allow.click();
 
-    await expect(specTab(page).getByRole("button", { name: /^Start Tasks/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Go to Tasks" })).toBeVisible({ timeout: 30_000 });
     expect(fs.existsSync(path.join(specFolder("asking"), "design.md"))).toBe(true);
 
     // Back to Auto, for whatever runs on this server next.

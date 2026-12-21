@@ -4,6 +4,7 @@ import type { ToChatView } from "../../shared/chatMessages";
 import { ServerChatHost } from "../ServerChatHost";
 import { EvalChatHost } from "../EvalChatHost";
 import { evalOfChat } from "../evals";
+import { FileWatch } from "../fileWatch";
 import { RepoWatch } from "../git";
 import { ChatInfo, ToPage, type Workspace, workspaceKey } from "../protocol";
 import { readSession } from "../sessions";
@@ -46,6 +47,9 @@ export interface Tab {
 
     /** The git panel is open: its repositories are watched. */
     gitWatch?: RepoWatch;
+
+    /** The files open in the tab's editor area, watched so they are read again when they change. */
+    fileWatch?: FileWatch;
 
     /** The git panel's AI button is writing a message - this stops it. */
     gitJob?: { stop(): void };
@@ -290,6 +294,8 @@ export function endTab(server: EeshaServer, tab: Tab): void {
 
     tab.gitWatch?.close();
     tab.gitWatch = undefined;
+    tab.fileWatch?.close();
+    tab.fileWatch = undefined;
     tab.gitJob?.stop();
 
     if (server.tabs.get(tab.id) === tab)

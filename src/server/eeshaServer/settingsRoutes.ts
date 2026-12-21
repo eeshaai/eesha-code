@@ -367,13 +367,20 @@ export function scratchInUse(server: EeshaServer): Set<string> {
  */
 export function settingsWritten(server: EeshaServer): void {
 
-    const { theme, fontSize, windows } = serverSettingsFrom(readJson(eeshaPath("settings.json")));
+    const { theme, fontSize, windows, editorArea } = serverSettingsFrom(readJson(eeshaPath("settings.json")));
 
     if (windows !== server.windows) {
 
         server.windows = windows;
 
         server.toAll({ type: "eesha.windows", windows });
+    }
+
+    if (editorArea !== server.editorArea) {
+
+        server.editorArea = editorArea;
+
+        server.toAll({ type: "eesha.editorArea", editorArea });
     }
 
     if (theme !== server.theme) {

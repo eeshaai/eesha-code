@@ -1,8 +1,9 @@
 /*
  * The page's layout. Left to right: the icon bar, the panel of the view
- * it picked, the editor, and the agent pane on the right. The footer
- * runs under all of them, and the drawer (jobs, logs and the shell) opens under the
- * editor.
+ * it picked, the session, and the editor with its open files on the
+ * right. The eesha.editorArea setting swaps the last two (editorSide.ts).
+ * The footer runs under all of them, and the drawer (jobs, logs and the
+ * shell) opens under whichever is in the center.
  *
  * Each area has one job:
  * 1. Left: where you are - things that outlive one session. The icon bar
@@ -11,7 +12,7 @@
  *    of files you click for a diff, the same job as Git, so it sits under
  *    it). Clicking the open view's icon again hides the panel; the icon
  *    bar stays.
- * 2. Right: who is working - the agent of this session: one thread, with
+ * 2. The session: who is working - the agent of this session: one thread, with
  *    the plan or the last turn's changed files above the message box. No
  *    tabs.
  * 3. Footer: what is happening now. Each item opens a popup above it.
@@ -107,6 +108,37 @@ export const CHAT_MIN = 360;
 export const CHAT_MAX = 560;
 export const CHAT_WIDTH = 400;
 
+/**
+ * With the files on the right: the narrowest they are dragged to, and
+ * the room the session always keeps beside them.
+ */
+export const EDITOR_RIGHT_MIN = 400;
+export const CHAT_BESIDE = 400;
+
+/** The narrowest the files are on the right before anyone dragged their edge. */
+const EDITOR_RIGHT_WIDTH = 520;
+
+/** The page's room beside the icon bar and the panel on the left (`list`: its width while it shows). */
+interface Room {
+
+    windowWidth: number;
+    list: number | undefined;
+}
+
+/** The widest the files on the right can be dragged to in this room. */
+export function editorMost({ windowWidth, list }: Room): number {
+
+    return Math.max(EDITOR_RIGHT_MIN, windowWidth - RAIL_WIDTH - (list ?? 0) - CHAT_BESIDE);
+}
+
+/** How wide the files on the right are: as dragged, else half the room. Never so wide that the session loses its own. */
+export function editorWidth(dragged: number | undefined, room: Room): number {
+
+    const half = Math.max(EDITOR_RIGHT_WIDTH, Math.round((room.windowWidth - RAIL_WIDTH - (room.list ?? 0)) / 2));
+
+    return clampWidth(dragged ?? half, EDITOR_RIGHT_MIN, editorMost(room));
+}
+
 /** The drawer's height on a first load, and how far it can be dragged. */
 export const DRAWER_MIN = 120;
 export const DRAWER_MAX = 520;
@@ -141,6 +173,9 @@ export interface Widths {
 
     chat: number;
 
+    /** The files, when they are on the right. Absent: never dragged - see `editorWidth`. */
+    editor?: number;
+
     /** The drawer's height. */
     drawer: number;
 }
@@ -155,12 +190,19 @@ export function clampWidth(width: number, min: number, max: number): number {
 }
 
 /**
- * Whether the editor still gets its least room with the panel open: the
- * window's width less the icon bar, the panel (when open) and the chat.
+ * Whether the editor in the center still gets its least room with the
+ * panel open: the window's width less the icon bar, the panel (when open)
+ * and the chat.
  */
 export function editorFits(windowWidth: number, list: number | undefined, chat: number): boolean {
 
     return windowWidth - RAIL_WIDTH - (list ?? 0) - chat >= EDITOR_MIN;
+}
+
+/** The same with the editor on the right: both it and the session get their least room. */
+export function editorFitsRight(windowWidth: number, list: number | undefined): boolean {
+
+    return windowWidth - RAIL_WIDTH - (list ?? 0) >= EDITOR_RIGHT_WIDTH + CHAT_BESIDE;
 }
 
 /** The widths this browser kept, or the defaults. */
@@ -173,6 +215,7 @@ export function loadWidths(): Widths {
         if (saved && typeof saved === "object")
             return {
                 chat: typeof saved.chat === "number" ? clampWidth(saved.chat, CHAT_MIN, CHAT_MAX) : CHAT_WIDTH,
+                ...(typeof saved.editor === "number" ? { editor: Math.max(EDITOR_RIGHT_MIN, Math.round(saved.editor)) } : {}),
                 drawer: typeof saved.drawer === "number" ? clampWidth(saved.drawer, DRAWER_MIN, DRAWER_MAX) : DRAWER_HEIGHT
             };
 
@@ -333,6 +376,37 @@ export function saveClosedGroups(closed: readonly SessionGroupKey[]): void {
     } catch {
 
         // A browser that keeps nothing: every group open next time.
+    }
+}
+
+const PINNED_SPECS_KEY = "eesha.pinnedSpecs";
+
+/** The specs pinned in the Specs view, by name, for each workspace's key. */
+export function loadPinnedSpecs(): Record<string, string[]> {
+
+    try {
+
+        const saved = JSON.parse(localStorage.getItem(PINNED_SPECS_KEY) ?? "null") as unknown;
+
+        return saved && typeof saved === "object"
+            ? Object.fromEntries(Object.entries(saved).flatMap(([key, names]): [string, string[]][] => Array.isArray(names) ? [[key, names.filter(one => typeof one === "string")]] : []))
+            : {};
+
+    } catch {
+
+        return {};
+    }
+}
+
+export function savePinnedSpecs(pins: Readonly<Record<string, readonly string[]>>): void {
+
+    try {
+
+        localStorage.setItem(PINNED_SPECS_KEY, JSON.stringify(Object.fromEntries(Object.entries(pins).filter(([, names]) => names.length))));
+
+    } catch {
+
+        // A browser that keeps nothing: no spec is pinned next time.
     }
 }
 

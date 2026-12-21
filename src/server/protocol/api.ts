@@ -264,6 +264,10 @@ export const API = {
     files: "/api/files",
     /** `{ view, path }` → `{ text }` or `{ problem }`. One file's text for a file tab. Outside the chat's folders or large: `outside` or `large` too, until `openOutside` or `openLarge` is sent. */
     file: "/api/file",
+    /** `{ view, paths }` → `{ ok: true }`. The tab gets `eesha.fileChanged` when one of these files (full paths it may read) changes on disk. An empty list stops the watch. */
+    fileWatch: "/api/file/watch",
+    /** `{ view, path, text }` → `{ ok: true }` or `{ problem }`. Writes a Markdown file of a file tab's Doc view. Only inside the tab's folders, and not while the session's agent is working. */
+    saveFile: "/api/file/save",
     /** A GET, for a design's frame: `?path=` the design's full path, and `version=` the number of an older version. Its page, under rules of its own - see DESIGN_POLICY in artifacts.ts. */
     design: "/api/design",
     /** `{ path }` → `{ pages, parts, versions }`: every design beside this one, in order, each a `DesignPage`, and how often each component of their design system is used, each a `PartUse`, and each `DesignVersion` there is. */
@@ -656,6 +660,13 @@ export const API = {
      * open notes.
      */
     sddWidget: "/api/sdd/widget",
+
+    /**
+     * `{ workspace, path }` → SpecOfFileView. The spec and stage whose
+     * document the Markdown file `path` is, so its file tab shows it with
+     * the spec's own view. `{}`: no spec of the workspace writes it.
+     */
+    sddFileSpec: "/api/sdd/file-spec",
 
     /**
      * `{ workspace, folder?, spec, stageId }` → `{ chatId }` or

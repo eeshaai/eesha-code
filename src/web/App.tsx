@@ -22,8 +22,9 @@ import { useSessionDetails } from "./app/sessionDetails";
 import { useDialogs, useSessionState } from "./app/sessionState";
 import { useSideChats } from "./app/sideChats";
 import { useSessionTabs } from "./app/sessionTabs";
-import { useSpecAddress, useSpecPane } from "./app/specAddress";
+import { useFrontTab, useSpecAddress } from "./app/specAddress";
 import { useSpecLink } from "./app/specLink";
+import { useStage } from "./app/stage";
 import { tabState, useTabIcon } from "./app/tabIcon";
 import { useTabs } from "./app/tabs";
 import { useToasts } from "./app/toasts";
@@ -40,10 +41,13 @@ import { WorkArea } from "./app/WorkArea";
  * one view it picked (Sessions, Specs, Files, Git or AI changes - see
  * sideState.ts), then the agent pane: one chat thread with no tabs, the
  * plan or the last turn's changed files above the message box. When a
- * file, a diff or a spec opens, the editor takes the middle and the agent
- * pane moves to the right at its own width. The drawer (jobs, logs and a
- * watched command) opens under the editor, or under the agent pane when
- * no editor shows.
+ * file, a diff or a spec's file opens, the editor area shows on the right
+ * of the agent pane - or in the middle, with the agent pane on the right,
+ * when the Editor area setting says Center (editorSide.ts). The drawer
+ * (jobs, logs and a watched command) opens under the one in the middle.
+ *
+ * A stage of a spec with no session yet has a page of its own, laid out
+ * the same way (app/StagePage.tsx).
  *
  * A reload of a session shows the same view, panel and drawer tab again
  * (sideState.ts), and its file tabs come back from the server. Moving to
@@ -69,13 +73,13 @@ export function useAppState() {
     const address = usePageAddress();
     const panels = usePanels(session.chatId, address.oldSpecLink, address.workspacePage, address.settings);
     const update = useUpdate(addToast);
-    const editor = useTabs(session.chatId, panels.listOpen, panels.navWidth, panels.widths, panels.setListOpen, panels.setEditorHidden);
+    const editor = useTabs(session.chatId, panels.listOpen, panels.navWidth, panels.widths, panels.setListOpen, panels.setEditorHidden, addToast);
     const { sddWorkspace, sddShown } = pageSdd(address.workspacePage, address.workspaceAt, session.chat, lists.workspaces);
     const sideChats = useSideChats(session.sides, session.setSides, panels);
     const actions = useActions(addToast, session.chatId, address.settings, session.unknown, session.moved, session.setPrompts, session.setEditing, dialogs.setAliasFor);
 
-    usePageMessages(session, update, editor, panels, sddShown, addToast, lists.loadChats);
-    useSessionTabs(session.chat, session.chatId, editor.tabs, editor.setTabs, addToast);
+    usePageMessages(session, update, editor, panels, sddShown, address.stageAt !== undefined || session.chat?.spec !== undefined, addToast, lists.loadChats);
+    useSessionTabs(session.chat, session.chatId, editor.tabs, editor.setTabs, editor.tabsMoved, addToast);
     useFirstMessage(session.chat, session.chatId);
     usePageTitle(session.chat, session.mark, session.setMark, address.workspacePage, sddWorkspace?.name);
     useTabIcon(tabState(lists.chats.some(row => row.chatId === session.chatId && row.waiting !== undefined), session.running, session.mark));
@@ -93,6 +97,7 @@ export function useAppState() {
         workspacePage: address.workspacePage,
         workspaceAt: address.workspaceAt,
         oldSpecLink: address.oldSpecLink,
+        stageAt: address.stageAt,
         sddWorkspace,
         sddShown,
         tabs: editor.tabs,
@@ -110,6 +115,7 @@ export function useAppState() {
         specRestored: address.specRestored,
         setSpecRestored: address.setSpecRestored,
         specAt: address.specAt,
+        stageAt: address.stageAt,
         settings: address.settings,
         unknown: session.unknown,
         chatsLoaded: lists.chatsLoaded,
@@ -122,12 +128,14 @@ export function useAppState() {
         sddWorkspace,
         sddShown,
         tabs: editor.tabs,
+        tabsMoved: editor.tabsMoved,
+        tabsRestored: editor.tabsRestored,
         openSpecTab: editor.openSpecTab
     });
 
     const git = useRepos(place.viewPlace, place.viewShown, editor.tabs, place.chatOn, place.hasFolder, session.running);
-    const pane = useSpecPane(editor.tabs, place.workspaceEditorShown, address.workspacePage, address.workspaceAt, lists.chatsLoaded, lists.chats);
-    const recent = useRecentPlaces(place.chatOn, session.chatId, pane.activeTab, panels.footerPop);
+    const pane = useFrontTab(editor.tabs);
+    const recent = useRecentPlaces(place.chatOn, session.chatId, pane.activeTab, panels.footerPop, address.stageAt && sddShown ? { workspace: sddShown.key, ...address.stageAt } : undefined);
 
     /** The drawer is open on Logs. */
     const logsShown = place.chatOn && panels.panelState.drawer === "logs";
@@ -172,14 +180,25 @@ export function useAppState() {
         agentFiles: session.agentFiles,
         sddWorkspace,
         sddShown,
-        specRestored: address.specRestored,
-        tabs: editor.tabs,
         editorShown: place.editorShown,
         activeTab: pane.activeTab,
         open: editor.open,
         openSpecTab: editor.openSpecTab,
         setNewSpecIn: dialogs.setNewSpecIn,
         addToast
+    });
+
+    const stage = useStage({
+        chat: session.chat,
+        chatOn: place.chatOn,
+        running: session.running,
+        workspace: sddShown?.key,
+        lineTab: spec.link ? spec.lineTab : undefined,
+        stageAt: address.stageAt,
+        tabsRestored: editor.tabsRestored,
+        editorShown: place.editorShown || place.workspaceEditorShown,
+        activeTab: pane.activeTab,
+        open: editor.open
     });
 
     /**
@@ -193,7 +212,7 @@ export function useAppState() {
 
     return {
         toasts, addToast, closeToast, ...session, ...lists, ...dialogs, ...address, ...panels, ...update, ...editor, ...sideChats, sddWorkspace, sddShown,
-        ...actions, ...place, ...git, ...pane, ...recent, logsShown, sessionOpen, sessionExtras, pickPanelView, ...spec, branchRepo, branch
+        ...actions, ...place, ...git, ...pane, ...recent, logsShown, sessionOpen, sessionExtras, pickPanelView, ...spec, ...stage, branchRepo, branch
     };
 }
 

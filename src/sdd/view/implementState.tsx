@@ -14,32 +14,28 @@ import { usePlanActions } from "./implementState/planActions";
 export function useImplementState(ctx: RunState) {
 
     const {
-        specStages, saveDocument, gate, startTasks, queuedTasks, logsByTask, position, docStage, artifact, busy, draftingStage, current,
-        paneStageOf, editing, setDrafts, draft, dirty, inlineRows, planStage, planText, tasks, planLabel, units, unitsDone, launched,
-        setLaunched, chats, chatFor, chatTasksOf, laneName, latestChat, openChat, isWorking, waves, implementing, yourTurn, doneIds,
-        waveRows, runningWave, waveRowOf, tasksRef, goToRunningWave, pending, openWork, nextSteps, nextUp, nextStep, gateBehind, lanes,
-        pickedLanes, setPickedLanes, setPickedLane, firstLanes, wantedLane, shownLane, logLines, lanePicker, laneOf, showChat, logEntries,
-        phaseUsage, listedRuns, talksTo, paneRun, paneLines, paneKey, paneEntries
+        specStages, saveDocument, gate, startTasks, queuedTasks, position, docStage, artifact, busy, 
+        editing, setDrafts, draft, dirty, inlineRows, planStage, tasks, planLabel, units, unitsDone, launched,
+        setLaunched, chats, chatFor, openChat, isWorking, waves, implementing, yourTurn, doneIds,
+        waveRows, runningWave, waveRowOf, tasksRef, goToRunningWave, pending, openWork, nextUp, nextStep, showChat
     } = usePlanChats({ ctx });
     const {
-        askingStage, waitingStages, logsLoading, boundary, approves, gateApproves, blockedWork, inlineRowAt, unitById, toggleTask, answers,
-        setAnswers, answerOpen, questionBoxes, handed, tillOf, tillFace, tillAsk, setTillAsk, tillPicked, setTillPicked, askTill,
+        boundary, approves, gateApproves, blockedWork, inlineRowAt, unitById, toggleTask, 
+        questionBoxes, handed, tillOf, tillFace, tillAsk, setTillAsk, tillPicked, setTillPicked, askTill,
         startUnit, outOfOrder, graphFace
     } = usePlanActions({
-        logsByTask, specStages, chats, paneStageOf, draftingStage, current, gate, position, planStage, inlineRows, units, artifact, draft,
+        specStages, gate, position, planStage, inlineRows, units, artifact, draft,
         setDrafts, dirty, saveDocument, docStage, editing, waves, isWorking, queuedTasks, busy, startTasks, setLaunched, chatFor
     });
 
     return {
-        planStage, planText, tasks, planLabel, units, unitsDone, launched, setLaunched, chats,
-        chatFor, chatTasksOf, laneName, latestChat, openChat, isWorking, waves, implementing,
+        planStage, tasks, planLabel, units, unitsDone, launched, setLaunched, chats,
+        chatFor, openChat, isWorking, waves, implementing,
         yourTurn, doneIds, waveRows, runningWave, waveRowOf, tasksRef, goToRunningWave, pending,
-        openWork, nextSteps, nextUp, nextStep, gateBehind, lanes, pickedLanes,
-        setPickedLanes, setPickedLane, firstLanes, wantedLane, shownLane, logLines, lanePicker,
-        laneOf, showChat, logEntries, phaseUsage, listedRuns, talksTo, paneRun, paneLines, paneKey,
-        paneEntries, askingStage, waitingStages, logsLoading, boundary, approves,
-        gateApproves, blockedWork, inlineRowAt, unitById, toggleTask, answers, setAnswers,
-        answerOpen, questionBoxes, handed, tillOf, tillFace, tillAsk, setTillAsk, tillPicked,
+        openWork, nextUp, nextStep, showChat, 
+        boundary, approves,
+        gateApproves, blockedWork, inlineRowAt, unitById, toggleTask, 
+        questionBoxes, handed, tillOf, tillFace, tillAsk, setTillAsk, tillPicked,
         setTillPicked, askTill, startUnit, outOfOrder, graphFace
     } as const;
 }

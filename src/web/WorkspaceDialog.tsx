@@ -350,13 +350,13 @@ export default function WorkspaceDialog({ editing, editKey, next, onClose, onAdd
                         ? (
                             <div className="eesha-ws-folder" title="Sessions are listed under this folder, so it cannot change.">
                                 <span className="eesha-ws-path">{mainFolder}</span>
-                                <span className="eesha-ws-tag">{worktreeOpen(base?.worktree) ? "Its worktree is made from here" : "Specs are kept here"}</span>
+                                {worktreeOpen(base?.worktree) ? <span className="eesha-ws-tag">Its worktree is made from here</span> : null}
                             </div>
                         )
                         : (
                             <div>
                                 <FolderChoice recent={recent} value={mainFolder} skip={folders} label="Main folder" placeholder="Pick the main folder" onPick={pickMain} />
-                                <p className="eesha-ws-hint">New sessions start here. Specs are kept here too.</p>
+                                <p className="eesha-ws-hint">New sessions start here.</p>
                             </div>
                         )}
                 </div>

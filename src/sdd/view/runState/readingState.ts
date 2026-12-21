@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { SpecStage } from "../../../shared/runMessages";
 import { changedCount } from "../../../view/diff/blockDiff";
 import { chainAt, outlineOf, sectionAt, withRows } from "../outline";
 import { useScrolledLine } from "../scrolledLine";
 import { anchorNotes, notesByLine } from "../../../view/templates/reviewNotes";
+import { leaveJump, type SpecJump, SpecPageContext, takeJump } from "../specPage";
 import { anchorId } from "../specRefs";
 import { allTasks, SpecTask } from "../taskList";
 import { OUTLINE_TASK_LEVELS, FLASH, FLASH_MS, NOTE_FLASH, keepHereInView, samePath } from "../runViewHelpers";
@@ -12,9 +13,12 @@ import type { useShownPhase } from "./shownPhase";
 import type { useEditorState } from "./editorState";
 
 /** Reading the document: the outline, notes placed against the text, the margin, and following references. */
-export function useReadingState(p: Pick<ReturnType<typeof useShownPhase>, "artifact" | "shownTab" | "executionLens" | "notes" | "openFile" | "setSelectedName" | "specStages" | "content"> & Pick<ReturnType<typeof useEditorState>, "editing" | "typeScale" | "pinned" | "outlineOpen" | "setPinned" | "composing" | "closeComposer" | "notesAt" | "notesOpen" | "notesBodyRef" | "setNotesAt" | "noteFlashTimer"> & Pick<ReturnType<typeof useDocumentState>, "inlinePlan" | "body" | "offset" | "inlineRows" | "bodyRef" | "full" | "settled" | "margin" | "blockChanges" | "planArtifact" | "scrollTops" | "draft" | "flashTimer">) {
+export function useReadingState(p: Pick<ReturnType<typeof useShownPhase>, "artifact" | "shownTab" | "executionLens" | "notes" | "openFile" | "setSelectedName" | "specStages" | "content"> & Pick<ReturnType<typeof useEditorState>, "editing" | "typeScale" | "pinned" | "outlineOpen" | "setPinned" | "composing" | "closeComposer" | "notesAt" | "notesOpen" | "notesBodyRef" | "setNotesAt" | "noteFlashTimer"> & Pick<ReturnType<typeof useDocumentState>, "inlinePlan" | "body" | "offset" | "inlineRows" | "bodyRef" | "full" | "settled" | "blockChanges" | "planArtifact" | "scrollTops" | "draft" | "flashTimer">) {
 
-    const { inlinePlan, body, offset, inlineRows, bodyRef, artifact, editing, full, typeScale, shownTab, executionLens, pinned, outlineOpen, notes, settled, margin, blockChanges, openFile, setSelectedName, planArtifact, specStages, content, scrollTops, draft, setPinned, flashTimer, composing, closeComposer, notesAt, notesOpen, notesBodyRef, setNotesAt, noteFlashTimer } = p;
+    const { inlinePlan, body, offset, inlineRows, bodyRef, artifact, editing, full, typeScale, shownTab, executionLens, pinned, outlineOpen, notes, settled, blockChanges, openFile, setSelectedName, planArtifact, specStages, content, scrollTops, draft, setPinned, flashTimer, composing, closeComposer, notesAt, notesOpen, notesBodyRef, setNotesAt, noteFlashTimer } = p;
+
+    /** Which stage's file this tab is, when the page says. */
+    const page = useContext(SpecPageContext);
 
     /**
      * This document's headings, with the file's own line numbers - and,
@@ -89,48 +93,6 @@ export function useReadingState(p: Pick<ReturnType<typeof useShownPhase>, "artif
     const openNotes = anchored.filter(note => !note.resolved);
 
     /**
-     * How much room is left beside the prose, and whether a note fits.
-     * Below the limit nothing is drawn in the margin at all.
-     */
-    const marginLeft = margin.edge + 24;
-
-    const marginRoom = margin.width - marginLeft;
-
-    const notesInline = marginRoom >= 220;
-
-    // `notesInline`, `marginRef` and `folded` belong to the inline
-    // margin layout, which is not drawn.
-
-    /** The margin column, so its cards can be pushed apart after they render. */
-    const marginRef = useRef<HTMLDivElement>(null);
-
-    /**
-     * Cards that would overlap, pushed down. Done after the render
-     * because a card's height is only known once it is drawn: each card
-     * takes the lower of where it wants to be and where the one above
-     * ended.
-     */
-    useLayoutEffect(() => {
-
-        const column = marginRef.current;
-
-        if (!column)
-            return;
-
-        let taken = 0;
-
-        for (const slot of Array.from(column.children) as HTMLElement[]) {
-
-            const wants = Number(slot.dataset.top ?? 0);
-            const at = Math.max(wants, taken);
-
-            slot.style.transform = at === wants ? "" : "translateY(" + (at - wants) + "px)";
-
-            taken = at + slot.offsetHeight + 8;
-        }
-    });
-
-    /**
      * How many blocks differ from the version put aside before this
      * phase last ran - what the "What changed" button says, and whether
      * it is offered at all.
@@ -150,9 +112,32 @@ export function useReadingState(p: Pick<ReturnType<typeof useShownPhase>, "artif
      * With `task`, it lands on that task's row in the plan instead - a
      * task id pressed in a mark on the requirements page.
      */
-    const [jump, setJump] = useState<{ artifact: string; target: string; refs: string[]; task?: string; nonce: number } | undefined>(undefined);
+    const [jump, setJump] = useState<SpecJump | undefined>(() => takeJump(page.phase));
 
     const jumps = useRef(0);
+
+    // A tab of the same spec brought to the front draws in the same view,
+    // with only its stage changed, so the place left for it is taken here
+    // too, not only when the view is first drawn.
+    useEffect(() => {
+
+        const left = takeJump(page.phase);
+
+        if (left)
+            setJump(left);
+
+    }, [page.phase]);
+
+    /** Shows a place in a document of this spec. Another stage's document has a tab of its own, which takes the jump when it draws. */
+    const goTo = (next: SpecJump) => {
+
+        if (page.phase !== undefined && next.target !== page.phase)
+            leaveJump(next);
+        else
+            setJump(next);
+
+        setSelectedName(next.target);
+    };
 
     /**
      * Following a citation. One of this spec's own documents moves the
@@ -166,8 +151,7 @@ export function useReadingState(p: Pick<ReturnType<typeof useShownPhase>, "artif
 
         jumps.current += 1;
 
-        setSelectedName(stage.name);
-        setJump({ artifact: stage.artifact, target: stage.name, refs, nonce: jumps.current });
+        goTo({ artifact: stage.artifact, target: stage.name, refs, nonce: jumps.current });
     };
 
     /**
@@ -187,8 +171,7 @@ export function useReadingState(p: Pick<ReturnType<typeof useShownPhase>, "artif
 
         jumps.current += 1;
 
-        setSelectedName(stage.name);
-        setJump({ artifact: stage.artifact, target: stage.name, refs: [], task: id, nonce: jumps.current });
+        goTo({ artifact: stage.artifact, target: stage.name, refs: [], task: id, nonce: jumps.current });
     };
 
     /**
@@ -399,5 +382,5 @@ export function useReadingState(p: Pick<ReturnType<typeof useShownPhase>, "artif
 
     useEffect(() => () => window.clearTimeout(noteFlashTimer.current), []);
 
-    return { outline, docScroll, docHere, docSection, docChain, outlineBodyRef, anchored, notesHere, orphans, openNotes, marginLeft, marginRoom, notesInline, marginRef, changedBlocks, jump, setJump, jumps, followCitation, followTask, flashing };
+    return { outline, docSection, docChain, outlineBodyRef, anchored, notesHere, orphans, openNotes, changedBlocks, followCitation, followTask, flashing };
 }

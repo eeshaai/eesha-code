@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import type { ChatProgress } from "../../view/chat/ChatPane";
+import type { LogEntry } from "../../view/templates/logEntry";
 import type { AgentFile } from "../../view/chat/pendingChanges";
 import type { ChatInfo, PromptRequest, SideChatsView, Workspace } from "../../server/protocol";
 import { bridge } from "../bridge";
@@ -56,8 +57,11 @@ export function useSessionState() {
     /** The session's side chats, and which of its messages can have one - see sideChats.ts. Nothing until the server says. */
     const [sides, setSides] = useState<SideChatsView | undefined>();
 
+    /** The own log lines of the spec last in front: a command's output, why a phase did not start. The drawer's Logs tab shows them. */
+    const [specLog, setSpecLog] = useState<LogEntry[]>([]);
+
     return {
-        sides, setSides, chatId, setChatId, chat, setChat, unknown, setUnknown, moved, setMoved, prompts, setPrompts, shown, setShown,
+        specLog, setSpecLog, sides, setSides, chatId, setChatId, chat, setChat, unknown, setUnknown, moved, setMoved, prompts, setPrompts, shown, setShown,
         editing, setEditing, running, setRunning, progress, setProgress, mark, setMark,
         detailsOpen, setDetailsOpen, detailsBody, setDetailsBody, changesBody, setChangesBody, jobsBody, setJobsBody,
         logsBody, setLogsBody, footerBody, setFooterBody, runBody, setRunBody,

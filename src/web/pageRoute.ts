@@ -2,8 +2,9 @@
  * The page's addresses.
  *
  *   /                    the start page
- *   /<workspace>         a workspace's own page. `?spec=<name>` (and
- *                        `specFolder`): that spec open beside it.
+ *   /<workspace>         a workspace's own page. `?spec=<name>&stage=<id>`
+ *                        (and `specFolder`): one stage of that spec, with
+ *                        no session yet.
  *   /<workspace>/<session>
  *                        a session of that workspace, its chat full screen
  *   /<workspace>/<spec>/<session>
@@ -174,6 +175,9 @@ export function pageOfPath(pathname: string): SettingsSection | undefined {
 export interface SpecInAddress {
     spec: string;
     folder?: string;
+
+    /** One stage of it, by its id. Only on a workspace's page. */
+    stage?: string;
 }
 
 /** The spec tab's part of an address - see the list at the top. */
@@ -186,6 +190,9 @@ function specQuery(query: URLSearchParams, spec: SpecInAddress | undefined): voi
 
     if (spec.folder)
         query.set("specFolder", spec.folder);
+
+    if (spec.stage)
+        query.set("stage", spec.stage);
 }
 
 /** A session's address, or the start page's with none. `spec`: a spec of its workspace open as a tab. */
@@ -224,8 +231,9 @@ export function specInAddress(): SpecInAddress | undefined {
     const query = new URLSearchParams(location.search);
     const spec = query.get("spec") || undefined;
     const folder = query.get("specFolder") || undefined;
+    const stage = query.get("stage") || undefined;
 
-    return spec && location.pathname.replace(/\/+$/, "") !== SDD_PATH ? { spec, ...(folder ? { folder } : {}) } : undefined;
+    return spec && location.pathname.replace(/\/+$/, "") !== SDD_PATH ? { spec, ...(folder ? { folder } : {}), ...(stage ? { stage } : {}) } : undefined;
 }
 
 /**
@@ -515,6 +523,23 @@ export function chatInAddress(): string | undefined {
         return "chat" in route ? route.chat : undefined;
 
     return new URLSearchParams(location.search).get("chat") || undefined;
+}
+
+/**
+ * The spec the page is about, with its workspace's key: a session's own
+ * spec or the one beside it, or a stage's. Known before anything is read
+ * from the server - see app/carried.ts. No workspace: a session made a
+ * moment ago, which the chat list does not have yet. Nothing: a page with
+ * no spec.
+ */
+export function specOnAddress(): { workspace?: string; spec: string; folder?: string } | undefined {
+
+    const chatId = chatInAddress();
+    const row = chatId ? book.chats.get(chatId) : undefined;
+    const workspace = chatId ? row?.workspace ?? earlyChatPlace(chatId) : workspaceInAddress();
+    const spec = specInAddress() ?? row?.spec;
+
+    return spec ? { ...(workspace ? { workspace } : {}), spec: spec.spec, ...(spec.folder ? { folder: spec.folder } : {}) } : undefined;
 }
 
 /** Paths that are always a real page load: they are pages of their own, or the server sends them on. */

@@ -59,6 +59,16 @@ export function withFileTabs(current: TabsState, kept: TabsState): TabsState {
     return front ? { tabs, active: front } : { tabs };
 }
 
+/** A move between two sessions of one spec: the tabs that are open stay, and the session's kept ones join them. The tab in front stays. */
+export function joinFileTabs(current: TabsState, kept: TabsState): TabsState {
+
+    const more = kept.tabs.filter(tab => !current.tabs.some(one => one.id === tab.id)).map(tab => ({ ...tab, preview: false }));
+    const tabs = [...current.tabs, ...more];
+    const front = current.active ?? kept.active;
+
+    return front ? { tabs, active: front } : { tabs };
+}
+
 /** How deep a folder is: `D:\` 1, `D:\Work` 2. */
 export function folderDepth(folder: string): number {
 

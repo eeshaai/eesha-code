@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { bridge } from "../bridge";
+import { specOnAddress } from "../pageRoute";
+import { readWatched } from "../widgets/watchedSpec";
+import { keepPanel, startPanel } from "./carried";
 import { loadPanels, loadWidths, NAV_MIN, PANEL_ON_LOAD, type PanelState, pickDrawer, savePanels, saveWidths, type View, Widths } from "../sideState";
 
 /*
@@ -10,8 +13,14 @@ import { loadPanels, loadWidths, NAV_MIN, PANEL_ON_LOAD, type PanelState, pickDr
 
 export function usePanels(chatId: string | undefined, oldSpecLink: unknown, workspacePage: boolean, settings: boolean) {
 
+    /** A spec's session or stage: listed in the Specs view only. A chat tied to a spec by its use has the same kind of address, but is a normal session. */
+    const [ofSpec] = useState(() => !settings && specOnAddress() !== undefined && !readWatched(chatId));
+
+    /** The panel as it was on the page before, when it stays - see carried.ts. */
+    const [cameFrom] = useState(() => startPanel(ofSpec));
+
     /** The module panel's width. Not kept: every page load starts at the narrowest. */
-    const [navWidth, setNavWidth] = useState(NAV_MIN);
+    const [navWidth, setNavWidth] = useState(cameFrom?.navWidth ?? NAV_MIN);
 
     /**
      * The panels this session had open before a reload of this browser
@@ -25,7 +34,16 @@ export function usePanels(chatId: string | undefined, oldSpecLink: unknown, work
      * which view it shows, and the drawer's tab. A session's reload uses
      * what it kept; otherwise PANEL_ON_LOAD.
      */
-    const [panelState, setPanelState] = useState<PanelState>(() => keptPanels ?? PANEL_ON_LOAD);
+    const [panelState, setPanelState] = useState<PanelState>(() => {
+
+        const own = keptPanels ?? (ofSpec ? { ...PANEL_ON_LOAD, view: "specs" as const } : PANEL_ON_LOAD);
+        const start = cameFrom ? { ...own, open: cameFrom.state.open, view: cameFrom.state.view } : own;
+
+        // A spec's session is listed in the Specs view only, so its page never starts on the Sessions view, a reload included.
+        return ofSpec && start.view === "sessions" ? { ...start, view: "specs" } : start;
+    });
+
+    useEffect(() => keepPanel(panelState, navWidth, ofSpec), [panelState, navWidth, ofSpec]);
 
     /** The panel on the left shows. */
     const listOpen = panelState.open;

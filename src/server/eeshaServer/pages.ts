@@ -98,7 +98,7 @@ export function page(server: EeshaServer, response: http.ServerResponse, route?:
         "Cache-Control": "no-store"
     });
 
-    const themed = html.replaceAll("__THEME__", server.theme).replaceAll("__FONT_SIZE__", String(server.fontSize)).replaceAll("__WINDOWS__", server.windows);
+    const themed = html.replaceAll("__THEME__", server.theme).replaceAll("__FONT_SIZE__", String(server.fontSize)).replaceAll("__WINDOWS__", server.windows).replaceAll("__EDITOR_AREA__", server.editorArea);
 
     // In the head, before the scripts read it.
     const meta = route ? `<meta name="eesha-route" content="${attributeText(JSON.stringify(route))}">\n` : "";

@@ -91,7 +91,7 @@ function workspaceLines(workspace: Workspace): string {
 
     return [
         ...(extras.length ? [`Extra folders: ${extras.join(", ")}`] : []),
-        `Main folder: ${mainFolderOf(workspace)} - its specs are kept here.`,
+        `Main folder: ${mainFolderOf(workspace)}`,
         `New sessions start on ${runtime}.`
     ].join("\n");
 }

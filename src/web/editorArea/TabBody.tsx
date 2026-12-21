@@ -33,9 +33,9 @@ export function TabBody({ tab, help }: { tab: EditorTab; help: TabHelp }) {
     if (what.kind === "merge")
         return <MergeTab what={what} help={help} />;
 
-    // A spec: its phases, documents and Next. Drawn again each time it comes to the front.
+    // A file of a spec, or a view of one stage. Drawn again each time it comes to the front.
     if (what.kind === "spec")
-        return <SddEditor spec={{ workspace: what.workspace, spec: what.spec, ...(what.folder ? { folder: what.folder } : {}) }} phase={help.specPhase(what)} chatWaits={help.chatWaits(what)} onGoToChat={help.onGoToSession} />;
+        return <SddEditor spec={{ workspace: what.workspace, spec: what.spec, ...(what.folder ? { folder: what.folder } : {}) }} phase={what.phase} view={what.view} controls={help.specControls} onStage={phase => help.onSpecStage(what, phase)} onLog={help.onSpecLog} />;
 
     return <TurnTab tab={tab} diff={what.diff} help={help} />;
 }

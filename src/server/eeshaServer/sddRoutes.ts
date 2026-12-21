@@ -138,7 +138,14 @@ export async function sddApi(server: EeshaServer, response: http.ServerResponse,
 
             const made = await server.sdd.create(body as Partial<NewSpecAsk>);
 
-            return sendJson(response, "problem" in made ? 400 : 200, made);
+            if (!("name" in made))
+                return sendJson(response, "problem" in made ? 400 : 200, made);
+
+            // A Kiro spec's first phase starts at once. Refused: the spec is made all the same, and its Start button is there.
+            const home = server.sdd.placeAt(body.workspace, body.folder);
+            const first = home ? await server.sdd.startFirst(home, made.name) : undefined;
+
+            return sendJson(response, 200, { ...made, ...(first && ("chatId" in first ? { chatId: first.chatId } : { note: first.problem })) });
         }
 
         // New spec's connector picker - the compose
@@ -213,6 +220,14 @@ export async function sddApi(server: EeshaServer, response: http.ServerResponse,
             return sendJson(response, 200, { sessions: server.sdd.sessions(place, body.spec) });
         }
 
+        if (route === API.sddFileSpec) {
+
+            if (typeof body.path !== "string" || !body.path)
+                return sendJson(response, 400, { problem: "Say which file." });
+
+            return sendJson(response, 200, await server.sdd.specOfFile(place.key, body.path));
+        }
+
         if (route === API.sddWidget) {
 
             if (typeof body.spec !== "string" || !body.spec)
@@ -249,7 +264,8 @@ export async function sddApi(server: EeshaServer, response: http.ServerResponse,
             if (typeof body.stageId !== "string" || !body.stageId)
                 return sendJson(response, 400, { problem: "Say which phase to start." });
 
-            const started = await server.sdd.start(place, body.spec, body.stageId);
+            const text = typeof body.text === "string" ? body.text.trim() : "";
+            const started = await server.sdd.start(place, body.spec, body.stageId, text || undefined, body.revise === true && text !== "");
 
             return sendJson(response, "problem" in started ? 409 : 200, started);
         }

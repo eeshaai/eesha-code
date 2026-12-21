@@ -283,6 +283,12 @@
           "default": "app",
           "description": "Where Eesha Code's pages open. \"app\": Chrome or Edge with no address bar or tabs, for eesha start and eesha open and for a link opened in a new window. \"tab\": a normal browser tab, as any web page. Changed on Eesha Code's settings page, it counts from the next page opened; changed in this file, on the next start. Default: \"app\"."
         },
+        "editorArea": {
+          "type": "string",
+          "enum": ["right", "center"],
+          "default": "right",
+          "description": "Where files open. \"right\": on the right, with the session in the center. \"center\": in the center, with the chat on the right. Changed on Eesha Code's settings page or with the button in the tab row, it shows at once; changed in this file, on the next start. Default: \"right\"."
+        },
         "askBeforeWakeups": {
           "type": "boolean",
           "default": false,

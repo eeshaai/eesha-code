@@ -79,6 +79,7 @@ describe("the addresses made", () => {
 
         expect(workspacePath(folderKey("D:\\app"), parts)).toBe("/12-login-page");
         expect(workspacePath(folderKey("D:\\app"), parts, { spec: "login" })).toBe("/12-login-page?spec=login");
+        expect(workspacePath(folderKey("D:\\app"), parts, { spec: "login", stage: "design" })).toBe("/12-login-page?spec=login&stage=design");
         expect(workspacePath("gone", parts)).toBeUndefined();
     });
 });
@@ -104,6 +105,7 @@ describe("reading an address", () => {
     it("finds a workspace page, and a session with or without a spec beside it", () => {
 
         expect(read("/12-login-page-2?spec=login")?.route).toEqual({ workspace: "d:/app::b", spec: { spec: "login" } });
+        expect(read("/12-login-page-2?spec=login&stage=design")?.route).toEqual({ workspace: "d:/app::b", spec: { spec: "login", stage: "design" } });
         expect(read("/12-login-page/fix-the-login-bug-k3x9q2")?.route).toEqual({ chat: FIX.chatId });
         expect(read("/12-login-page-2/login/design-a1b2c3?specFolder=D%3A%5Clib")?.route).toEqual({ chat: PHASE.chatId, spec: { spec: "login", folder: "D:\\lib" } });
     });

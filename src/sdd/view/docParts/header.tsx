@@ -5,9 +5,9 @@ import type { useDocRenderers } from "./renderers";
 import { idsOnButton } from "../docParts";
 
 /** The header and the footer: the next step beside the title, the file path, the frontmatter chips and the outline switch. */
-export function useDocHeader(p: Pick<ReturnType<typeof useDocRenderers>, "planStage" | "position" | "openWork" | "specStages" | "boundary" | "gate" | "gateApproves" | "followNext" | "decide" | "isRunning" | "yourTurn" | "markDone" | "nextSessionIn" | "implementing" | "runningWave" | "draftingStage" | "setStopAfterCurrent" | "stopAfterCurrent" | "stopPhase" | "page" | "startPhase" | "blockedWork" | "nextStep" | "startTasks" | "handed" | "setLaunched" | "nextUp" | "planLabel" | "openFile" | "shownTab" | "executionLens" | "meta" | "outlineOpen" | "setOutlineOpen">) {
+export function useDocHeader(p: Pick<ReturnType<typeof useDocRenderers>, "planStage" | "position" | "openWork" | "specStages" | "boundary" | "gate" | "gateApproves" | "followNext" | "decide" | "isRunning" | "yourTurn" | "markDone" | "nextSessionIn" | "implementing" | "runningWave" | "draftingStage" | "setStopAfterCurrent" | "stopAfterCurrent" | "stopPhase" | "startPhase" | "blockedWork" | "nextStep" | "startTasks" | "handed" | "setLaunched" | "nextUp" | "planLabel" | "openFile" | "shownTab" | "executionLens" | "meta" | "outlineOpen" | "setOutlineOpen">) {
 
-    const { planStage, position, openWork, specStages, boundary, gate, gateApproves, followNext, decide, isRunning, yourTurn, markDone, nextSessionIn, implementing, runningWave, draftingStage, setStopAfterCurrent, stopAfterCurrent, stopPhase, page, startPhase, blockedWork, nextStep, startTasks, handed, setLaunched, nextUp, planLabel, openFile, shownTab, executionLens, meta, outlineOpen, setOutlineOpen } = p;
+    const { planStage, position, openWork, specStages, boundary, gate, gateApproves, followNext, decide, isRunning, yourTurn, markDone, nextSessionIn, implementing, runningWave, draftingStage, setStopAfterCurrent, stopAfterCurrent, stopPhase, startPhase, blockedWork, nextStep, startTasks, handed, setLaunched, nextUp, planLabel, openFile, shownTab, executionLens, meta, outlineOpen, setOutlineOpen } = p;
 
     /**
      * What happens next, beside the title - so it can be pressed from
@@ -119,12 +119,8 @@ export function useDocHeader(p: Pick<ReturnType<typeof useDocRenderers>, "planSt
                                 : undefined)}
                         onClick={() => {
 
-                            // What was typed in the box beside the spec goes along: the phase's first note.
-                            const note = page.note?.().trim();
-
                             followNext(boundary);
-                            startPhase(boundary, undefined, note || undefined);
-                            page.noteSent?.();
+                            startPhase(boundary);
                         }}>
                         Start {labelOf(specStages, boundary)}
                     </Button>
@@ -205,13 +201,6 @@ export function useDocHeader(p: Pick<ReturnType<typeof useDocRenderers>, "planSt
         )
         : null;
 
-    const actions = (
-        <>
-            {metaChip}
-            {primary}
-        </>
-    );
-
     /**
      * The outline's switch, at the far left of the footer - the column
      * it opens is on that side of the document. `what` is what the
@@ -229,5 +218,5 @@ export function useDocHeader(p: Pick<ReturnType<typeof useDocRenderers>, "planSt
         </Button>
     );
 
-    return { startAll, blockedNext, primary, pathLine, metaChip, actions, outlineToggle };
+    return { primary, pathLine, metaChip, outlineToggle };
 }

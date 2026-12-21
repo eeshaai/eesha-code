@@ -1,14 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { LogLine } from "../../../core/models/run";
 import { SpecStage, TaskSession } from "../../../shared/runMessages";
 import { stepsOf } from "../../../shared/waveOrder";
 import { splitWave, wavesOf } from "../../phase/waves";
-import { Select } from "../../../view/ui";
-import { entryFromLine } from "../../../view/templates/logEntry";
-import { PaneRun, paneRuns, pickedRun, runDetail, runKey, withNextRun } from "../sessionRuns";
-import { phaseLines } from "../../../view/usageTable";
+import { PaneRun, paneRuns, pickedRun, runKey, withNextRun } from "../sessionRuns";
 import { isAgentTask, isTaskDone, parseTasks, parseWaves, pendingWork, waveOf, workUnits } from "../taskList";
-import { COMMON, hiddenGateAfter, lensDocOf, WaveRow } from "../runViewHelpers";
+import { lensDocOf, WaveRow } from "../runViewHelpers";
 import type { useImplementState } from "../implementState";
 
 /** The plan and its chats: units of work, waves, what Next starts, the lanes, the logs and the sessions pane. */
@@ -19,8 +15,8 @@ export function usePlanChats(p: { ctx: Parameters<typeof useImplementState>[0] }
     const {
         specStages, documents, saveDocument, gate, startTasks, queuedTasks, waitingTasks,
         openSession, taskSessions, logsByTask, sessionRuns, sessionLines, requestSessionLines,
-        position, selected, docStage, artifact, busy, draftingStage, current, setTab, panePick,
-        paneStageOf, pointPane, editing, setDrafts, draft, dirty, inlineRows
+        position, docStage, artifact, busy, draftingStage, current, panePick,
+        paneStageOf, editing, setDrafts, draft, dirty, inlineRows
     } = ctx;
 
     /**
@@ -70,39 +66,6 @@ export function usePlanChats(p: { ctx: Parameters<typeof useImplementState>[0] }
      */
     const chatFor = (taskId: string | undefined) =>
         taskId ? chats.find(entry => entry.task === taskId || entry.tasks?.includes(taskId)) : undefined;
-
-    /**
-     * The task ids an implementation chat was handed, from its record -
-     * so the picker and the sessions pane can name all of them, not only
-     * the first task or the wave. `at` picks the record of an earlier run
-     * of the same chat: the newest one opened by then.
-     */
-    const chatTasksOf = (ownerId: string, at?: number): string[] | undefined => {
-
-        const sign = ownerId.indexOf("@");
-
-        if (sign < 0)
-            return undefined;
-
-        const own = chats.filter(entry => entry.task === ownerId.slice(sign + 1));
-
-        return ((at !== undefined ? own.find(entry => entry.at <= at) : undefined) ?? own[0])?.tasks;
-    };
-
-    /** A chat's row in the lane picker: `wave:2 · 2.1, 2.2`, or `1.1, 1.2, 1.3` for a chat of a plan with no graph. */
-    const laneName = (lane: string): string => {
-
-        const key = lane.slice(lane.indexOf("@") + 1);
-        const ids = chatTasksOf(lane);
-
-        if (key.startsWith("wave:"))
-            return ids?.length ? `${key} · ${ids.join(", ")}` : key;
-
-        return ids && ids.length > 1 ? ids.join(", ") : key;
-    };
-
-    /** The most recent implementation chat of any kind - what the lens's View session opens. */
-    const latestChat = chats[0];
 
     /** Opens a chat: its phase chat, else by its runtime's id. */
     const openChat = (chat: TaskSession) => openSession(chat);
@@ -237,134 +200,11 @@ export function usePlanChats(p: { ctx: Parameters<typeof useImplementState>[0] }
         [openWork.map(unit => unit.id).join(" "), waves, nextUp?.id]);
 
     /**
-     * The chats an execution phase has open or on record in this
-     * panel, one bucket each - `implement@wave:2`, `implement@1.4` -
-     * newest last, the order they were opened. Several stay on record
-     * (one per wave, each kept open to answer), so the Logs and AI
-     * Session tabs show one at a time and a picker says which. A
-     * document phase has none.
-     */
-    /**
-     * The hidden gate behind the selected stage, when it is the
-     * actionable one: its chats and notes are shown here, since it has
-     * no tabs of its own.
-     */
-    const gateBehind = selected?.actionable ? hiddenGateAfter(specStages, selected.name) : undefined;
-
-    const lanes = useMemo(
-        () => {
-
-            const owners = [selected?.name, gateBehind?.name].filter((name): name is string => name !== undefined);
-
-            return Object.keys(logsByTask).filter(key => owners.some(name => key.startsWith(`${name}@`)));
-        },
-        [logsByTask, selected, gateBehind]);
-
-    /** The lane picked by hand, per phase - `COMMON` for the phase's own lines. */
-    const [pickedLanes, setPickedLanes] = useState<Record<string, string>>({});
-
-    /** Picks a lane on the page of the phase it belongs to. */
-    const setPickedLane = (lane: string) =>
-        setPickedLanes(picks => ({ ...picks, [lane === COMMON ? selected?.name ?? "" : paneStageOf(lane)]: lane }));
-
-    /**
-     * What each phase showed the first time it was on screen: its newest
-     * chat when it already had some, else its own lines.
-     *
-     * Written once per phase and never again. The picker does not work out "the newest chat" on every render: a chat that appeared later - a wave starting, or an old chat loaded after a revise - would take the screen over by itself. Only the reader changes the chat on screen.
-     */
-    const firstLanes = useRef<Record<string, string>>({});
-
-    if (selected && firstLanes.current[selected.name] === undefined)
-        firstLanes.current[selected.name] = lanes[lanes.length - 1] ?? COMMON;
-
-    const wantedLane = selected ? pickedLanes[selected.name] ?? firstLanes.current[selected.name] : undefined;
-
-    // `common` is the phase's own bucket. A lane that has gone - its
-    // lines cleared - falls back to it rather than to another chat.
-    const shownLane = wantedLane !== undefined && wantedLane !== COMMON && lanes.includes(wantedLane)
-        ? wantedLane
-        : undefined;
-
-    const logLines = useMemo(
-        () => {
-
-            if (shownLane !== undefined)
-                return logsByTask[shownLane]?.lines ?? [];
-
-            // The gate's own notes - what started, what stopped short -
-            // follow its drafting lines, in the order they arrived.
-            const own = selected
-                ? [...(logsByTask[selected.name]?.lines ?? []), ...(gateBehind ? logsByTask[gateBehind.name]?.lines ?? [] : [])]
-                : [];
-
-            if (own.length || (selected && logsByTask[selected.name]))
-                return own;
-
-            return Object.keys(logsByTask).some(key => specStages.some(stage => stage.name === key))
-                ? []
-                : Object.values(logsByTask).flatMap(task => task.lines);
-        },
-        [logsByTask, selected, specStages, shownLane, gateBehind]);
-
-    /**
-     * The picker over the lanes, for the two tabs that read them. The
-     * panel's own lines - what started, what stopped short - stay under
-     * the phase's plain name and are the first row, `common`.
-     */
-    const lanePicker = lanes.length > 0 && selected
-        ? (
-            <Select
-                className="sdd-lanes"
-                aria-label="Which chat these lines are from"
-                sort={false}
-                hideSearch={lanes.length < 8}
-                items={[
-                    { lane: COMMON, label: "common" },
-                    ...lanes.map(lane => ({ lane, label: laneName(lane) }))
-                ]}
-                labelKey="label"
-                valueKey="lane"
-                value={shownLane ?? COMMON}
-                onChange={lane => setPickedLane(String(lane))} />
-        )
-        : undefined;
-
-
-    /**
-     * The picker row a chat on record is, when this panel has its
-     * lines - `implement@wave:2` for the chat filed under `wave:2`.
-     */
-    const laneOf = (chat: TaskSession) =>
-        lanes.find(lane => lane.slice(lane.indexOf("@") + 1) === chat.task);
-
-    /**
      * A chat, opened - what the session buttons on the task rows do. A
      * wave's chat is a normal session, and the page goes to it, with
      * the spec beside it.
      */
     const showChat = (chat: TaskSession) => openChat(chat);
-
-    const logEntries = useMemo(
-        () => logLines.map((line, index) => entryFromLine(line, index, selected?.name ?? "engine")),
-        [logLines, selected]);
-
-    /**
-     * What each phase of this spec has charged, with each phase's chats
-     * under it - the usage card's Totals table. See `phaseLines`.
-     *
-     * Worked out here rather than sent by the host because this is the
-     * one place that holds every owner's lines at once - and because a
-     * figure sent from the host would be whatever was on disk when it
-     * was sent, while this one includes the turn that is billing right
-     * now.
-     */
-    const phaseUsage = useMemo(
-        () => phaseLines(
-            specStages,
-            logsByTask,
-            owner => runDetail({ ownerId: owner, iteration: 0, current: false, at: 0 })),
-        [logsByTask, specStages]);
 
     /**
      * The runs the sessions pane lists, in its order - see `paneRuns` -
@@ -432,17 +272,6 @@ export function usePlanChats(p: { ctx: Parameters<typeof useImplementState>[0] }
 
     }, [panePick, listedRuns, current?.name, specStages]);
 
-    /**
-     * Its lines: the panel's own log for a run it still holds, the
-     * host's answer for an earlier one. Undefined while that answer is
-     * on its way.
-     */
-    const paneLines: LogLine[] | undefined = !paneRun
-        ? []
-        : paneRun.current
-            ? logsByTask[paneRun.ownerId]?.lines ?? []
-            : sessionLines?.[runKey(paneRun)];
-
     const paneKey = paneRun ? runKey(paneRun) : undefined;
 
     // An earlier run is asked for once, when it is first shown. Its
@@ -456,9 +285,5 @@ export function usePlanChats(p: { ctx: Parameters<typeof useImplementState>[0] }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [paneKey, paneRun?.current]);
 
-    const paneEntries = useMemo(
-        () => (paneLines ?? []).map((line, index) => entryFromLine(line, index, paneRun?.ownerId ?? "engine")),
-        [paneLines, paneRun?.ownerId]);
-
-    return { specStages, saveDocument, gate, startTasks, queuedTasks, logsByTask, position, docStage, artifact, busy, draftingStage, current, paneStageOf, editing, setDrafts, draft, dirty, inlineRows, planStage, planText, tasks, planLabel, units, unitsDone, launched, setLaunched, chats, chatFor, chatTasksOf, laneName, latestChat, openChat, isWorking, waves, implementing, yourTurn, doneIds, waveRows, runningWave, waveRowOf, tasksRef, goToRunningWave, pending, openWork, nextSteps, nextUp, nextStep, gateBehind, lanes, pickedLanes, setPickedLanes, setPickedLane, firstLanes, wantedLane, shownLane, logLines, lanePicker, laneOf, showChat, logEntries, phaseUsage, listedRuns, talksTo, paneRun, paneLines, paneKey, paneEntries };
+    return { specStages, saveDocument, gate, startTasks, queuedTasks, logsByTask, position, docStage, artifact, busy, draftingStage, current, paneStageOf, editing, setDrafts, draft, dirty, inlineRows, planStage, tasks, planLabel, units, unitsDone, launched, setLaunched, chats, chatFor, openChat, isWorking, waves, implementing, yourTurn, doneIds, waveRows, runningWave, waveRowOf, tasksRef, goToRunningWave, pending, openWork, nextUp, nextStep, showChat };
 }

@@ -59,206 +59,271 @@
     }
 }
 
-// The Specs view: one card per spec, one under the other.
-.eesha-spec-cards {
+// The Specs view: the search box, then the tree - see specsPane/SpecTree.tsx.
+.eesha-tree-search {
+    position: relative;
     display: flex;
-    flex-direction: column;
-    gap: var(--spacing-sm);
-    padding: var(--spacing-xs) var(--spacing-sm) var(--spacing-md) var(--spacing-md);
+    align-items: center;
+    padding: 0 var(--spacing-md) var(--spacing-sm);
 
-    &__empty {
-        margin: 0;
-        padding: var(--spacing-sm) var(--spacing-lg);
-        font-size: var(--font-size-sm);
+    > .ui-icon {
+        position: absolute;
+        left: 20px;
         color: var(--color-fg-muted);
+        pointer-events: none;
+    }
+
+    .eesha-place__search {
+        padding: 0 28px 0 34px;
+    }
+
+    &__clear {
+        position: absolute;
+        right: 16px;
+        display: inline-flex;
+        padding: 4px;
+        border: 0;
+        background: none;
+        color: var(--color-fg-muted);
+        cursor: pointer;
+
+        &:hover {
+            color: var(--color-fg);
+        }
     }
 }
 
-// One spec: its name and Open on the first line, then its phases, which
-// wrap onto more lines when the panel is narrow. A spec that waits for
-// you has a red edge on the left.
-.eesha-spec-card {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: var(--spacing-sm) var(--spacing-md);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-md);
-    background: var(--color-bg);
+.eesha-tree {
+    margin: 0;
+    padding: 0 0 var(--spacing-md);
+    list-style: none;
+    font-size: var(--font-size-sm);
 
-    &--waiting {
-        box-shadow: inset 3px 0 0 var(--color-status-waiting);
+    // How far a level is in. A row fills the panel's width, so the marked one does too.
+    > li {
+        --tree-in: 8px;
     }
 
-    &__head {
-        display: flex;
-        align-items: center;
-        gap: var(--spacing-sm);
-        min-width: 0;
-    }
-
-    &__name {
-        flex: 1 1 auto;
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        font-weight: 600;
-        color: var(--color-fg-strong);
-    }
-
-    // A spec in another folder of the workspace: that folder's name.
-    &__folder {
-        flex: 0 1 auto;
-        min-width: 0;
-        max-width: 12ch;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        font-size: var(--font-size-xs);
-        color: var(--color-fg-muted);
-    }
-
-    &__open {
-        flex: 0 0 auto;
-        font-size: var(--font-size-sm);
-        color: var(--color-primary-text);
-        text-decoration: none;
-
-        &:hover {
-            text-decoration: underline;
-        }
-
-        &:focus-visible {
-            outline: 2px solid var(--color-border-focus);
-            outline-offset: 2px;
-            border-radius: var(--radius-sm);
-        }
-    }
-
-    &__phases {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 2px 10px;
+    // The line down from the arrow that opened this level.
+    &__under {
+        position: relative;
         margin: 0;
         padding: 0;
         list-style: none;
-        font-size: var(--font-size-sm);
+
+        &::before {
+            content: "";
+            position: absolute;
+            z-index: 1;
+            top: 0;
+            bottom: 0;
+            left: calc(var(--tree-in) + 7px);
+            width: 1px;
+            background: var(--color-border);
+            pointer-events: none;
+        }
     }
 
-    // One phase: its icon, its name, and a short word for where it is.
-    &__phase {
+    &__under > li {
+        --tree-in: 24px;
+    }
+
+    &__under &__under > li {
+        --tree-in: 40px;
+    }
+
+    &__under &__under &__under > li {
+        --tree-in: 76px;
+    }
+
+    &__row {
+        display: flex;
+        align-items: stretch;
+        min-width: 0;
+        height: 26px;
+        padding-right: var(--spacing-md);
+        padding-left: var(--tree-in);
+
+        &:hover {
+            background: var(--color-bg-hover);
+        }
+
+        &--here,
+        &--here:hover {
+            background: var(--color-bg-selected);
+            color: var(--color-fg-selected);
+        }
+
+        &--spec {
+            height: 28px;
+        }
+    }
+
+    &__main {
+        flex: 1 1 auto;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        text-decoration: none;
+        cursor: pointer;
+    }
+
+    &__main:focus-visible,
+    &__toggle:focus-visible,
+    &__pin:focus-visible {
+        outline: 2px solid var(--color-border-focus);
+        outline-offset: -2px;
+    }
+
+    &__arrow,
+    &__icon,
+    &__toggle {
+        flex: 0 0 auto;
         display: inline-flex;
         align-items: center;
-        gap: 2px;
-        min-width: 0;
-        color: var(--color-fg);
+        justify-content: center;
+        width: 16px;
+    }
 
-        &--done .ui-icon {
-            color: var(--color-text-success);
-        }
+    &__arrow {
+        color: var(--color-fg-muted);
+    }
 
-        &--current .ui-icon,
-        &--current .eesha-spec-card__word {
-            color: var(--color-primary-text);
-        }
+    // A stage's arrow is a button of its own: the rest of the line opens its session.
+    &__toggle {
+        margin-right: 4px;
+        padding: 0;
+        border: 0;
+        background: none;
+        cursor: pointer;
 
-        &--working .ui-icon {
-            color: var(--color-status-working);
-        }
-
-        &--working .eesha-spec-card__word {
-            color: var(--color-text-info);
-        }
-
-        &--waiting .ui-icon,
-        &--waiting .eesha-spec-card__word {
-            color: var(--color-text-error);
-        }
-
-        &--later {
-            color: var(--color-fg-muted);
+        &--none {
+            cursor: default;
         }
     }
 
-    &__label {
+    &__name {
+        flex: 0 1 auto;
         min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+    }
+
+    &__row--spec &__name {
+        font-weight: 600;
+    }
+
+    &__row--spec &__main > .ui-icon {
+        color: var(--color-primary-text);
+    }
+
+    &__space {
+        flex: 1 1 0;
+    }
+
+    &__quiet,
+    &__fact {
+        flex: 0 0 auto;
+        font-size: var(--font-size-xs);
+        color: var(--color-fg-muted);
     }
 
     &__word {
         flex: 0 0 auto;
-        margin-left: 2px;
         font-size: var(--font-size-xs);
+        color: var(--color-primary-text);
     }
 
-    &__note {
-        margin: 0;
-        font-size: var(--font-size-sm);
+    &__row--missing &__name,
+    &__row--later &__icon,
+    &__row--session &__icon {
         color: var(--color-fg-muted);
     }
 
-    // Answer, on a spec that waits for you: a small red button before Open.
-    &__answer {
-        flex: 0 0 auto;
-        padding: 1px 8px;
-        border-radius: var(--radius-sm);
-        background: var(--color-bg-error-soft);
-        color: var(--color-text-error);
-        font-size: var(--font-size-sm);
-        font-weight: 600;
-        text-decoration: none;
-
-        &:hover {
-            background: var(--color-bg-error-soft-hover);
-        }
-
-        &:focus-visible {
-            outline: 2px solid var(--color-border-focus);
-            outline-offset: 2px;
-        }
+    &__row--done &__icon {
+        color: var(--color-text-success);
     }
 
-    // The phase chat that waits or works: its name as a link, then where it is.
-    &__chat {
-        display: flex;
-        align-items: baseline;
-        gap: 4px;
-        min-width: 0;
-        margin: 0;
-        font-size: var(--font-size-xs);
-        color: var(--color-fg-muted);
-
-        a {
-            color: var(--color-fg);
-            text-decoration: none;
-
-            &:hover {
-                text-decoration: underline;
-            }
-        }
+    &__row--current &__icon {
+        color: var(--color-primary-text);
     }
 
-    &__chat-text {
-        flex: 0 1 auto;
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    &__chat-state {
-        flex: 0 0 auto;
-    }
-
-    &__chat--working &__chat-state {
+    &__row--working &__word,
+    &__row--working:not(&__row--session) &__icon {
         color: var(--color-text-info);
     }
 
-    &__chat--waiting &__chat-state {
+    &__row--waiting &__word,
+    &__row--waiting:not(&__row--session) &__icon {
         color: var(--color-text-error);
+    }
+
+    // Shown on the line the mouse is on, and always on a pinned spec.
+    &__pin {
+        flex: 0 0 auto;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 22px;
+        margin-right: -4px;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: var(--color-fg-muted);
+        cursor: pointer;
+        opacity: 0;
+
+        &--on {
+            color: var(--color-primary-text);
+            opacity: 1;
+        }
+
+        &:focus-visible {
+            opacity: 1;
+        }
+    }
+
+    &__row:hover &__pin {
+        opacity: 1;
+    }
+
+    &__note,
+    &__empty {
+        margin: 0;
+        color: var(--color-fg-muted);
+    }
+
+    &__note {
+        padding: 2px var(--spacing-md) 4px 44px;
+    }
+
+    &__empty {
+        padding: var(--spacing-sm) var(--spacing-lg);
+        font-size: var(--font-size-sm);
+    }
+
+    // Under the tree: shows the specs older than 28 days too.
+    &__older {
+        display: block;
+        margin: var(--spacing-sm) var(--spacing-lg);
+        padding: 0;
+        border: 0;
+        background: none;
+        color: var(--color-primary-text);
+        font: inherit;
+        font-size: var(--font-size-sm);
+        cursor: pointer;
+
+        &:hover {
+            text-decoration: underline;
+        }
     }
 }

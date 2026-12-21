@@ -52,8 +52,8 @@ export interface NewSpecDialogProps {
 
     onClose(): void;
 
-    /** The spec was made: its name. */
-    onMade(name: string): void;
+    /** The spec was made: its name, and the session of its first phase when that started at once (Kiro). */
+    onMade(name: string, chatId?: string): void;
 
     /** The "Copy a built-in style" link: this window closes and the Copy a style window opens. */
     onCopyStyle?(): void;
@@ -180,8 +180,8 @@ export default function NewSpecDialog({ place, text: typed, onClose, onMade, onC
             text: text.trim()
         };
 
-        const answer = await bridge.request<Partial<{ name: string; chat: { folder: string; workspace: string; text: string } }>>(API.sddCreate, { ...ask })
-            .catch((error: Error) => ({ problem: `Could not reach the server: ${error.message}` } as { problem: string } & Partial<{ name: string; chat: undefined }>));
+        const answer = await bridge.request<Partial<{ name: string; chatId: string; chat: { folder: string; workspace: string; text: string } }>>(API.sddCreate, { ...ask })
+            .catch((error: Error) => ({ problem: `Could not reach the server: ${error.message}` } as { problem: string } & Partial<{ name: string; chatId: undefined; chat: undefined }>));
 
         setMaking(false);
 
@@ -191,7 +191,7 @@ export default function NewSpecDialog({ place, text: typed, onClose, onMade, onC
         if (answer.problem || !answer.name)
             return setProblem(answer.problem ?? "The server did not make the spec.");
 
-        onMade(answer.name);
+        onMade(answer.name, answer.chatId);
     };
 
     const create = async () => {

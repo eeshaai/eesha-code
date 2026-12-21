@@ -17,7 +17,7 @@ import { type AgentFile, type PendingRepo, agentChangedFiles, changedFileCount, 
 import { markUnsent, sendingLine, withHostLine } from "./sendingLine";
 import { fileSearch, pathSearch } from "../fileSearch";
 import { ChangedFiles, GoBackModal, TurnChangesList, type GoBackAsk } from "../ui";
-import { entryFromLine } from "../templates/logEntry";
+import { entryFromLine, type LogEntry } from "../templates/logEntry";
 import { readDraft, readSeen, writeDraft, writeSeen } from "./chatSaved";
 import { hasNew } from "../chatView/newSince";
 import LogPanel from "../templates/LogPanel";
@@ -132,12 +132,14 @@ export function promptIndexOf(lines: readonly LogLine[], entryIds: readonly stri
  *                    goes to the agent.
  * @param onOpenToolText Opens one whole text of a tool call in the
  *                    editor - see `ChatViewProps.onOpenToolText`.
+ * @param moreLogs    Lines of the spec beside the chat, shown in the log
+ *                    with the chat's own.
  * @param onWatch     A command was picked to watch in `side.run`, or
  *                    the watched one is gone - see `ChatViewProps.onWatch`.
  * @param runShown    The drawer is open on `side.run` - see
  *                    `ChatViewProps.runShown`.
  */
-export default function ChatPane({ emptyText, side, footer, onProgress, onAllChanges, sessionExtras, onAgentFiles, onTurnMessages, variant, aside, sides, takeSend, composeTop, onOpenToolText, onWatch, runShown }: {
+export default function ChatPane({ emptyText, side, footer, onProgress, onAllChanges, sessionExtras, onAgentFiles, onTurnMessages, variant, aside, sides, takeSend, composeTop, onOpenToolText, onWatch, runShown, moreLogs }: {
     emptyText: string;
     onOpenToolText?(callId: string, ask: ToolTextAsk, subject: string): void;
     onWatch?(watching: boolean): void;
@@ -148,6 +150,7 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
     takeSend?(text: string): boolean;
     variant?: boolean;
     aside?: boolean;
+    moreLogs?: readonly LogEntry[];
     sides?: ThreadSides;
     side: { logs?: HTMLElement; changes?: HTMLElement; details?: HTMLElement; jobs?: HTMLElement; footer?: HTMLElement; run?: HTMLElement };
     footer?: { open?: string; onOpen(key: string | undefined): void; jobsShown: boolean; onJobs(): void };
@@ -596,6 +599,11 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
 
     const entries = useMemo(() => lines.map((line, index) => entryFromLine(line, index, "chat")), [lines]);
 
+    /** The log as the drawer shows it: this chat's lines and `moreLogs`, by time. */
+    const logged = useMemo(
+        () => side.logs && moreLogs?.length ? [...entries, ...moreLogs].sort((left, right) => left.at - right.at) : entries,
+        [entries, moreLogs, side.logs]);
+
     // What the Session panel shows of the charges, the context and the account.
     const sessionUsage = useMemo(() => usageFrom(entries), [entries]);
 
@@ -784,7 +792,7 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
 
             {side.logs && createPortal(
                 <div className="log-tab">
-                    <LogPanel entries={entries} loading={running} />
+                    <LogPanel entries={logged} loading={running} />
                 </div>,
                 side.logs)}
 

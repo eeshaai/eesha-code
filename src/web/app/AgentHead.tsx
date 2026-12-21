@@ -4,22 +4,27 @@ import { bridge } from "../bridge";
 import { isMac, modName } from "../shortcuts";
 import { askText } from "../sideViewFacts";
 import { useApp } from "./context";
+import { StageFileButton, StagePath, useStageMenu } from "./StageParts";
 
 /**
- * The head of the agent pane. The session's name; under it, the spec
- * it belongs to - a phase chat's, or the one a normal chat is tied to
- * - with Open spec while that spec is not beside it (there is no
- * untie). Then where its turn stands: "Needs you" while the agent
+ * The head of the agent pane. The session's name. A phase chat has the
+ * spec, the repo and the stage before it, and a button for the stage's
+ * file while that file is not the tab in front. A chat tied to a spec has
+ * the spec under it, with Open spec while no file of the spec is in front
+ * (there is no untie). Then where its turn stands: "Needs you" while the agent
  * waits on an answer, "Working" with the time while a turn runs, and
  * nothing when it is idle. Then the session's menu.
  */
 export function AgentHead() {
 
-    const { chat, chatRow, chatOn, listed, setDetailsOpen, exportChat, markChat, deleteRow, lineSpec, lineTab, link, linkPhase, specsAt, lineSpecShown, openSpecTab, progress } = useApp();
+    const { chat, chatRow, chatOn, listed, setDetailsOpen, exportChat, markChat, deleteRow, lineSpec, lineTab, link, specsAt, lineSpecShown, openSpecTab, progress } = useApp();
 
-    /** The ⋯ menu of the agent pane's head: Session details, then what the list's row menu offers, and Export. */
+    const stageMenu = useStageMenu();
+
+    /** The ⋯ menu of the agent pane's head: a stage's own views, Session details, then what the list's row menu offers, and Export. */
     const sessionMenu: MenuEntry[] = chat
         ? [
+            ...(stageMenu.length ? [...stageMenu, "divider" as const] : []),
             { label: "Find in this chat", icon: "search", end: `${modName(isMac())}+F`, onSelect: () => bridge.toView({ type: "find" }) },
             { label: "Session details", icon: "wrench", onSelect: () => setDetailsOpen(true) },
             "divider",
@@ -53,24 +58,19 @@ export function AgentHead() {
         ? (
             <div className="eesha-agent__head">
                 <div className="eesha-agent__head-text">
-                    <strong className="eesha-agent__name" title={headTitle}>{headTitle}</strong>
-                    {lineSpec && lineTab
+                    <span className="eesha-agent__line">
+                        {link ? <StagePath /> : null}
+                        <strong className="eesha-agent__name" title={headTitle}>{headTitle}</strong>
+                    </span>
+                    {lineSpec && lineTab && !link
                         ? (
                             <span className="eesha-agent__sub">
-                                {link
-                                    ? (
-                                        <span className="eesha-agent__sub-text" title={`SDD made this session for the ${linkPhase} phase of spec ${link.spec}`}>
-                                            Phase chat · <strong>{link.spec}</strong> · {linkPhase}
-                                        </span>
-                                    )
-                                    : (
-                                        <span className="eesha-agent__sub-text" title={`This chat worked with spec ${lineSpec.spec}. Its phases are on the spec's page.`}>
-                                            Tied to spec <strong>{lineSpec.spec}</strong>
-                                        </span>
-                                    )}
+                                <span className="eesha-agent__sub-text" title={`This chat worked with spec ${lineSpec.spec}. Its stages are in the Spec explorer.`}>
+                                    Tied to spec <strong>{lineSpec.spec}</strong>
+                                </span>
                                 {specsAt && !lineSpecShown
                                     ? (
-                                        <button type="button" className="eesha-agent__open-spec" onClick={() => openSpecTab(specsAt, lineTab, link?.phase)}>
+                                        <button type="button" className="eesha-agent__open-spec" onClick={() => openSpecTab(specsAt, lineTab)}>
                                             Open spec
                                         </button>
                                     )
@@ -79,6 +79,7 @@ export function AgentHead() {
                         )
                         : null}
                 </div>
+                <StageFileButton />
                 {chatRow?.waiting !== undefined
                     ? (
                         // The question itself is in the thread below.

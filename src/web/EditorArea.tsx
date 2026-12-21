@@ -1,8 +1,11 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { EditorTabs } from "../view/ui";
-import { type PromptRequest } from "../server/protocol";
+import { Button, EditorTabs, UiIcon } from "../view/ui";
+import { API, type PromptRequest } from "../server/protocol";
+import { bridge } from "./bridge";
+import { useFileWatch } from "./fileWatch";
 import { PromptDialog } from "./Dialogs";
+import { useEditorSide } from "./editorSide";
 import type { TabsState } from "./editorTabs";
 import type { EditorHelp, TabHelp } from "./editorArea/shared";
 import { TabBody } from "./editorArea/TabBody";
@@ -59,7 +62,7 @@ export default function EditorArea({ state, emptyText, help, running, onShow, on
     /** Hides the editor. Its tabs stay open, and come back with it. */
     onHide(): void;
 
-    /** What is beside the editor - "chat" - for the maximize button's hover text. Nothing: only the panels are beside it. */
+    /** What is on the other side - "chat" - for the maximize button's hover text. Nothing: only the panels are beside it, so there is no other side to move to. */
     beside?: string;
 
     /** The editor takes the whole row: what is beside it is hidden. */
@@ -72,6 +75,45 @@ export default function EditorArea({ state, emptyText, help, running, onShow, on
     // A question a tab asks before a step that loses work: Revert block, Discard.
     const [asking, setAsking] = useState<{ prompt: PromptRequest; run(): void }>();
 
+    // The open files are watched: one that changes on disk is read again in its tab.
+    useFileWatch(state.tabs.flatMap(tab => tab.what.kind === "file" ? [tab.what.path] : []));
+
+    // The tab in front is always in view, also when the row has more tabs than fit.
+    const row = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+
+        row.current?.parentElement?.querySelector('.ee-editor-tabs [role="tab"][aria-selected="true"]')?.closest(".ee-tabs__tab-wrap")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+
+    }, [state.active, state.tabs.length]);
+
+    const side = useEditorSide();
+    const [moving, setMoving] = useState(false);
+
+    /** Changes the eesha.editorArea setting. Every open page moves when the server says it is saved. */
+    const moveArea = async (): Promise<void> => {
+
+        setMoving(true);
+
+        try {
+
+            const answer = await bridge.request<{ problem?: string }>(API.settingsChange, { editorArea: side === "right" ? "center" : "right" });
+
+            if (answer.problem)
+                help.say(answer.problem);
+
+        } catch (error) {
+
+            help.say(`Could not reach the server: ${(error as Error).message}`);
+
+        } finally {
+
+            setMoving(false);
+        }
+    };
+
+    const moveTitle = `Move the editor area to the ${side === "right" ? "center" : "right"}`;
+
     const tabHelp: TabHelp = {
         ...help,
         running,
@@ -80,7 +122,25 @@ export default function EditorArea({ state, emptyText, help, running, onShow, on
 
     return (
         <>
+            <div ref={row} hidden />
+            {beside && !maximized && state.tabs.length
+                ? (
+                    <Button
+                        type="button"
+                        size="sm"
+                        fill="ghost"
+                        variant="secondary"
+                        className="eesha-move-area"
+                        aria-label={moveTitle}
+                        title={moveTitle}
+                        disabled={moving}
+                        onClick={() => void moveArea()}>
+                        <UiIcon name={side === "right" ? "panel-left-open" : "panel-right-open"} size="sm" />
+                    </Button>
+                )
+                : null}
             <EditorTabs
+                className={beside && !maximized ? "eesha-tabs--movable" : undefined}
                 tabs={state.tabs}
                 active={state.active}
                 emptyText={emptyText}

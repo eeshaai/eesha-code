@@ -20,9 +20,9 @@ export function useDocEditing(ctx: RunState & ImplementState) {
         artifact, promptPath, shownTab, setEditing, closing, setClosing, editorRef, blockRef, pinned, setPinned, blockEdit, setFull, marks,
         dirty, setPromptEditing, promptClosing, setPromptClosing, promptEditorRef, promptDraft, promptDirty, offset, previewsByArtifact,
         knownByArtifact, fileLines, inlinePlan, followCitation, setLaunched, chatFor, openChat, isWorking, blockedWork, inlineRowAt,
-        unitById, toggleTask, handed, startUnit, outOfOrder, anchorScope, blockProps, blockOf, openBlock, withBlock, commitBlock, saveNow,
-        elementAt, savePrompt, discardPrompt, promptOutline, promptScroll, promptSection, promptChain, promptOutlineBodyRef,
-        promptHeadings, goToPromptLine, discardDraft, stepPin, goToLine, addNote, noteContents, commitNote, setResolved, removeNote
+        unitById, toggleTask, handed, startUnit, outOfOrder, blockProps, blockOf, openBlock, commitBlock, saveNow,
+        savePrompt, discardPrompt, promptOutline, promptSection, promptChain, promptOutlineBodyRef,
+        promptHeadings, goToPromptLine, discardDraft, stepPin, goToLine, addNote, noteContents
     } = useBlockEditing({ ctx });
     useDocKeyboard({
         editorRef, blockRef, promptEditorRef, shownTab, promptPath, promptClosing, setPromptClosing, savePrompt, promptDirty,
@@ -36,10 +36,10 @@ export function useDocEditing(ctx: RunState & ImplementState) {
     });
 
     return {
-        anchorScope, blockProps, blockOf, openBlock, withBlock, commitBlock, saveNow, elementAt,
-        savePrompt, discardPrompt, promptOutline, promptScroll, promptSection, promptChain,
+        blockProps, blockOf, openBlock, commitBlock, saveNow, 
+        savePrompt, discardPrompt, promptOutline, promptSection, promptChain,
         promptOutlineBodyRef, promptHeadings, goToPromptLine, discardDraft, stepPin, goToLine,
-        addNote, noteContents, commitNote, setResolved, removeNote, citation, legacyCitation,
+        addNote, noteContents, citation, legacyCitation,
         control, planRow
     } as const;
 }

@@ -33,7 +33,7 @@ import { heldChat, keepBaseline, newChat, phaseRequest } from "./phaseChats";
  * Made with no page and refused: this instance lets go of itself,
  * as it does when a phase ends with no page.
  */
-export async function startPhase(controller: SddController, stageId: string, note?: string): Promise<{ chatId: string } | { problem: string }> {
+export async function startPhase(controller: SddController, stageId: string, note?: string, revise = false): Promise<{ chatId: string } | { problem: string }> {
 
     const working = () => ({ problem: `${controller.specName} is still working on ${controller.busyStage ?? "another phase"}. Wait for it, or stop it on the spec.` });
 
@@ -93,7 +93,7 @@ export async function startPhase(controller: SddController, stageId: string, not
         // `run` ends when the phase does. Its chat is made long before
         // that - see `post`. Ending with the start still asked means
         // no chat was made, and `asked.problem` says why.
-        void run(controller, stageId, false, note)
+        void run(controller, stageId, revise, note)
             .catch(error => { asked.problem ??= (error as Error).message; })
             .finally(() => {
 

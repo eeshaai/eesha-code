@@ -223,10 +223,10 @@ export async function addWorkspace(page: Page, folder: string): Promise<void> {
     await expect(dialog).toBeHidden();
 }
 
-/** The Sessions view of the panel on the left. */
+/** The Session explorer, a view of the panel on the left. */
 export function sessions(page: Page) {
 
-    return page.getByRole("region", { name: "Sessions", exact: true });
+    return page.getByRole("region", { name: "Session explorer", exact: true });
 }
 
 /** Shows a view of the panel on the left - Git, Files - with its icon on the icon bar, and waits until it shows. */
@@ -255,19 +255,19 @@ export async function pickPlaceItem(page: Page, item: string): Promise<void> {
     await page.getByRole("menuitem", { name: item, exact: true }).click();
 }
 
-/** The Specs view of the panel on the left. */
+/** The Spec explorer, a view of the panel on the left. */
 export function specsView(page: Page) {
 
-    return page.getByRole("region", { name: "Specs", exact: true });
+    return page.getByRole("region", { name: "Spec explorer", exact: true });
 }
 
 /**
- * Makes a spec with New spec on the Specs view's title row, on the page
- * shown now, then shows the Sessions view again. The spec opens as a tab.
+ * Makes a spec with New spec on the Spec explorer's title row, on the page
+ * shown now, then shows the Session explorer again. The spec opens as a tab.
  */
 export async function newSpec(page: Page, name: string, ask = "Add a greeting"): Promise<void> {
 
-    await openSection(page, "Specs");
+    await openSection(page, "Spec explorer");
     await specsView(page).getByRole("button", { name: "New spec" }).click();
 
     const dialog = page.getByRole("dialog");
@@ -280,5 +280,5 @@ export async function newSpec(page: Page, name: string, ask = "Add a greeting"):
     // session in the path, on a workspace page in the query.
     await expect(page).toHaveURL(new RegExp(`/${name}/[^/?]+(\\?|$)|[?&]spec=${name}`));
 
-    await openSection(page, "Sessions");
+    await openSection(page, "Session explorer");
 }

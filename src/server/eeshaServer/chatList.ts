@@ -296,6 +296,7 @@ export function chatRows(server: EeshaServer): ChatRow[] {
             ...(unseen ? { unseen } : {}),
             ...(later ? { later } : {}),
             ...(isChatMark(mark) ? { mark } : {}),
+            ...(chat.provider ? { runtime: chat.provider } : {}),
             ...(saved.spec ? { spec: saved.spec } : {}),
             ...(saved.typed ? { typed: true as const } : {}),
             // Only a copy made by Go back works in another session's scratch folder.

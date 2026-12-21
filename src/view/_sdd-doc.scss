@@ -330,15 +330,6 @@
         opacity: 1;
         color: var(--color-fg);
     }
-
-    // A block that already carries a note keeps its mark whatever the
-    // pointer is doing - that is a record, not an invitation.
-    &__note--has,
-    &__row--live .md-gutter__note--has,
-    &__row:hover .md-gutter__note--has {
-        opacity: 1;
-        color: var(--color-warning);
-    }
 }
 
 // Hover, and the pin.
@@ -414,129 +405,6 @@
 // The block editor, laid over the block rather than replacing it, so
 // the document around it stays rendered and the reader keeps their
 // place.
-// Notes beside the line they are about.
-//
-// The reading measure stops the prose well short of the pane, and that
-// gap is empty on every screen wide enough to have one. A note in it
-// is read with the sentence it belongs to, rather than in a list that
-// makes you look up which line "line 23" is.
-//
-// The column is laid over the blocks' own right padding, so it costs
-// the document no width at all. Its left edge is measured, not
-// computed: the measure is in `ch`, which moves with the font and with
-// the size the reader has chosen.
-.md-margin {
-
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-
-    // Above the document, and stated rather than left to paint order.
-    //
-    // A block spans the pane - the reading measure is padding - so
-    // every block overlaps this column, and the one drawn last would take
-    // the clicks meant for a card sitting in its margin.
-    z-index: $z-inline-edit;
-
-    // The document underneath keeps its clicks; only the cards take
-    // theirs back.
-    pointer-events: none;
-
-    // Everything said about one line, in one box.
-    //
-    // Two notes on the same block are not two loose cards with nothing tying them together, which would make a reader work out from their position that both are about the same sentence. The group says it once, in a
-    // header, and holds them.
-    &__slot {
-        position: absolute;
-        left: 0;
-        right: 0;
-        display: flex;
-        flex-direction: column;
-        pointer-events: auto;
-        border: 1px solid var(--color-border-subtle);
-        border-radius: var(--radius-md);
-        background: var(--color-bg-elevated);
-        overflow: hidden;
-    }
-
-    // Which line the group is about, and the handle that folds it.
-    //
-    // Monospace, because it is a position in a file and reads beside the
-    // file name in the bar the same way. A whole row rather than a small
-    // chevron: the header is the only thing a folded group shows, so it must
-    // be easy to hit.
-    &__line {
-        display: flex;
-        align-items: center;
-        gap: var(--spacing-xs);
-        width: 100%;
-        box-sizing: border-box;
-        padding: 2px var(--spacing-sm);
-        border: none;
-        border-bottom: 1px solid var(--color-border-subtle);
-        background: color-mix(in srgb, var(--color-fg) 4%, transparent);
-        font-family: var(--font-family-mono);
-        font-size: var(--font-size-xs);
-        color: var(--color-fg-muted);
-        text-align: left;
-        cursor: pointer;
-    }
-
-    // Hard against the right edge, not trailing the line number - "line 3 1"
-    // reads as one number badly split.
-    &__line .sdd-doc__count {
-        margin-left: auto;
-    }
-
-    &__line:hover {
-        color: var(--color-fg);
-        background: color-mix(in srgb, var(--color-fg) 8%, transparent);
-    }
-
-    // Folded, there is nothing under the header to divide it from.
-    &__line[aria-expanded="false"] {
-        border-bottom: none;
-    }
-}
-
-// The peek shows one line's notes and does not fold - it is already a
-// thing you opened deliberately.
-.md-peek .md-margin__line {
-    cursor: default;
-}
-
-// A card inside a group carries no frame of its own - the group is the
-// frame. What it keeps is the stripe, which is the one thing that
-// differs between one note and the next: open, dealt with, or being
-// written.
-.sdd-note {
-
-    &--margin {
-        padding: var(--spacing-xs) var(--spacing-sm);
-        border: none;
-        border-left: 2px solid var(--color-warning);
-        border-radius: 0;
-        background: transparent;
-        font-size: var(--font-size-sm);
-    }
-
-    // A hairline between notes in the same group, and none above the first.
-    &--margin + .sdd-note--margin {
-        border-top: 1px solid var(--color-border-subtle);
-    }
-
-    &--margin.sdd-note--resolved {
-        border-left-color: var(--color-border);
-        opacity: 0.55;
-    }
-
-    &--margin.sdd-note--new {
-        border-left-color: var(--color-primary);
-        background: color-mix(in srgb, var(--color-primary) 8%, transparent);
-    }
-}
-
 // The marks, when the cards will not fit.
 //
 // Same side as the cards they stand for - a note is a thing in the
@@ -587,38 +455,6 @@
     &__mark:hover,
     &__mark:focus-visible {
         opacity: 1;
-    }
-}
-
-// What the mark opens: the card itself, actions and all.
-//
-// Deliberately not a preview. A note you can read but not resolve is a
-// note you have to go and find again somewhere else, and the whole
-// point of putting it beside the text was to stop that.
-//
-// Held on a short timer by the view, so the pointer can travel from the
-// mark into the buttons.
-.md-peek {
-
-    position: absolute;
-    right: 2rem;
-    z-index: $z-peek;
-    // Written through interpolation so Sass passes it along untouched:
-    // it would otherwise drop the inner `calc()`, which `min()` does not
-    // need.
-    width: #{"min(22rem, calc(100% - 4rem))"};
-    display: flex;
-    flex-direction: column;
-    filter: drop-shadow(0 4px 16px rgba(0, 0, 0, 0.45));
-
-    // Over the text rather than tinted into it - a popup needs its own
-    // ground or the words underneath show through it. The group carries it,
-    // as in the margin.
-    & {
-        border: 1px solid var(--color-border);
-        border-radius: var(--radius-md);
-        background: var(--color-bg-elevated);
-        overflow: hidden;
     }
 }
 
@@ -742,8 +578,8 @@
 // criteria on screen together. So this spends the pixels on content
 // rather than on emphasis, with no bigger type and no dimming.
 //
-// The panel does it (`phase-panel--full`): the header and the sessions
-// pane are hidden, not removed, and the footer stays, so the tools are
+// The panel does it (`phase-panel--full`): it covers the page, its header
+// is hidden, not removed, and its footer stays, so the tools are
 // where they always are and leaving full screen restores the panel
 // exactly as it was. `sdd-doc--full` is only a marker on the document.
 .sdd-doc {
@@ -889,13 +725,6 @@
         margin: 0;
         cursor: pointer;
     }
-}
-
-// Which chat the Logs and AI Session tabs show, when an execution
-// phase has several open at once. The library's Select, at a width that
-// fits a lane's name.
-.sdd-lanes {
-    width: 12rem;
 }
 
 // A "loose" row - one with a blank line or a nested list under it - has

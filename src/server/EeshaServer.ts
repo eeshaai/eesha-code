@@ -32,7 +32,7 @@ import { recentFolders } from "./sessions";
 import { readWorkspaces } from "./workspaces";
 import { dropOldDiscarded } from "./worktrees";
 import { WorktreeSetups } from "./worktreeSetup";
-import { readServerSettings, FONT_SIZE, type Theme, type WindowMode } from "./settings";
+import { readServerSettings, type EditorAreaSide, FONT_SIZE, type Theme, type WindowMode } from "./settings";
 import { hooksInForce } from "./settingsPage";
 import { Background } from "./background/Background";
 import type { Duplex } from "stream";
@@ -64,6 +64,9 @@ export interface ServerOptions {
 
     /** Where pages open: an app window or a browser tab. Default app. */
     windows?: WindowMode;
+
+    /** Which side of a session its open files take. */
+    editorArea?: EditorAreaSide;
 
     /** See security.ts. */
     key: string;
@@ -223,6 +226,9 @@ export class EeshaServer implements HostServer, SddServer {
     /** Where pages open - the same way. */
     windows: WindowMode;
 
+    /** Which side of a session its open files take - the same way. */
+    editorArea: EditorAreaSide;
+
     /** Lets go thrown-away branches' kept last commits once a day - see `dropOldDiscarded`. */
     private discardedCheck?: ReturnType<typeof setInterval>;
 
@@ -260,6 +266,7 @@ export class EeshaServer implements HostServer, SddServer {
         this.theme = options.theme;
         this.fontSize = options.fontSize ?? FONT_SIZE.default;
         this.windows = options.windows ?? "app";
+        this.editorArea = options.editorArea ?? "right";
         this.store = options.store;
         this.workerPath = options.workerPath;
         this.logPlace = options.logPlace;

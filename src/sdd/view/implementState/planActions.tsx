@@ -3,92 +3,20 @@ import { namesOf, openBefore, tillHere } from "../../../shared/waveOrder";
 import { Button, Textarea } from "../../../view/ui";
 import { answerQuestion, openQuestions as questionsIn } from "../../documents/openQuestions";
 import { blockedBy } from "../openQuestionGate";
-import { stageOf } from "../sessionRuns";
 import { allTasks, isTaskDone, SpecTask, toggleCheckbox, waveOf } from "../taskList";
 import { CardFace, TillFace } from "../WaveGraph";
 import { needsLabel } from "../waveLayout";
-import { hasOpenAsk, fileName } from "../runViewHelpers";
+import { fileName } from "../runViewHelpers";
 import type { usePlanChats } from "./planChats";
 
 /** Acting on the plan: questions waiting, the boundary, ticking boxes, answering questions, Run till here and the wave graph. */
-export function usePlanActions(p: Pick<ReturnType<typeof usePlanChats>, "logsByTask" | "specStages" | "chats" | "paneStageOf" | "draftingStage" | "current" | "gate" | "position" | "planStage" | "inlineRows" | "units" | "artifact" | "draft" | "setDrafts" | "dirty" | "saveDocument" | "docStage" | "editing" | "waves" | "isWorking" | "queuedTasks" | "busy" | "startTasks" | "setLaunched" | "chatFor">) {
+export function usePlanActions(p: Pick<ReturnType<typeof usePlanChats>, "specStages" | "gate" | "position" | "planStage" | "inlineRows" | "units" | "artifact" | "draft" | "setDrafts" | "dirty" | "saveDocument" | "docStage" | "editing" | "waves" | "isWorking" | "queuedTasks" | "busy" | "startTasks" | "setLaunched" | "chatFor">) {
 
-    const { logsByTask, specStages, chats, paneStageOf, draftingStage, current, gate, position, planStage, inlineRows, units, artifact, draft, setDrafts, dirty, saveDocument, docStage, editing, waves, isWorking, queuedTasks, busy, startTasks, setLaunched, chatFor } = p;
-
-    /**
-     * The phase with a question nobody has answered yet - read across
-     * every phase's log, not only the one on screen. It marks the
-     * phase's row in the sessions pane. It never moves the reader to
-     * another phase.
-     */
-    const askingStage = useMemo(
-        () => {
-
-            for (const [name, log] of Object.entries(logsByTask)) {
-
-                if (!specStages.some(stage => stage.name === name))
-                    continue;
-
-                if (hasOpenAsk(log.lines))
-                    return name;
-            }
-
-            return undefined;
-        },
-        [logsByTask, specStages]);
-
-    /**
-     * The phases in the rail with a question or permission request
-     * nobody has answered - the phase's own, or one from an
-     * implementation chat, marked on the phase whose page holds that
-     * chat (a hidden gate's chats are on the plan's page). The mark is
-     * how a question in a phase you are not on gets seen, because the panel does not move you to it.
-     *
-     * A chat that has ended counts for nothing: its ask was left behind
-     * unanswered, and nothing waits on it any more.
-     */
-    const waitingStages = useMemo(
-        () => {
-
-            const waiting = new Set<string>();
-
-            for (const [owner, log] of Object.entries(logsByTask)) {
-
-                if (!specStages.some(stage => stage.name === stageOf(owner)) || !hasOpenAsk(log.lines))
-                    continue;
-
-                const at = owner.indexOf("@");
-
-                if (at >= 0) {
-
-                    const chat = chats.find(entry => entry.task === owner.slice(at + 1));
-
-                    if (!chat || chat.ended)
-                        continue;
-                }
-
-                waiting.add(paneStageOf(owner));
-            }
-
-            return waiting;
-        },
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-        [logsByTask, specStages, chats]);
+    const { specStages, gate, position, planStage, inlineRows, units, artifact, draft, setDrafts, dirty, saveDocument, docStage, editing, waves, isWorking, queuedTasks, busy, startTasks, setLaunched, chatFor } = p;
 
     // A question is answered in the phase chat, where it is asked. The
     // spec does not move the reader to it: the rail chip's waiting mark
     // says a question is there.
-
-    /**
-     * The phase on screen is the one drafting - so an empty log is a
-     * log that has not started arriving, not a phase that never ran.
-     *
-     * The guard is not redundant: `draftingStage` is undefined when
-     * nothing is running and `current` is undefined before a phase is
-     * picked, and two undefineds match - an idle panel would otherwise
-     * claim to be loading.
-     */
-    const logsLoading = draftingStage !== undefined && draftingStage === current?.name;
 
     // The phase the primary plugin would start: the parked gate's stage
     // when a run is waiting, otherwise the position - starting a phase
@@ -425,5 +353,5 @@ export function usePlanActions(p: Pick<ReturnType<typeof usePlanChats>, "logsByT
         };
     };
 
-    return { askingStage, waitingStages, logsLoading, boundary, approves, gateApproves, blockedWork, inlineRowAt, unitById, toggleTask, answers, setAnswers, answerOpen, questionBoxes, handed, tillOf, tillFace, tillAsk, setTillAsk, tillPicked, setTillPicked, askTill, startUnit, outOfOrder, graphFace };
+    return { boundary, approves, gateApproves, blockedWork, inlineRowAt, unitById, toggleTask, questionBoxes, handed, tillOf, tillFace, tillAsk, setTillAsk, tillPicked, setTillPicked, askTill, startUnit, outOfOrder, graphFace };
 }

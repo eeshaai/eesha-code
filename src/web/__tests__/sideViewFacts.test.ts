@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ChatRow, ChatRowAsk, SpecPhaseView, SpecTreeRow } from "../../server/protocol";
-import { askText, busyPhaseChat, chatsOfSpec, countsLine, type ListedSpec, phaseIdOf, phaseLabel, phaseLines, specPhase, specWaits, workItemFacts } from "../sideViewFacts";
+import { askText, chatsOfSpec, countsLine, listedFolders, type ListedSpec, phaseIdOf, phaseLabel, phaseLines, workItemFacts } from "../sideViewFacts";
 
 /*
  * What the Sessions and Specs views of the panel on the left work out:
@@ -89,33 +89,6 @@ describe("a spec's chats and whether it waits", () => {
         expect(chatsOfSpec(chats, "ws", spec())).toHaveLength(1);
         expect(chatsOfSpec(chats, "ws", spec({}, "D:\\work\\api\\"))).toHaveLength(1);
     });
-
-    it("waits when the server says so, or when one of its chats waits", () => {
-
-        expect(specWaits([], "ws", spec())).toBe(false);
-        expect(specWaits([], "ws", spec({ waiting: true }))).toBe(true);
-        expect(specWaits([chat("design", { waiting: "Go on?" })], "ws", spec())).toBe(true);
-        expect(specWaits([chat("design", { waiting: "Go on?", workspace: "other" })], "ws", spec())).toBe(false);
-    });
-
-    it("names the phase chat that waits first, else the one that works, else none", () => {
-
-        const working = chat("design", { working: true });
-        const waiting = chat("tasks", { working: true, waiting: "Go on?" });
-
-        expect(busyPhaseChat([])).toBeUndefined();
-        expect(busyPhaseChat([chat("design")])).toBeUndefined();
-        expect(busyPhaseChat([chat("requirements"), working])).toEqual({ chat: working, state: "working" });
-        expect(busyPhaseChat([working, waiting])).toEqual({ chat: waiting, state: "waiting" });
-    });
-
-    it("says the phase it is at under its name, or that no style placed it", () => {
-
-        expect(specPhase({ style: "kiro", phase: "design", phases: PHASES })).toBe("Design");
-        expect(specPhase({ style: "kiro", phase: "implementing", phases: PHASES })).toBe("implementing");
-        expect(specPhase({ style: "kiro", phase: "done", phases: PHASES })).toBe("done");
-        expect(specPhase({ phases: [] })).toBe("no style");
-    });
 });
 
 describe("a phase chat's phase, in words", () => {
@@ -170,5 +143,30 @@ describe("the work item card", () => {
         expect(countsLine(3, 1)).toBe("3 sessions · 1 spec");
         expect(countsLine(1, 0)).toBe("1 session · 0 specs");
         expect(countsLine(2)).toBe("2 sessions");
+    });
+});
+
+describe("listedFolders", () => {
+
+    const row = (name: string, more: Partial<SpecTreeRow> = {}) => spec({ name, ...more }).row;
+
+    it("keeps the server's order, and names the folder only on specs outside the main one", () => {
+
+        expect(listedFolders([
+            { folder: "D:/api", main: true, specs: [row("login")], notes: [] },
+            { folder: "D:/web", main: false, specs: [row("login"), row("theme")], notes: [] }
+        ]).map(one => [one.folder, one.specs.map(each => [each.row.name, each.folder])])).toEqual([
+            ["D:/api", [["login", undefined]]],
+            ["D:/web", [["login", "D:/web"], ["theme", "D:/web"]]]
+        ]);
+    });
+
+    it("leaves out a folder with no specs of this workspace, but not one that could not be read", () => {
+
+        expect(listedFolders([
+            { folder: "D:/api", main: true, specs: [], notes: [] },
+            { folder: "D:/web", main: false, specs: [row("old", { elsewhere: true })], notes: [] },
+            { folder: "D:/gone", main: false, specs: [], notes: [], problem: "No such folder" }
+        ])).toEqual([{ folder: "D:/gone", specs: [], problem: "No such folder" }]);
     });
 });

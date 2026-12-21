@@ -41,8 +41,11 @@ export function usePageAddress() {
     /** The spec tab the address named when the page loaded. Opened once its workspace is known. */
     const [specAt] = useState(specInAddress);
 
+    /** The page is one stage of a spec, with no session: the spec and the stage. The page finds the stage when none is named (StagePage.tsx). */
+    const stageAt = workspacePage ? specAt : undefined;
+
     /** The address's spec tab was opened, or dropped. From then on the address follows the spec tabs. */
-    const [specRestored, setSpecRestored] = useState(specAt === undefined);
+    const [specRestored, setSpecRestored] = useState(specAt === undefined || workspacePage);
 
     // An older spec link goes on to where the spec is now - see
     // `oldSpecLink`. With no workspace in it, to the start page.
@@ -65,5 +68,5 @@ export function usePageAddress() {
 
     }, [oldSpecLink]);
 
-    return { page, settings, oldSpecLink, workspaceAt, workspacePage, specAt, specRestored, setSpecRestored };
+    return { page, settings, oldSpecLink, workspaceAt, workspacePage, specAt, stageAt, specRestored, setSpecRestored };
 }

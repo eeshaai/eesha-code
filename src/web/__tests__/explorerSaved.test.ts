@@ -37,7 +37,7 @@ describe("what File explorer keeps", () => {
     it("swaps only the file tabs when a page moves to another session, and keeps a spec tab in front", () => {
 
         let current = openTab(NO_TABS, file("D:/old.ts"), true);
-        current = openTab(current, { title: "Spec", tip: "spec", what: { kind: "spec", workspace: "w", spec: "s" } }, true);
+        current = openTab(current, { title: "Spec", tip: "spec", what: { kind: "spec", workspace: "w", spec: "s", phase: "design" } }, true);
 
         const kept = tabsOf({ tabs: [{ path: "D:/new.ts" }], active: "D:/new.ts", folders: [] });
         const moved = withFileTabs(current, kept);

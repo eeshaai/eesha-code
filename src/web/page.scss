@@ -320,15 +320,27 @@ body {
     }
 }
 
-// The chat: the library's SidePanel on the page colour. Its own width
-// on the right of the editor; the whole row without it.
-.ee-side-panel.eesha-chat {
-    background: var(--color-bg);
+// The files on the right. The session keeps its least room, however wide
+// the edge was dragged in a bigger window.
+.ee-side-panel.eesha-editor-side:not(.eesha-side--fill) {
+    max-width: calc(100% - var(--eesha-chat-least, 400px));
 }
 
-.ee-side-panel.eesha-chat--fill {
-    flex: 1 1 auto;
-    // The width the edge was dragged to is set on the element: it only counts beside the editor.
+// The session and its files: the library's SidePanel on the page colour.
+.ee-side-panel.eesha-editor-side,
+.ee-side-panel.eesha-chat {
+    background: var(--color-bg);
+
+    // Text for screen readers in a long chat lies below the pane. Not
+    // cut off here, it makes the whole page taller, and the page scrolls.
+    overflow-y: clip;
+}
+
+// The side that takes the room that is left: the center one, or the
+// session with no file open.
+.ee-side-panel.eesha-side--fill {
+    flex: 1 1 0;
+    // The width the edge was dragged to is set on the element: it only counts on the right side.
     width: auto !important;
     border-right: 0;
     border-left: 0;
@@ -339,6 +351,7 @@ body {
 }
 
 .eesha-editor-column {
+    position: relative;
     flex: 1 1 auto;
     min-width: 0;
     min-height: 0;
@@ -351,6 +364,57 @@ body {
 // The library draws the editor's tabs and what each shows (EditorTabs,
 // EditorView). Only the Logs tab's body and a Markdown file's Preview
 // are the page's own.
+
+// The page's own button in the library's tab row, before its Maximize
+// and Hide: moves the files to the other side.
+.eesha-editor-column .eesha-move-area {
+    position: absolute;
+    top: 6px;
+    right: 70px;
+    z-index: 3;
+}
+
+.ee-editor-tabs {
+    --eesha-tab-buttons: 72px;
+
+    &.eesha-tabs--movable {
+        --eesha-tab-buttons: 104px;
+    }
+
+    .ee-tabs .ee-tabs__list {
+        padding-right: var(--eesha-tab-buttons);
+    }
+
+    // More tabs than fit: the row scrolls under the buttons, so they stand
+    // on the row's own grey, and a tab brought into view stops before them.
+    &--with-hide::after {
+        content: "";
+        position: absolute;
+        z-index: 1;
+        top: 0;
+        right: 0;
+        width: var(--eesha-tab-buttons);
+        height: calc(var(--font-size-base) * 35 / 13);
+        background: var(--color-bg-bar);
+    }
+
+    .ee-tabs__tab-wrap {
+        scroll-margin-right: var(--eesha-tab-buttons);
+    }
+
+    // A long name stops at this width and ends in "...". The whole name
+    // is in the tab's hover text.
+    .ee-tabs__tab-wrap > .ee-tabs__tab {
+        max-width: 200px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+}
+
+// A file tab's file view: the box only holds it, so it lays out as before.
+.eesha-file-box {
+    display: contents;
+}
 
 // A Markdown file's Preview: the rendered document, scrolling in the tab.
 .eesha-md-preview-scroll {
@@ -603,8 +667,8 @@ body {
     // Starts at its smallest and takes the free room first, up to its full
     // width. So on a narrow tab it gets smaller before a button has to drop to
     // a second row.
-    flex: 1000 1 96px;
-    min-width: 96px;
+    flex: 1000 1 72px;
+    min-width: 72px;
     max-width: 180px;
 
     .ee-select {

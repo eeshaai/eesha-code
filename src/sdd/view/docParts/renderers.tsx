@@ -1,12 +1,10 @@
-import React, { useContext, useMemo, useRef } from "react";
+import React, { useMemo, useRef } from "react";
 import { Components } from "react-markdown";
 import { Button, CommentBox } from "../../../view/ui";
 import { CodeFence, fenceMeta } from "../../../view/Markdown";
 import { Mermaid, mermaidSource } from "../../../view/Mermaid";
-import { PhaseItem, PhaseState } from "../../../view/PhaseSteps";
 import { anchorFor, reviseInstruction } from "../../../view/templates/reviewNotes";
 import { highlightEars, OutlineList } from "../runViewHelpers";
-import { SpecPageContext } from "../specPage";
 import type { useDocParts } from "../docParts";
 
 /** How the document is drawn: the markdown renderers, the outline and notes rails, and the card above the tabs. */
@@ -14,21 +12,18 @@ export function useDocRenderers(p: { ctx: Parameters<typeof useDocParts>[0] }) {
 
     const { ctx } = p;
 
-    /** The page around the spec: what was typed in the box beside it. */
-    const page = useContext(SpecPageContext);
-
     const {
         specStages, documents, requestDocument, saveDocument, gate, decide, isRunning, startPhase,
         startTasks, runCommand, runningCommands, stopCommand, runWorkflow, workflows, queuedTasks, markDone, openFile, stopPhase,
         stopAfterCurrent, setStopAfterCurrent, nextSessionIn, position, executionLens,
-        docStage, artifact, busy, draftingStage, current, promptPath, pointPane, followNext, notesToChat,
+        docStage, artifact, busy, draftingStage, current, promptPath, followNext, notesToChat,
         shownTab, editing, setEditing, diffing, setDiffing, typeStep, setTypeStep, typeScale, pinned,
         blockEdit, outlineOpen, setOutlineOpen, closedIn, toggleOutlineItem, notesOpen, setNotesOpen,
         composing, setComposing, notesBodyRef, closeComposer, cancelComposer, full, setFull, draft,
         dirty, promptEditing, setPromptEditing, promptDirty, meta, knownByArtifact, inlinePlan,
         outline, docSection, outlineBodyRef, anchored, orphans, openNotes, changedBlocks, planStage,
         planLabel, launched, setLaunched, chats, chatFor, isWorking, waves, implementing, yourTurn,
-        doneIds, runningWave, waveRowOf, openWork, nextUp, nextStep, showChat, waitingStages,
+        doneIds, runningWave, waveRowOf, openWork, nextUp, nextStep, showChat, 
         boundary, gateApproves, blockedWork, toggleTask, handed, tillFace, askTill, outOfOrder,
         blockProps, savePrompt, discardPrompt, promptOutline, promptSection, promptOutlineBodyRef,
         goToPromptLine, discardDraft, goToLine, addNote, noteContents, citation, legacyCitation,
@@ -339,30 +334,6 @@ export function useDocRenderers(p: { ctx: Parameters<typeof useDocParts>[0] }) {
             </aside>
     );
 
-    /** What the rail draws for each phase - four renderings, on the run panel's discs. */
-    const items: PhaseItem[] = specStages.filter(stage => !stage.hidden).map(stage => {
-
-        const done = Boolean(stage.artifact && stage.exists);
-        const active = stage.name === position?.name;
-        const label = stage.label ?? stage.name;
-
-        // Done, running (an agent is drafting this phase's document
-        // right now - even a done one, mid-revise), active (the
-        // position, idle or parked), pending.
-        const state: PhaseState = stage.name === draftingStage
-            ? "running"
-            : done ? "done" : active ? "active" : "pending";
-
-        return {
-            id: stage.name,
-            label,
-            state,
-            ...(waitingStages.has(stage.name) ? { waiting: true } : {}),
-            title: stage.artifact ?? `${label} - execution phase`
-        };
-    });
-
-
     /**
      * What is wrong with the spec as a whole, above the tabs. Only a
      * definition that resolved no artifacts, so far - what the spec is
@@ -399,5 +370,5 @@ export function useDocRenderers(p: { ctx: Parameters<typeof useDocParts>[0] }) {
         );
     };
 
-    return { page, specStages, requestDocument, saveDocument, gate, decide, isRunning, startPhase, startTasks, runCommand, runningCommands, stopCommand, runWorkflow, workflows, queuedTasks, markDone, openFile, stopPhase, stopAfterCurrent, setStopAfterCurrent, nextSessionIn, position, executionLens, artifact, busy, draftingStage, promptPath, followNext, shownTab, editing, setEditing, diffing, setDiffing, typeStep, setTypeStep, typeScale, blockEdit, outlineOpen, setOutlineOpen, closedIn, toggleOutlineItem, notesOpen, setNotesOpen, full, setFull, draft, dirty, promptEditing, setPromptEditing, promptDirty, meta, openNotes, changedBlocks, planStage, planLabel, setLaunched, chatFor, isWorking, waves, implementing, yourTurn, runningWave, waveRowOf, openWork, nextUp, nextStep, showChat, boundary, gateApproves, blockedWork, toggleTask, handed, tillFace, askTill, outOfOrder, savePrompt, discardPrompt, promptOutline, promptSection, promptOutlineBodyRef, goToPromptLine, discardDraft, renderers, renderRevision, detailComponents, markdownComponents, railsAllowed, outlineRail, notesRail, items, card, currentLabel, nameOf };
+    return { specStages, requestDocument, saveDocument, gate, decide, isRunning, startPhase, startTasks, runCommand, runningCommands, stopCommand, runWorkflow, workflows, queuedTasks, markDone, openFile, stopPhase, stopAfterCurrent, setStopAfterCurrent, nextSessionIn, position, executionLens, artifact, busy, draftingStage, promptPath, followNext, shownTab, editing, setEditing, diffing, setDiffing, typeStep, setTypeStep, typeScale, blockEdit, outlineOpen, setOutlineOpen, closedIn, toggleOutlineItem, notesOpen, setNotesOpen, full, setFull, draft, dirty, promptEditing, setPromptEditing, promptDirty, meta, openNotes, changedBlocks, planStage, planLabel, setLaunched, chatFor, isWorking, waves, implementing, yourTurn, runningWave, waveRowOf, openWork, nextUp, nextStep, showChat, boundary, gateApproves, blockedWork, toggleTask, handed, tillFace, askTill, outOfOrder, savePrompt, discardPrompt, promptOutline, promptSection, promptOutlineBodyRef, goToPromptLine, discardDraft, renderers, renderRevision, detailComponents, markdownComponents, outlineRail, notesRail, card, currentLabel, nameOf };
 }

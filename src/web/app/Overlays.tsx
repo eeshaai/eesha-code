@@ -9,7 +9,7 @@ import { PromptDialog, ReviewDialog, ShortcutsDialog, Toasts } from "../Dialogs"
 import FindFileDialog from "../FindFileDialog";
 import FolderPicker from "../FolderPicker";
 import NewSpecDialog from "../NewSpecDialog";
-import { goTo, workspaceAddress } from "../pageRoute";
+import { chatAddress, goTo, workspaceAddress } from "../pageRoute";
 import SearchDialog from "../SearchDialog";
 import { isMac, shortcutList } from "../shortcuts";
 import UpdateDialog from "../UpdateDialog";
@@ -161,7 +161,12 @@ export function Overlays() {
                         place={newSpecIn.folder ? { ...specPlace, folder: newSpecIn.folder } : specPlace}
                         text={newSpecIn.text}
                         onClose={() => setNewSpecIn(undefined)}
-                        onMade={name => goTo(workspaceAddress(specPlace.key, { spec: name, ...(newSpecIn.folder ? { folder: newSpecIn.folder } : {}) }))}
+                        onMade={(name, first) => {
+
+                            const at = { spec: name, ...(newSpecIn.folder ? { folder: newSpecIn.folder } : {}) };
+
+                            goTo(first ? chatAddress(first, at) : workspaceAddress(specPlace.key, at));
+                        }}
                         onChat={(folder, text, workspace) => { setNewSpecIn(undefined); void newChat(folder, text, undefined, workspace); }}
                         onCopyStyle={() => { setNewSpecIn(undefined); setCopyStyleOpen(true); }}
                         onWriteStyle={() => { setNewSpecIn(undefined); setWriteStyleOpen(true); }} />

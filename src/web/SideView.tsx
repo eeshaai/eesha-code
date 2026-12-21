@@ -1,6 +1,6 @@
 import React from "react";
 
-import { PanelButton } from "../view/ui";
+import { LibraryMenu, type MenuEntry, PanelButton } from "../view/ui";
 
 /*
  * One view of the panel on the left (see sideState.ts): Sessions, Specs,
@@ -22,7 +22,10 @@ export interface SideViewAction {
 
     title?: string;
 
-    onClick(): void;
+    onClick?(): void;
+
+    /** In place of `onClick`: the button opens this menu. */
+    menu?: MenuEntry[];
 }
 
 export interface SideViewProps {
@@ -39,9 +42,14 @@ export interface SideViewProps {
     actions?: readonly SideViewAction[];
 
     children?: React.ReactNode;
+
+    /** The body, which scrolls. */
+    bodyRef?: React.Ref<HTMLDivElement>;
+
+    onScroll?: React.UIEventHandler<HTMLDivElement>;
 }
 
-export default function SideView({ name, title, fact, actions, children }: SideViewProps) {
+export default function SideView({ name, title, fact, actions, children, bodyRef, onScroll }: SideViewProps) {
 
     return (
         <section className={`eesha-view eesha-view--${name}`} aria-label={title}>
@@ -49,9 +57,11 @@ export default function SideView({ name, title, fact, actions, children }: SideV
                 <span className="eesha-view__title">{title}</span>
                 {fact ? <span className="eesha-view__fact">{fact}</span> : null}
                 <span className="eesha-view__space" />
-                {actions?.map(action => <PanelButton key={action.label} icon={action.icon} label={action.label} title={action.title} onClick={action.onClick} />)}
+                {actions?.map(({ icon, label, title: tip, onClick, menu }) => menu
+                    ? <LibraryMenu key={label} ariaLabel={label} placement="bottom" items={menu} trigger={<PanelButton icon={icon} label={label} title={tip} onClick={() => undefined} />} />
+                    : <PanelButton key={label} icon={icon} label={label} title={tip} onClick={() => onClick?.()} />)}
             </div>
-            <div className="eesha-view__body">{children}</div>
+            <div className="eesha-view__body" ref={bodyRef} onScroll={onScroll}>{children}</div>
         </section>
     );
 }

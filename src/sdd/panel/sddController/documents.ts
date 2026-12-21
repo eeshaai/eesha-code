@@ -229,11 +229,7 @@ export async function refreshDocument(controller: SddController, stageId: string
 
     const file = path.join(found.spec.folder, artifact);
 
-    post(controller, {
-        type: "document",
-        path: file,
-        content: fs.existsSync(file) ? fs.readFileSync(file, "utf8") : ""
-    });
+    serve(controller, file, fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "");
 }
 
 /**

@@ -188,7 +188,7 @@ describe("a workspace's specs", () => {
 
     it("lists nothing in an empty SDD folder, with no note - the panel says so itself", async () => {
 
-        expect(await specs.list(placeOf(workspace))).toEqual({ specs: [], notes: [], sort: "alpha" });
+        expect(await specs.list(placeOf(workspace))).toEqual({ specs: [], notes: [], sort: "recent" });
     });
 
     it("offers the built-in style's kinds, the four sources, and no taken names", async () => {
@@ -289,7 +289,7 @@ describe("New spec", () => {
         expect((await specs.offers(placeOf(workspace))).native[1]!.problem).toBeUndefined();
     });
 
-    it("makes a Kiro spec with no document, and starts Requirements with the description when the spec opens", async () => {
+    it("makes a Kiro spec with no document, and starts Requirements with the description right after", async () => {
 
         const key = workspaceKey(workspace);
 
@@ -307,7 +307,7 @@ describe("New spec", () => {
             .toEqual({ specId: expect.stringMatching(/^[0-9a-f-]{36}$/), workflowType: "requirements-first", specType: "feature" });
         expect((await specs.list(placeOf(workspace))).specs.map(one => [one.name, one.phase])).toEqual([["rate-limits", "requirements"]]);
 
-        expect(await specs.open("tab-1", placeOf(workspace), "rate-limits")).toEqual({ ok: true });
+        expect(await specs.startFirst(placeOf(workspace), "rate-limits")).toEqual({ chatId: expect.any(String) });
 
         // The phase starts after the spec is read from disk, which takes
         // more than the default second when the whole suite runs at once.
@@ -347,6 +347,7 @@ describe("New spec", () => {
         const folder = path.join(main, ".kiro", "specs", "again");
         const start = (note?: string) => specs.receive("tab-1", { type: "run", stageId: "quick-spec", ...(note ? { note } : {}) } as never);
 
+        await specs.startFirst(placeOf(workspace), "again");
         await specs.open("tab-1", placeOf(workspace), "again");
         expect(await started()).toContain("\n\nLimit logins.");
         await failed();
@@ -378,7 +379,7 @@ describe("New spec", () => {
 
         expect((await specs.list(placeOf(workspace))).specs.map(one => [one.name, one.phase])).toEqual([["wrong-total", "bugfix"]]);
 
-        expect(await specs.open("tab-1", placeOf(workspace), "wrong-total")).toEqual({ ok: true });
+        expect(await specs.startFirst(placeOf(workspace), "wrong-total")).toEqual({ chatId: expect.any(String) });
 
         await vi.waitFor(() => expect(phase.input).toBeDefined(), { timeout: 10_000 });
 
@@ -403,7 +404,7 @@ describe("New spec", () => {
         expect(JSON.parse(fs.readFileSync(path.join(main, ".kiro", "specs", name, ".config.kiro"), "utf8")))
             .toMatchObject({ workflowType, specType: "feature" });
 
-        expect(await specs.open("tab-1", placeOf(workspace), name)).toEqual({ ok: true });
+        expect(await specs.startFirst(placeOf(workspace), name)).toEqual({ chatId: expect.any(String) });
 
         await vi.waitFor(() => expect(phase.input).toBeDefined(), { timeout: 10_000 });
 
@@ -438,9 +439,32 @@ describe("New spec", () => {
     });
 });
 
+describe("the spec a Markdown file belongs to", () => {
+
+    it("names the spec and the stage that writes the file, and nothing for any other file", async () => {
+
+        const key = workspaceKey(workspace);
+
+        expect(await specs.create({ workspace: key, ...await firstType(), source: "manual", name: "mask-secrets", text: "Mask secrets in the logs." })).toEqual({ name: "mask-secrets" });
+
+        const idea = findFile(main, path.join("mask-secrets", "idea.md"))!;
+
+        expect(await specs.specOfFile(key, idea)).toMatchObject({ spec: "mask-secrets" });
+        expect((await specs.specOfFile(key, idea)).phase).toBeTruthy();
+
+        // A stage's file that is not written yet still belongs to its stage.
+        const requirements = path.join(path.dirname(idea), "requirements.md");
+
+        expect(await specs.specOfFile(key, requirements)).toEqual({ spec: "mask-secrets", phase: "requirements" });
+
+        expect(await specs.specOfFile(key, path.join(main, "README.md"))).toEqual({});
+        expect(await specs.specOfFile("no-such-workspace", idea)).toEqual({});
+    });
+});
+
 describe("the order of the list, and Clear spec history", () => {
 
-    it("lists A to Z, or most recently changed first once the workspace asks, keeps that, and tells every tab", async () => {
+    it("lists most recently changed first, or A to Z once the workspace asks, keeps that, and tells every tab", async () => {
 
         const type = await firstType();
 
@@ -456,17 +480,17 @@ describe("the order of the list, and Clear spec history", () => {
 
         const names = async () => (await specs.list(placeOf(workspace))).specs.map(row => row.name);
 
-        expect(await names()).toEqual(["alpha-spec", "zeta-spec"]);
-
-        sent.length = 0;
-        await specs.setSort(placeOf(workspace), "recent");
-
-        expect(sent).toContainEqual({ message: { type: "eesha.specsChanged" } });
-        expect((await specs.list(placeOf(workspace))).sort).toBe("recent");
         expect(await names()).toEqual(["zeta-spec", "alpha-spec"]);
 
+        sent.length = 0;
+        await specs.setSort(placeOf(workspace), "alpha");
+
+        expect(sent).toContainEqual({ message: { type: "eesha.specsChanged" } });
+        expect((await specs.list(placeOf(workspace))).sort).toBe("alpha");
+        expect(await names()).toEqual(["alpha-spec", "zeta-spec"]);
+
         // Kept per workspace, under the name the Specs view uses.
-        expect(server.store.get(sddStorePrefix(workspaceKey(workspace)) + "specSort")).toBe("recent");
+        expect(server.store.get(sddStorePrefix(workspaceKey(workspace)) + "specSort")).toBe("alpha");
     });
 
     it("throws away the main folder's spec history and says how many files went", () => {
@@ -1040,6 +1064,29 @@ describe("specs of workspaces that share a main folder - one per work item", () 
 
 describe("the Spec explorer", () => {
 
+    it("lists the specs somebody else made in an added folder, also when that folder has a workspace of its own", async () => {
+
+        const other = temporaryFolder();
+        const both: Workspace = { id: "two-folders", name: "Two folders", folders: [main, other], created: 3 };
+
+        await saveWorkspace(server.store, both);
+
+        const made = await specs.create({ workspace: workspaceKey(both), folder: other, ...await firstType(), source: "manual", name: "export", text: "Export to CSV." });
+
+        expect(made).toEqual({ name: "export" });
+
+        const listed = async () => (await specs.explorer(placeOf(both))).folders[1]!.specs.map(one => [one.name, one.elsewhere]);
+
+        // As if a teammate made it: no workspace is noted for it.
+        await server.store.update("eesha.specWorkspaces", undefined);
+
+        expect(await listed()).toEqual([["export", undefined]]);
+
+        await saveWorkspace(server.store, { name: "Other", folders: [other], created: 4 });
+
+        expect(await listed()).toEqual([["export", undefined]]);
+    });
+
     it("lists every folder of the workspace, each spec's kind, where it is kept, and its phases", async () => {
 
         const other = temporaryFolder();
@@ -1056,6 +1103,8 @@ describe("the Spec explorer", () => {
         // A spec in the second folder: New spec on that folder.
         expect(await specs.create({ workspace: key, folder: other, ...type, source: "manual", name: "export", text: "Export to CSV." })).toEqual({ name: "export" });
 
+        await specs.setSort(placeOf(both), "alpha");
+
         const view = await specs.explorer(placeOf(both));
 
         expect(view.folders.map(one => [one.folder, one.main])).toEqual([[main, true], [other, false]]);
@@ -1071,7 +1120,7 @@ describe("the Spec explorer", () => {
 
         const login = first!.specs[0]!;
 
-        expect(login.phases[0]).toEqual({ id: "idea", label: login.phases[0]!.label, status: "done", chatless: true });
+        expect(login.phases[0]).toEqual({ id: "idea", label: login.phases[0]!.label, status: "done", chatless: true, file: "idea.md", written: true });
         expect(login.phases.find(one => one.status === "next")?.id).toBe("requirements");
 
         const kiro = first!.specs[1]!;
