@@ -3,7 +3,8 @@ name: CI
 # Runs on every pull request and on every push to master:
 #   check   Linux: type check, build dist/ once, and check the built command.
 #           Hands dist/ to the browser tests and to the release workflow.
-#   unit    unit tests on Windows and Linux, the same steps on both.
+#   unit    unit tests on Windows and Linux, the same steps on both. The
+#           plugin sandbox tests use the dist/ that the check job built.
 #   e2e     browser tests on Linux, split into two parts that run at the
 #           same time. They test the dist/ that the check job built.
 #
@@ -70,6 +71,7 @@ jobs:
   unit:
 
     name: Unit tests (${{ matrix.os }})
+    needs: check
     runs-on: ${{ matrix.os }}
 
     strategy:
@@ -84,11 +86,17 @@ jobs:
 
       - uses: actions/checkout@v5
 
-      # The unit tests run the source, not dist/, so nothing is built here.
       - uses: ./.github/actions/setup
         with:
           ui-lib-key: ${{ secrets.UI_LIB_DEPLOY_KEY }}
           build: 'false'
+
+      # The plugin sandbox tests run the real built worker, dist/pluginWorker.js.
+      - name: The dist/ the check job built
+        uses: actions/download-artifact@v5
+        with:
+          name: dist
+          path: dist
 
       # GitHub's Windows machines give the temp folder as a short path
       # (C:\Users\RUNNER~1\...), but git answers with the long one, so tests
