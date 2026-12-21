@@ -27,7 +27,7 @@ import { profilePath } from "../../../loader/profilePaths";
  */
 
 /** The SDK version this build was tested with. A test keeps it equal to package-lock.json's. */
-export const CLAUDE_SDK_VERSION = "0.3.341";
+export const CLAUDE_SDK_VERSION = "0.3.353";
 
 const PACKAGE = "@anthropic-ai/claude-agent-sdk";
 
