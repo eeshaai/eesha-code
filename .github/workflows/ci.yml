@@ -1,65 +1,38 @@
 name: CI
 
-# Three jobs at the same time:
-#   windows  type check and unit tests
-#   linux    unit tests and browser tests, and makes the npm package
-#   macos    browser tests; a failure here does not stop a release
-# A push only runs these. A release is started by hand, on master: in GitHub,
-# Actions > CI > Run workflow, with "Publish to npm" ticked, or
-#   gh workflow run CI --ref master -f release=true
-# It runs the three jobs, then publishes the next minor version to npm.
+# Runs on every pull request and on every push to master:
+#   check   Linux: type check, build dist/ once, and check the built command.
+#           Hands dist/ to the browser tests and to the release workflow.
+#   unit    unit tests on Windows and Linux, the same steps on both.
+#   e2e     browser tests on Linux, split into two parts that run at the
+#           same time. They test the dist/ that the check job built.
+#
+# Browser tests on Windows and macOS run once a night: nightly.yml.
+# Publishing to npm is in release.yml. It publishes only a master commit
+# whose CI run here passed, and it publishes the dist/ this run built.
 
 on:
+  # Every master commit gets a run, also one that changes only .md files,
+  # so that any master commit can be released.
   push:
     branches: [master]
-    paths-ignore:
-      - '**/*.md'
   pull_request:
     paths-ignore:
       - '**/*.md'
   workflow_dispatch:
-    inputs:
-      release:
-        description: Publish to npm as the next minor version (only on master)
-        type: boolean
-        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  # A release has its own group, so a push made meanwhile cannot take its place.
-  group: ci-${{ github.ref }}${{ inputs.release && '-release' || '' }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
 
-  windows:
+  check:
 
-    runs-on: windows-latest
-
-    steps:
-
-      - uses: actions/checkout@v5
-
-      - uses: ./.github/actions/setup
-        with:
-          ui-lib-key: ${{ secrets.UI_LIB_DEPLOY_KEY }}
-
-      - name: Type check
-        run: npm run typecheck
-
-      - name: Unit tests
-        # GitHub's Windows machines give the temp folder as a short path
-        # (C:\Users\RUNNER~1\...), but git answers with the long one, so tests
-        # that compare paths fail. This folder has only one form.
-        env:
-          TEMP: ${{ runner.temp }}
-          TMP: ${{ runner.temp }}
-        run: npx vitest run
-
-  linux:
-
+    name: Type check and build
     runs-on: ubuntu-latest
 
     steps:
@@ -69,9 +42,10 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           ui-lib-key: ${{ secrets.UI_LIB_DEPLOY_KEY }}
+          build: 'true'
 
-      - name: Unit tests
-        run: npx vitest run
+      - name: Type check
+        run: npm run typecheck
 
       # The built package downloads Claude's Agent SDK from npm on first use.
       - name: The Claude Agent SDK downloads and loads
@@ -79,62 +53,66 @@ jobs:
 
       # Node prints a warning the first time SQLite is loaded; the command hides it.
       - name: The command prints no warning
-        shell: bash
         run: |
           node dist/cli.js --version 2> warnings.txt
           if [ -s warnings.txt ]; then cat warnings.txt; exit 1; fi
 
-      - name: Browser for the browser tests
-        run: npx playwright install --with-deps chromium
-
-      - name: Browser tests
-        run: npx playwright test
-
-      - name: Keep the test results
-        if: failure()
+      # release.yml publishes this dist/ for a master commit, so a master
+      # run keeps it longer.
+      - name: Keep dist/ for the other jobs
         uses: actions/upload-artifact@v5
         with:
-          name: test-results-linux
-          path: test-results/
-          retention-days: 7
-          if-no-files-found: ignore
-
-      # The next version is the one on npm with the minor number plus 1
-      # (3.9.0 -> 3.10.0). To choose another one, such as 4.0.0, put it in
-      # package.json: a version higher than npm's is used as it is.
-      - name: Make the npm package
-        if: inputs.release && github.ref == 'refs/heads/master'
-        shell: bash
-        run: |
-          published=$(npm view @eeshaai/code version)
-          next=$(node -e '
-            const own = require("./package.json").version;
-            const a = own.split(".").map(Number);
-            const b = process.argv[1].split(".").map(Number);
-            if ([...a, ...b].some(Number.isNaN) || a.length !== 3 || b.length !== 3)
-              throw new Error("Cannot read the versions " + own + " and " + process.argv[1]);
-            const higher = (a[0] - b[0] || a[1] - b[1] || a[2] - b[2]) > 0;
-            console.log(higher ? own : b[0] + "." + (b[1] + 1) + ".0");
-          ' "$published")
-          echo "npm has $published, this release is $next"
-          npm version "$next" --no-git-tag-version --allow-same-version
-          mkdir package
-          npm pack --pack-destination package
-
-      - name: Hand the package to the release job
-        if: inputs.release && github.ref == 'refs/heads/master'
-        uses: actions/upload-artifact@v5
-        with:
-          name: npm-package
-          path: package/*.tgz
+          name: dist
+          path: dist/
+          retention-days: ${{ github.event_name == 'pull_request' && 3 || 30 }}
           if-no-files-found: error
 
-  # A failure here does not stop a release. To make it stop one, remove
-  # continue-on-error and add macos to the release job's "needs".
-  macos:
+  unit:
 
-    runs-on: macos-latest
-    continue-on-error: true
+    name: Unit tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # macOS is not here yet: about 60 unit tests fail there (the plugin
+        # loader and sandbox, symlinked temp folders, the POSIX shell runs).
+        # Add macos-latest here once they pass.
+        os: [windows-latest, ubuntu-latest]
+
+    steps:
+
+      - uses: actions/checkout@v5
+
+      # The unit tests run the source, not dist/, so nothing is built here.
+      - uses: ./.github/actions/setup
+        with:
+          ui-lib-key: ${{ secrets.UI_LIB_DEPLOY_KEY }}
+          build: 'false'
+
+      # GitHub's Windows machines give the temp folder as a short path
+      # (C:\Users\RUNNER~1\...), but git answers with the long one, so tests
+      # that compare paths fail. This folder has only one form.
+      - name: A temp folder with one path form
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          echo "TEMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "TMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
+
+      - name: Unit tests
+        run: npm test
+
+  e2e:
+
+    name: Browser tests (Linux, part ${{ matrix.shard }} of 2)
+    needs: check
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
 
     steps:
 
@@ -143,88 +121,25 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           ui-lib-key: ${{ secrets.UI_LIB_DEPLOY_KEY }}
+          build: 'false'
 
-      # The unit tests do not run here yet: about 60 of them fail on macOS
-      # (the plugin loader and sandbox, symlinked temp folders, the POSIX shell runs).
+      - name: The dist/ the check job built
+        uses: actions/download-artifact@v5
+        with:
+          name: dist
+          path: dist
 
-      - name: Browser for the browser tests
-        run: npx playwright install --with-deps chromium
+      - uses: ./.github/actions/playwright
 
+      # npm run test:e2e would build again, so Playwright is called directly.
       - name: Browser tests
-        run: npx playwright test
+        run: npx playwright test --shard=${{ matrix.shard }}/2
 
       - name: Keep the test results
         if: failure()
         uses: actions/upload-artifact@v5
         with:
-          name: test-results-macos
+          name: test-results-linux-${{ matrix.shard }}
           path: test-results/
           retention-days: 7
           if-no-files-found: ignore
-
-  # Publishes the package the linux job made. It does not wait for macOS.
-  # npm trusts this workflow file by its name (Trusted publishing, in the
-  # package's settings on npmjs.com), so there is no npm token and no one-time
-  # code. Renaming ci.yml breaks that. This job installs nothing, so no other
-  # package's code runs while it may publish.
-  release:
-
-    needs: [windows, linux]
-    if: inputs.release && github.ref == 'refs/heads/master'
-    runs-on: ubuntu-latest
-
-    # GitHub lets only master use this environment, and npm accepts a release
-    # only from it, so a changed ci.yml on another branch cannot publish.
-    environment: npm
-
-    permissions:
-      id-token: write   # proves to npm which workflow this is
-      contents: write   # adds the git tag
-
-    steps:
-
-      - uses: actions/setup-node@v5
-        with:
-          node-version: '24'
-          registry-url: 'https://registry.npmjs.org'
-
-      - uses: actions/download-artifact@v5
-        with:
-          name: npm-package
-
-      # A re-run after npm already took the version only adds what is missing:
-      # the tag, then the GitHub release.
-      - name: Publish to npm and tag the commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          file=$(ls ./*.tgz)
-          version=$(tar -xOf "$file" package/package.json | jq -r .version)
-          if [ -n "$(npm view "@eeshaai/code@$version" version 2>/dev/null)" ]; then
-            echo "$version is already on npm"
-          else
-            npm publish "$file"
-          fi
-          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" > /dev/null 2>&1; then
-            echo "The tag v$version is already there"
-          else
-            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$version" -f sha="$GITHUB_SHA"
-          fi
-
-      # When docs/releases/<version>.md exists on the released commit, its
-      # text becomes the GitHub release for the tag. A re-run skips it when
-      # the release is already there.
-      - name: GitHub release from the release notes
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          file=$(ls ./*.tgz)
-          version=$(tar -xOf "$file" package/package.json | jq -r .version)
-          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$version" > /dev/null 2>&1; then
-            echo "The GitHub release v$version is already there"
-          elif gh api "repos/$GITHUB_REPOSITORY/contents/docs/releases/$version.md?ref=$GITHUB_SHA" \
-               -H "Accept: application/vnd.github.raw" > notes.md 2> /dev/null; then
-            gh api "repos/$GITHUB_REPOSITORY/releases" -f tag_name="v$version" -f name="Eesha Code $version" -F body=@notes.md
-          else
-            echo "No docs/releases/$version.md, so no GitHub release"
-          fi

@@ -1,0 +1,71 @@
+name: Nightly browser tests
+
+# Browser tests on Windows and macOS, once a night. They do not block a pull
+# request or a release. A failure shows as a red run under Actions, and GitHub
+# emails about it. Linux browser tests run on every pull request in ci.yml.
+#
+# It also runs on a pull request that changes this file or the setup steps,
+# so a change to them is tried before it is merged. To run it by hand:
+# Actions > Nightly browser tests > Run workflow.
+
+on:
+  schedule:
+    - cron: '30 20 * * *'   # 20:30 UTC, 02:00 in India
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/nightly.yml
+      - .github/actions/**
+      - .node-version
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+
+  browser:
+
+    name: Browser tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+
+    steps:
+
+      - uses: actions/checkout@v5
+
+      # Built here on each system, so the build itself is also tried on
+      # Windows and macOS.
+      - uses: ./.github/actions/setup
+        with:
+          ui-lib-key: ${{ secrets.UI_LIB_DEPLOY_KEY }}
+          build: 'true'
+
+      # The same short-path problem as in ci.yml's unit tests.
+      - name: A temp folder with one path form
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          echo "TEMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "TMP=$RUNNER_TEMP" >> "$GITHUB_ENV"
+
+      - uses: ./.github/actions/playwright
+
+      - name: Browser tests
+        run: npx playwright test
+
+      - name: Keep the test results
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: test-results-${{ runner.os }}
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore

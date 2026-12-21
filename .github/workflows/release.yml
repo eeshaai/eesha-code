@@ -1,0 +1,165 @@
+name: Release
+
+# Publishes @eeshaai/code to npm as the next version, from master, by hand:
+# in GitHub, Actions > Release > Run workflow (branch master), or
+#   gh workflow run release.yml --ref master
+#
+#   package  waits for this commit's CI run (ci.yml) and stops unless it
+#            passed, then makes the npm package from the dist/ that run built.
+#            Nothing is built again. The version is the one on npm with the
+#            minor number plus 1; see .github/scripts/next-version.js.
+#   publish  publishes it, tags the commit and makes the GitHub release.
+#
+# On a pull request that changes this file or its scripts, only the package
+# job runs, as a trial, so that a change here is tried before it is merged.
+#
+# npm trusts this workflow file by its name (Trusted publishing, in the
+# package's settings on npmjs.com), so there is no npm token and no one-time
+# code. Renaming release.yml breaks that.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - .github/scripts/ci-run.js
+      - .github/scripts/next-version.js
+      - .node-version
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+
+  package:
+
+    name: Make the npm package
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      actions: read   # finds the CI run and downloads its dist/
+
+    outputs:
+      node: ${{ steps.node.outputs.version }}
+
+    steps:
+
+      - name: Only from master
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/master'
+        run: |
+          echo "::error::A release can only be made from master. This run is on ${GITHUB_REF}."
+          exit 1
+
+      - uses: actions/checkout@v5
+
+      - name: Node version
+        id: node
+        run: echo "version=$(cat .node-version)" >> "$GITHUB_OUTPUT"
+
+      # Nothing is installed here: npm view, npm version and npm pack need no packages.
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+
+      - name: Wait for this commit's CI run to pass
+        id: ci
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          EVENTS: ${{ github.event_name == 'pull_request' && 'pull_request' || 'push,workflow_dispatch' }}
+        run: node .github/scripts/ci-run.js
+
+      - name: The dist/ that CI built and tested
+        uses: actions/download-artifact@v5
+        with:
+          name: dist
+          path: dist
+          run-id: ${{ steps.ci.outputs.run-id }}
+          github-token: ${{ github.token }}
+
+      # --ignore-scripts: npm pack would otherwise build dist/ again (prepack).
+      - name: Make the npm package
+        run: |
+          next=$(node .github/scripts/next-version.js)
+          npm version "$next" --no-git-tag-version --allow-same-version --ignore-scripts
+          mkdir package
+          npm pack --ignore-scripts --pack-destination package
+          tar -tzf package/*.tgz
+
+      - name: Hand the package to the publish job
+        uses: actions/upload-artifact@v5
+        with:
+          name: npm-package
+          path: package/*.tgz
+          retention-days: ${{ github.event_name == 'pull_request' && 3 || 30 }}
+          if-no-files-found: error
+
+  # This job installs nothing and runs none of the repository's code, so no
+  # other package's code runs while it may publish.
+  publish:
+
+    name: Publish to npm
+    needs: package
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+
+    # GitHub lets only master use this environment, and npm accepts a release
+    # only from it, so a changed release.yml on another branch cannot publish.
+    environment: npm
+
+    permissions:
+      id-token: write   # proves to npm which workflow this is
+      contents: write   # adds the git tag and the GitHub release
+
+    steps:
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ needs.package.outputs.node }}
+          registry-url: 'https://registry.npmjs.org'
+
+      - uses: actions/download-artifact@v5
+        with:
+          name: npm-package
+
+      # A re-run after npm already took the version only adds what is missing:
+      # the tag, then the GitHub release.
+      - name: Publish to npm and tag the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          file=$(ls ./*.tgz)
+          version=$(tar -xOf "$file" package/package.json | jq -r .version)
+          if [ -n "$(npm view "@eeshaai/code@$version" version 2>/dev/null)" ]; then
+            echo "$version is already on npm"
+          else
+            npm publish "$file"
+          fi
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" > /dev/null 2>&1; then
+            echo "The tag v$version is already there"
+          else
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$version" -f sha="$GITHUB_SHA"
+          fi
+
+      # When docs/releases/<version>.md exists on the released commit, its
+      # text becomes the GitHub release for the tag. A re-run skips it when
+      # the release is already there.
+      - name: GitHub release from the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          file=$(ls ./*.tgz)
+          version=$(tar -xOf "$file" package/package.json | jq -r .version)
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$version" > /dev/null 2>&1; then
+            echo "The GitHub release v$version is already there"
+          elif gh api "repos/$GITHUB_REPOSITORY/contents/docs/releases/$version.md?ref=$GITHUB_SHA" \
+               -H "Accept: application/vnd.github.raw" > notes.md 2> /dev/null; then
+            gh api "repos/$GITHUB_REPOSITORY/releases" -f tag_name="v$version" -f name="Eesha Code $version" -F body=@notes.md
+          else
+            echo "No docs/releases/$version.md, so no GitHub release"
+          fi
