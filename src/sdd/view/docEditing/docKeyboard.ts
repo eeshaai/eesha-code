@@ -1,12 +1,15 @@
-import { useEffect } from "react";
+import { useContext, useEffect } from "react";
 import { indent, link, wrap } from "../mdKeys";
 import { fieldOf, applyToField } from "../runViewHelpers";
+import { SpecPageContext } from "../specPage";
 import type { useBlockEditing } from "./blockEditing";
 
 /** The Doc tab's keyboard, in one place. */
 export function useDocKeyboard(p: Pick<ReturnType<typeof useBlockEditing>, "editorRef" | "blockRef" | "promptEditorRef" | "shownTab" | "promptPath" | "promptClosing" | "setPromptClosing" | "savePrompt" | "promptDirty" | "setPromptEditing" | "artifact" | "closing" | "setClosing" | "saveNow" | "dirty" | "blockEdit" | "setEditing" | "pinned" | "setPinned" | "setFull" | "marks" | "openBlock" | "stepPin" | "fileLines" | "promptDraft">) {
 
     const { editorRef, blockRef, promptEditorRef, shownTab, promptPath, promptClosing, setPromptClosing, savePrompt, promptDirty, setPromptEditing, artifact, closing, setClosing, saveNow, dirty, blockEdit, setEditing, pinned, setPinned, setFull, marks, openBlock, stepPin, fileLines, promptDraft } = p;
+
+    const { away } = useContext(SpecPageContext);
 
     /**
      * The Doc tab's keyboard, in one place.
@@ -37,6 +40,10 @@ export function useDocKeyboard(p: Pick<ReturnType<typeof useBlockEditing>, "edit
      * swallowing it here would leave the reader unable to close one.
      */
     useEffect(() => {
+
+        // Hidden behind the file or a diff: the keys are not for this document.
+        if (away)
+            return;
 
         const onKey = (event: KeyboardEvent) => {
 
@@ -366,7 +373,7 @@ export function useDocKeyboard(p: Pick<ReturnType<typeof useBlockEditing>, "edit
         // also covers every keystroke typed into the editor.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [marks, pinned, fileLines, shownTab, artifact, dirty, blockEdit, closing,
-        promptPath, promptDraft, promptDirty, promptClosing]);
+        promptPath, promptDraft, promptDirty, promptClosing, away]);
 
     return {  };
 }

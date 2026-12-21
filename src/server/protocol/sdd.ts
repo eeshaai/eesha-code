@@ -73,6 +73,9 @@ export interface SpecPhaseView {
     /** The file it writes - `design.md`. The implementation writes none: the plan it works from, once that is written. */
     file?: string;
 
+    /** The full path of `file`. Only in `API.sddWidget`'s answer: the spec's tab shows it in its top bar. */
+    path?: string;
+
     /** Its file is there and not empty. Never on the implementation. */
     written?: true;
 

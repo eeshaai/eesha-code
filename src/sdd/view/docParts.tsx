@@ -49,9 +49,9 @@ export function useDocParts(ctx: RunState & ImplementState & DocEditing) {
         blockedWork, nextStep, startTasks, handed, setLaunched, nextUp, planLabel, openFile, shownTab, executionLens, meta, outlineOpen,
         setOutlineOpen
     });
-    const { docTools, docInfo, promptTools, promptOutlineRail } = useDocTools({
+    const { docHead, docInfo, promptInfo, promptOutlineRail } = useDocTools({
         artifact, editing, changedBlocks, diffing, setDiffing, dirty, setEditing, discardDraft, saveDocument, draft,
-        notesOpen, openNotes, setNotesOpen, outlineToggle, pathLine, promptPath,
+        notesOpen, openNotes, setNotesOpen, outlineToggle, pathLine, metaChip, promptPath,
         promptDirty, promptEditing, setPromptEditing, discardPrompt, savePrompt, outlineOpen, promptOutlineBodyRef, promptOutline,
         promptSection, closedIn, toggleOutlineItem, goToPromptLine
     });
@@ -66,7 +66,7 @@ export function useDocParts(ctx: RunState & ImplementState & DocEditing) {
     return {
         renderers, renderRevision, detailComponents, markdownComponents, outlineRail,
         notesRail, card, currentLabel, nameOf, primary, pathLine,
-        metaChip, outlineToggle, docTools, docInfo, promptTools, promptOutlineRail, 
+        metaChip, outlineToggle, docHead, docInfo, promptInfo, promptOutlineRail, 
         
         taskTree
     } as const;

@@ -99,10 +99,24 @@ test("a Markdown file opens on its Doc view: it is read again when it changes on
     fs.writeFileSync(notes, "# Notes\n\nChanged on disk.\n");
     await expect(doc.getByText("Changed on disk.")).toBeVisible();
 
-    // Edit, then Save writes the file.
-    const tools = page.locator(".sdd-doc__footer-tools");
+    // The Outline button is in the top bar, and shows and hides the outline. No file name or copy button under the document.
+    const tools = page.locator(".ee-editor-view__head");
+    const outline = page.getByRole("complementary", { name: "Outline" });
+
+    // It starts closed in a narrow editor area.
+    await expect(outline).toHaveCount(0);
+    await tools.getByRole("button", { name: "Outline", exact: true }).click();
+    await expect(outline).toBeVisible();
+    await tools.getByRole("button", { name: "Outline", exact: true }).click();
+    await expect(outline).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Copy full path" })).toHaveCount(0);
+    await expect(page.locator(".phase-panel__footer")).toHaveCount(0);
+    await page.screenshot({ path: test.info().outputPath("doc-view.png") });
+
+    // Edit, beside the File/Doc switch, then Save writes the file.
 
     await tools.getByRole("button", { name: "Edit", exact: true }).click();
+    await page.screenshot({ path: test.info().outputPath("doc-edit.png") });
     await page.locator(".sdd-doc__editor").fill("# Notes\n\nSaved from the Doc view.\n");
     await tools.getByRole("button", { name: "Save", exact: true }).click();
 

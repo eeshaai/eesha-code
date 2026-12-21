@@ -1,14 +1,12 @@
 import ChangesTab from "../ChangesTab";
 import type { EditorTab } from "../editorTabs";
-// Part of page.js, not loaded later: a part loaded later brings its styles
-// in a file of its own, which the page does not load.
-import SddEditor from "../SddEditor";
 import type { TabHelp } from "./shared";
 import { ToolTab } from "./ToolTab";
 import { DesignTab } from "./DesignTab";
 import { FileTab } from "./FileTab";
 import { GitTab } from "./GitTab";
 import { MergeTab } from "./MergeTab";
+import { SpecTab } from "./SpecTab";
 import { TurnTab } from "./TurnTab";
 
 export function TabBody({ tab, help }: { tab: EditorTab; help: TabHelp }) {
@@ -35,7 +33,7 @@ export function TabBody({ tab, help }: { tab: EditorTab; help: TabHelp }) {
 
     // A file of a spec, or a view of one stage. Drawn again each time it comes to the front.
     if (what.kind === "spec")
-        return <SddEditor spec={{ workspace: what.workspace, spec: what.spec, ...(what.folder ? { folder: what.folder } : {}) }} phase={what.phase} view={what.view} controls={help.specControls} onStage={phase => help.onSpecStage(what, phase)} onLog={help.onSpecLog} />;
+        return <SpecTab key={tab.id} what={what} help={help} />;
 
     return <TurnTab tab={tab} diff={what.diff} help={help} />;
 }

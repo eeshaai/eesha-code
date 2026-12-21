@@ -152,12 +152,12 @@ export function useDocHeader(p: Pick<ReturnType<typeof useDocRenderers>, "planSt
                     : null;
 
     /**
-     * The file a tab is about, at the left of the panel's footer.
+     * The prompt's file, at the left of the panel's footer. The document
+     * has none here: its name is on its editor tab.
      *
-     * It is not the first line of the document, where a long URI would take up to three lines above the text. In the footer it is the
-     * file name only; the full location is in the tooltip, since the
-     * two files this is drawn for - a spec document and the prompt that
-     * writes it - are often called the same thing, and the location is
+     * It is not the first line of the prompt, where a long URI would take up to three lines above the text. In the footer it is the
+     * file name only; the full location is in the tooltip, since a
+     * spec document and the prompt that writes it are often called the same thing, and the location is
      * the only part that tells them apart. Clicking opens the real file. The copy
      * button after it puts the full path - the real one, not the URI -
      * on the clipboard.
@@ -202,8 +202,8 @@ export function useDocHeader(p: Pick<ReturnType<typeof useDocRenderers>, "planSt
         : null;
 
     /**
-     * The outline's switch, at the far left of the footer - the column
-     * it opens is on that side of the document. `what` is what the
+     * The outline's switch, at the far left of the file tab's top bar or
+     * of the footer - the column it opens is on that side of the document. `what` is what the
      * headings are of: the document or the prompt.
      */
     const outlineToggle = (what: string) => (

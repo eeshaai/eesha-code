@@ -1,4 +1,5 @@
 import React, { useContext } from "react";
+import { createPortal } from "react-dom";
 import { Button, UiIcon } from "../../../view/ui";
 import { OutlineList, Icon } from "../runViewHelpers";
 import type { useDocRenderers } from "./renderers";
@@ -6,20 +7,16 @@ import type { useDocHeader } from "./header";
 import { SpecPageContext } from "../specPage";
 
 /** The controls of the document and the prompt: the editor, the reading tools and the prompt's outline. */
-export function useDocTools(p: Pick<ReturnType<typeof useDocRenderers>, "artifact" | "editing" | "changedBlocks" | "diffing" | "setDiffing" | "dirty" | "setEditing" | "discardDraft" | "saveDocument" | "draft" | "notesOpen" | "openNotes" | "setNotesOpen" | "promptPath" | "promptDirty" | "promptEditing" | "setPromptEditing" | "discardPrompt" | "savePrompt" | "outlineOpen" | "promptOutlineBodyRef" | "promptOutline" | "promptSection" | "closedIn" | "toggleOutlineItem" | "goToPromptLine"> & Pick<ReturnType<typeof useDocHeader>, "outlineToggle" | "pathLine">) {
+export function useDocTools(p: Pick<ReturnType<typeof useDocRenderers>, "artifact" | "editing" | "changedBlocks" | "diffing" | "setDiffing" | "dirty" | "setEditing" | "discardDraft" | "saveDocument" | "draft" | "notesOpen" | "openNotes" | "setNotesOpen" | "promptPath" | "promptDirty" | "promptEditing" | "setPromptEditing" | "discardPrompt" | "savePrompt" | "outlineOpen" | "promptOutlineBodyRef" | "promptOutline" | "promptSection" | "closedIn" | "toggleOutlineItem" | "goToPromptLine"> & Pick<ReturnType<typeof useDocHeader>, "outlineToggle" | "pathLine" | "metaChip">) {
 
-    /** A plain Markdown file: no review notes. */
-    const { plain } = useContext(SpecPageContext);
+    /** `plain`: a plain Markdown file, no review notes. `head`: the places in the file tab's top bar. */
+    const { plain, head } = useContext(SpecPageContext);
 
-    const { artifact, editing, changedBlocks, diffing, setDiffing, dirty, setEditing, discardDraft, saveDocument, draft, notesOpen, openNotes, setNotesOpen, outlineToggle, pathLine, promptPath, promptDirty, promptEditing, setPromptEditing, discardPrompt, savePrompt, outlineOpen, promptOutlineBodyRef, promptOutline, promptSection, closedIn, toggleOutlineItem, goToPromptLine } = p;
+    const { artifact, editing, changedBlocks, diffing, setDiffing, dirty, setEditing, discardDraft, saveDocument, draft, notesOpen, openNotes, setNotesOpen, outlineToggle, pathLine, metaChip, promptPath, promptDirty, promptEditing, setPromptEditing, discardPrompt, savePrompt, outlineOpen, promptOutlineBodyRef, promptOutline, promptSection, closedIn, toggleOutlineItem, goToPromptLine } = p;
 
     /**
-     * The document's own controls - the editor and the reading tools.
-     *
-     * In the footer's left part while the Doc tab is open, between the
-     * outline's switch and the file name (see `docInfo`): they act on
-     * what that tab is showing, and have no business being on screen
-     * while another tab is open.
+     * The document's reading tools: what changed, and the review notes.
+     * Before Edit, wherever that is.
      */
     const docTools = artifact === undefined ? undefined : (
         <>
@@ -42,6 +39,45 @@ export function useDocTools(p: Pick<ReturnType<typeof useDocRenderers>, "artifac
                 </Button>
             )}
 
+            {/* The review notes. Away while the editor is open - there
+                is nothing to leave a note on. The file is read again by
+                itself when it changes on disk, so there is no Reload. */}
+            {!editing && !plain && (
+                <>
+                    <Button
+                        fill="ghost"
+                        size="icon"
+                        className={"sdd-doc__toggle" + (notesOpen ? " sdd-doc__toggle--on" : "")}
+                        aria-label={openNotes.length
+                            ? "Review notes - " + openNotes.length + " open"
+                            : "Review notes"}
+                        title={openNotes.length
+                            ? openNotes.length + " open review note" + (openNotes.length === 1 ? "" : "s")
+                            : "Review notes - leave one on any block"}
+                        onClick={() => setNotesOpen(open => !open)}>
+                        <Icon name="notes" />
+                        {openNotes.length > 0 && (
+
+                            /* A badge on the icon's corner, not a number
+                               beside it: beside it the number widened the
+                               button and read as a word next to a picture.
+                               Past nine it says "9+" - three digits in a
+                               small circle is a smudge, and the exact
+                               number is in the title and the label. */
+                            <span className="sdd-doc__badge" aria-hidden="true">
+                                {openNotes.length > 9 ? "9+" : openNotes.length}
+                            </span>
+                        )}
+                    </Button>
+
+                </>
+            )}
+        </>
+    );
+
+    /** Edit, then Cancel and Save: beside the File/Doc switch, or in the footer when the tab has no top bar. */
+    const docEdit = artifact === undefined ? undefined : (
+        <>
             {dirty && <span className="sdd-doc__dirty" title="Unsaved changes"><UiIcon name="dot" size="xs" /></span>}
 
             {/* Edit is the way in. It is not a toggle: once the editor
@@ -96,53 +132,24 @@ export function useDocTools(p: Pick<ReturnType<typeof useDocRenderers>, "artifac
                     </Button>
                 </>
             )}
-
-            {/* The review notes. Away while the editor is open - there
-                is nothing to leave a note on. The file is read again by
-                itself when it changes on disk, so there is no Reload. */}
-            {!editing && !plain && (
-                <>
-                    <Button
-                        fill="ghost"
-                        size="icon"
-                        className={"sdd-doc__toggle" + (notesOpen ? " sdd-doc__toggle--on" : "")}
-                        aria-label={openNotes.length
-                            ? "Review notes - " + openNotes.length + " open"
-                            : "Review notes"}
-                        title={openNotes.length
-                            ? openNotes.length + " open review note" + (openNotes.length === 1 ? "" : "s")
-                            : "Review notes - leave one on any block"}
-                        onClick={() => setNotesOpen(open => !open)}>
-                        <Icon name="notes" />
-                        {openNotes.length > 0 && (
-
-                            /* A badge on the icon's corner, not a number
-                               beside it: beside it the number widened the
-                               button and read as a word next to a picture.
-                               Past nine it says "9+" - three digits in a
-                               small circle is a smudge, and the exact
-                               number is in the title and the label. */
-                            <span className="sdd-doc__badge" aria-hidden="true">
-                                {openNotes.length > 9 ? "9+" : openNotes.length}
-                            </span>
-                        )}
-                    </Button>
-
-                </>
-            )}
         </>
     );
 
-    /**
-     * The left part of the footer for a file tab: the outline's switch,
-     * the tab's own controls, then the file name. The right part is
-     * left to the panel's own button.
-     */
-    const docInfo = (what: string, tools: React.ReactNode, path: string) => (
+    /** The document's buttons in the file tab's top bar. Nothing when the tab has none. */
+    const docHead = head && artifact !== undefined
+        ? (
+            <>
+                {head.outline ? createPortal(outlineToggle("document"), head.outline) : null}
+                {head.edit ? createPortal(<>{metaChip}{docTools}{docEdit}</>, head.edit) : null}
+            </>
+        )
+        : undefined;
+
+    /** The footer's left part for the document, only when the tab has no top bar for its buttons. */
+    const docInfo = head ? undefined : (
         <>
-            {outlineToggle(what)}
-            <div className="sdd-doc__footer-tools">{tools}</div>
-            {pathLine(path)}
+            {outlineToggle("document")}
+            <div className="sdd-doc__footer-tools">{docTools}{docEdit}</div>
         </>
     );
 
@@ -195,6 +202,15 @@ export function useDocTools(p: Pick<ReturnType<typeof useDocRenderers>, "artifac
         </>
     );
 
+    /** The left part of the footer for the prompt: the outline's switch, its controls, then the file name. */
+    const promptInfo = promptPath === undefined ? undefined : (
+        <>
+            {outlineToggle("prompt")}
+            <div className="sdd-doc__footer-tools">{promptTools}</div>
+            {pathLine(promptPath)}
+        </>
+    );
+
     /**
      * The prompt's outline, on the left - the document's rail, for the
      * other file this panel can edit.
@@ -224,5 +240,5 @@ export function useDocTools(p: Pick<ReturnType<typeof useDocRenderers>, "artifac
         </aside>
     );
 
-    return { docTools, docInfo, promptTools, promptOutlineRail };
+    return { docHead, docInfo, promptInfo, promptOutlineRail };
 }
