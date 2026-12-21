@@ -16,11 +16,22 @@ export function useFileWatch(paths: readonly string[]): void {
     const key = [...new Set(paths.map(pathKey))].sort().join("\n");
     const latest = useRef(paths);
 
+    /** The server watches something for this page: an empty list is sent only to stop that. */
+    const watching = useRef(false);
+
     latest.current = paths;
 
     useEffect(() => {
 
-        const ask = () => void bridge.request(API.fileWatch, bridge.viewBody({ paths: [...latest.current] })).catch(() => undefined);
+        const ask = (): void => {
+
+            if (!latest.current.length && !watching.current)
+                return;
+
+            watching.current = latest.current.length > 0;
+
+            void bridge.request(API.fileWatch, bridge.viewBody({ paths: [...latest.current] })).catch(() => undefined);
+        };
 
         ask();
 
@@ -35,7 +46,13 @@ export function useFileWatch(paths: readonly string[]): void {
     }, [key]);
 
     // Leaving the page area: nothing is watched for it any more.
-    useEffect(() => () => void bridge.request(API.fileWatch, bridge.viewBody({ paths: [] })).catch(() => undefined), []);
+    useEffect(() => () => {
+
+        if (watching.current)
+            void bridge.request(API.fileWatch, bridge.viewBody({ paths: [] })).catch(() => undefined);
+
+        watching.current = false;
+    }, []);
 }
 
 /** Calls `changed` each time the server says this file changed on disk. */

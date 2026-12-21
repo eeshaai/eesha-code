@@ -132,8 +132,16 @@ export async function fileRoutes(server: EeshaServer, response: http.ServerRespo
             const tab = tabOf(server, body.view);
             const shown = shownFiles(server, body);
 
-            if (!tab || !shown)
-                return sendJson(response, 409, { problem: "This tab shows no session - reload the page." });
+            // Nothing to watch, or the page moved on: whatever was watched for it stops.
+            if (!tab || !shown || !Array.isArray(body.paths) || body.paths.length === 0) {
+
+                tab?.fileWatch?.close();
+
+                if (tab)
+                    tab.fileWatch = undefined;
+
+                return sendJson(response, 200, { ok: true });
+            }
 
             // Only full paths this tab may read. A file opened anyway from outside is not watched.
             const paths = Array.isArray(body.paths) ? body.paths.filter((one): one is string => typeof one === "string" && path.isAbsolute(one)) : [];
