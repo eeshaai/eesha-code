@@ -1,16 +1,27 @@
-name: Set up and build
-description: Fetches the private UI library, installs the packages and builds into dist/.
+name: Set up
+description: Fetches the private UI library, installs the packages and, if asked, builds into dist/.
 
 inputs:
   ui-lib-key:
     description: The private half of ui-lib's read-only deploy key.
     required: true
+  build:
+    description: Build into dist/ ("true" or "false"). Jobs that get dist/ from the check job say "false".
+    required: false
+    default: 'true'
 
 runs:
   using: composite
   steps:
 
     # The private UI library, through its read-only deploy key.
+    # GitHub's SSH host keys are written here as GitHub publishes them, so a
+    # wrong server cannot answer in GitHub's place. ssh-keyscan would trust
+    # whatever answered. If GitHub ever changes its keys, copy the new lines
+    # from https://api.github.com/meta ("ssh_keys"). Fingerprints, to check:
+    #   ED25519 SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU
+    #   ECDSA   SHA256:p2QAMXNIC1TJYWeIOttrVc98/R1BUFWu3/LiyKgUfQM
+    #   RSA     SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s
     - name: Fetch the UI library
       shell: bash
       env:
@@ -23,13 +34,20 @@ runs:
         mkdir -p ~/.ssh
         printf '%s\n' "$UI_LIB_DEPLOY_KEY" > ~/.ssh/ui_lib
         chmod 600 ~/.ssh/ui_lib
-        ssh-keyscan github.com >> ~/.ssh/known_hosts
+        cat > ~/.ssh/github_known_hosts <<'KEYS'
+        github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+        github.com ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEmKSENjQEezOmxkZMy7opKgwFB9nkt5YRrYMjNuG5N87uRgg6CLrbo5wAdT/y6v0mKV0U2w0WZ2YB/++Tpockg=
+        github.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCj7ndNxQowgcQnjshcLrqPEiiphnt+VTTvDP6mHBL9j1aNUkY4Ue1gvwnGLVlOhGeYrnZaMgRK6+PKCUXaDbC7qtbW8gIkhL7aGCsOr/C56SJMy/BCZfxd1nWzAOxSDPgVsmerOBYfNqltV9/hWCqBywINIR+5dIg6JTJ72pcEpEjcYgXkE2YEFXV1JHnsKgbLWNlhScqb2UmyRkQyytRLtL+38TGxkxCflmO+5Z8CSSNY7GidjMIZ7Q4zMjA2n1nGrlTDkzwDCsw+wqFPGQA179cnfGWOWRVruj16z6XyvxvjJwbz0wQZ75XK5tKSb7FNyeIEs4TT4jk+S4dhPeAUC5y+bDYirYgM4GC7uEnztnZyaVWQ7B381AK4Qdrwt51ZqExKbQpTUNn+EjqoTwvqNj4kqx5QUCI0ThS/YkOxJCXmPUWZbhjpCg56i+2aB6CmK2JGhn57K5mj0MNdBXA4/WnwH6XoPWJzK5Nyu2zB3nAZp+S5hpQs+p1vN1/wsjk=
+        KEYS
         git config --global url."git@github.com:eeshaai/ui-lib".insteadOf "https://github.com/eeshaai/ui-lib"
-        GIT_SSH_COMMAND="ssh -i ~/.ssh/ui_lib -o IdentitiesOnly=yes" git submodule update --init SubModules/ui-lib
+        GIT_SSH_COMMAND="ssh -i $HOME/.ssh/ui_lib -o IdentitiesOnly=yes -o UserKnownHostsFile=$HOME/.ssh/github_known_hosts -o StrictHostKeyChecking=yes" \
+          git submodule update --init SubModules/ui-lib
 
+    # The one Node version for all of CI is in .node-version at the root.
+    # npm's own download cache is kept between runs.
     - uses: actions/setup-node@v5
       with:
-        node-version: '22'
+        node-version-file: .node-version
         cache: npm
 
     - name: Install
@@ -37,5 +55,6 @@ runs:
       run: npm ci
 
     - name: Build
+      if: inputs.build == 'true'
       shell: bash
       run: npm run build

@@ -1,0 +1,32 @@
+name: Playwright browser
+description: Gets Chromium for the browser tests, from the cache when this Playwright version already downloaded it.
+
+runs:
+  using: composite
+  steps:
+
+    # The browser build that Playwright downloads is fixed by playwright-core's
+    # version, so that version names the cache.
+    - name: Playwright version
+      id: version
+      shell: bash
+      run: echo "version=$(node -p "require('./node_modules/playwright-core/package.json').version")" >> "$GITHUB_OUTPUT"
+
+    # Where Playwright keeps its browsers on each system.
+    - name: Cached browser
+      id: cache
+      uses: actions/cache@v5
+      with:
+        path: ${{ runner.os == 'Linux' && '~/.cache/ms-playwright' || runner.os == 'macOS' && '~/Library/Caches/ms-playwright' || '~\AppData\Local\ms-playwright' }}
+        key: playwright-${{ runner.os }}-${{ steps.version.outputs.version }}
+
+    - name: Download the browser
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: npx playwright install --with-deps chromium
+
+    # The cache holds the browser, not the system libraries it needs on Linux.
+    - name: System libraries for the browser
+      if: steps.cache.outputs.cache-hit == 'true' && runner.os == 'Linux'
+      shell: bash
+      run: npx playwright install-deps chromium
