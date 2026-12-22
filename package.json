@@ -46,6 +46,7 @@
     "esbuild": "^0.28.2",
     "highlight.js": "^11.13.0",
     "mermaid": "^12.4.1",
+    "qrcode-generator": "^2.0.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",

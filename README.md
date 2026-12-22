@@ -49,6 +49,8 @@ Eesha Code listens on 127.0.0.1 only, needs a secret key on every request, and c
 
 ## Experimental
 
+**From your phone.** A relay you run lets your phone reach Eesha Code on your PC, end-to-end encrypted, with no open port on the PC. It is off until you set it up. See [relay/README.md](relay/README.md).
+
 **Specs (SDD)** turn a big job into phases (requirements, design, tasks, implementation), each in a fresh chat. It works, but it is still changing. See [the manual](docs/manual.md#33-sdd).
 
 ## More

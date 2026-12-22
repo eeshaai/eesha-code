@@ -13,6 +13,6 @@
         "resolveJsonModule": true,
         "skipLibCheck": true
     },
-    "include": ["src", "e2e", "playwright.config.ts"],
+    "include": ["src", "e2e", "relay/e2e", "playwright.config.ts"],
     "exclude": ["src/view", "src/web", "src/sdd/view"]
 }
