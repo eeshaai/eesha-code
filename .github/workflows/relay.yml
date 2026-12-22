@@ -6,7 +6,7 @@ name: Relay
 #   relay    the .NET tests, the phone app's type check, tests and build,
 #            then the end-to-end tests: a real relay, Eesha Code's relay
 #            code on the PC side, and a phone played in Node.
-#   image    the Docker image builds.
+#   image    the Docker image builds, starts, and serves the phone app.
 #
 # Nothing here deploys or publishes anything.
 
@@ -113,3 +113,34 @@ jobs:
 
       - name: Build the image
         run: docker build -f relay/Dockerfile -t eesha-relay .
+
+      - name: Run the image
+        run: |
+          docker run -d --name relay -p 127.0.0.1:8080:8080 \
+            -e Relay__Secret="$(openssl rand -base64 32)" \
+            -e Relay__RegistrationKey="ci-registration-key-0123456789" \
+            eesha-relay
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:8080/healthz && break
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:8080/healthz
+          curl -sf http://127.0.0.1:8080/ | grep -q '<div id="root">'
+          curl -sf http://127.0.0.1:8080/manifest.webmanifest > /dev/null
+          code=$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "X-Registration-Key: ci-registration-key-0123456789" http://127.0.0.1:8080/api/pcs)
+          test "$code" = 200
+
+      - name: The image's log
+        if: failure()
+        run: docker logs relay || true
+
+      # A relay with no secret must refuse to start, not run with a weak one.
+      - name: The image refuses to start without settings
+        run: |
+          set +e
+          timeout 30 docker run --rm eesha-relay
+          code=$?
+          if [ "$code" = 0 ] || [ "$code" = 124 ]; then
+            echo "The relay started without a secret."
+            exit 1
+          fi

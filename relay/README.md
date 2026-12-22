@@ -55,7 +55,7 @@ eesha relay pair
 3. On the phone, scan the QR code with the camera and open the link. Tap **Pair**. The terminal says `Paired with "<phone name>"`.
 4. The phone shows your chats. On the phone's browser menu, use **Add to Home screen** to get it as an app.
 
-Trying it on the same PC: a phone cannot reach `localhost` on your PC. To try the phone screens on the PC itself, open the link `eesha relay pair` printed in a desktop browser (it works on `localhost`). To use a real phone, run the relay on a server with https (part 4).
+Trying it on the same PC: a phone cannot reach `localhost` on your PC. To try the phone screens on the PC itself, open the link `eesha relay pair` printed in a desktop browser (it works on `localhost`). For a real phone, part 4 puts the relay on https in a few minutes, with no server.
 
 Other commands:
 
@@ -65,7 +65,53 @@ Other commands:
 | `eesha relay remove <phone>` | Unpairs a phone by its name or id. It is cut off at once. |
 | `eesha relay off` / `on` | Stops or starts using the relay. Phones stay paired. |
 
-## 4. Run the relay on a server
+## 4. Try it on a real phone today (no server)
+
+A phone only allows the encryption on an https page, and it cannot reach `localhost`. The quickest way to both is a free Cloudflare quick tunnel: it gives the relay running on your PC a public https address, with no account and no open port. The address is new each time you start the tunnel, so this is for trying it out. For every day, use part 5.
+
+Run each step in PowerShell on the PC.
+
+1. Build Eesha Code from this branch and the phone app (once):
+
+   ```powershell
+   npm ci; npm run build; npm link
+   cd relay/web; npm ci; npm run build; cd ../..
+   ```
+
+2. Start the relay with your own secret and registration key. Do not use the development key here: the tunnel makes the relay reachable from the internet.
+
+   ```powershell
+   function New-Secret($size) { $bytes = New-Object byte[] $size; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes); [Convert]::ToBase64String($bytes) }
+   $env:Relay__Secret = New-Secret 32
+   $env:Relay__RegistrationKey = New-Secret 24
+   $env:Relay__RegistrationKey   # copy it for step 4
+   dotnet run --project relay/src/Eesha.Relay
+   ```
+
+3. In a second PowerShell window, install `cloudflared` once and start the tunnel:
+
+   ```powershell
+   winget install --id Cloudflare.cloudflared
+   cloudflared tunnel --url http://localhost:5232
+   ```
+
+   It prints an address like `https://some-words.trycloudflare.com`. Open that address followed by `/healthz` on the phone: it says `ok`.
+
+4. In a third window, connect Eesha Code to it and pair:
+
+   ```powershell
+   eesha relay setup https://some-words.trycloudflare.com --key <the key from step 2>
+   eesha start
+   eesha relay pair
+   ```
+
+5. Scan the QR code with the phone's camera, open the link, and tap **Pair**. The phone shows your chats.
+
+When you stop the tunnel, the address stops working. Next time, do steps 2 to 5 again: the relay gets a new secret, the tunnel a new address, so `eesha relay setup` runs again and the phone pairs again (the phone app keeps its pairing per address).
+
+Instead of the quick tunnel, any https front end works the same way: Tailscale Funnel gives a fixed `https://<pc>.<tailnet>.ts.net` address (the phone needs no Tailscale app), or a server as in part 5.
+
+## 5. Run the relay on a server
 
 Phones only allow the encryption on **https** pages. So the relay must sit behind https.
 
@@ -94,7 +140,7 @@ Phones only allow the encryption on **https** pages. So the relay must sit behin
 
 One small VM is enough for one person. The relay keeps nothing on disk.
 
-## 5. Settings
+## 6. Settings
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -105,7 +151,7 @@ One small VM is enough for one person. The relay keeps nothing on disk.
 
 The relay refuses to start when the secret or the key is missing or too short. As environment variables, write `__` for `:` (`Relay__Secret`).
 
-## 6. Security, in short
+## 7. Security, in short
 
 1. **Keys.** The PC has one long-lived X25519 key pair. Each phone makes its own when it pairs; its private key stays in the phone browser's storage and cannot be read out by any script.
 2. **Pairing.** The QR code holds the PC's public key and a one-use secret, after `#` in the link, so the browser never sends it to the relay. The phone proves it read the secret. The relay never saw the QR code, so it cannot pair a key of its own. Five wrong tries end the QR code.
@@ -115,11 +161,11 @@ The relay refuses to start when the secret or the key is missing or too short. A
 6. **Unpairing** (`eesha relay remove`) takes effect on the PC, which holds the list of phone keys. A removed phone's relay token still passes bytes, but the PC refuses its sessions.
 7. The encryption uses only the Web Crypto API, built into Node and into phone browsers (iOS 17+, Android Chrome). No crypto package is added.
 
-## 7. Scaling later
+## 8. Scaling later
 
 The relay keeps no state of its own besides SignalR's groups. To run more than one node, add a Redis backplane (`AddStackExchangeRedis`) and sticky sessions are not needed (the clients use WebSockets with no negotiate step). Accounts and a list of devices in Postgres can come later if more people use one relay; today the signed tokens make them unnecessary.
 
-## 8. Folders
+## 9. Folders
 
 | Folder | What is in it |
 |---|---|

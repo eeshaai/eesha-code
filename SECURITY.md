@@ -106,7 +106,7 @@ Each item says what the hole is, how bad it is, and what you can do.
 ### 4.12 The phone relay: a paired phone is as safe as the phone (medium, only when the relay is on)
 
 - **What:** the relay is off until `eesha relay setup`. When it is on, a paired phone can send prompts and answer permission cards, so anyone holding your unlocked phone can drive your agents. The relay cannot read the chats (they are end-to-end encrypted), but it does see when your PC and phone talk, and how much. A phone cannot change settings, read files, use the shell or git, or send files: the PC refuses those.
-- **What you can do:** keep the phone locked. Remove a lost phone at once with `eesha relay remove <phone>`. Run the relay yourself, behind https. Details: [relay/README.md](relay/README.md), part 6.
+- **What you can do:** keep the phone locked. Remove a lost phone at once with `eesha relay remove <phone>`. Run the relay yourself, behind https. Details: [relay/README.md](relay/README.md), part 7.
 
 ## 5. What Eesha Code does not try to defend against
 
