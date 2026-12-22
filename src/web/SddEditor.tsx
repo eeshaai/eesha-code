@@ -21,7 +21,7 @@ import { sddLine, specLine, type SpecShown } from "./sddLine";
  */
 setSddHost(sddLine);
 
-export default function SddEditor({ spec, phase, view, controls, onStage, onLog }: {
+export default function SddEditor({ spec, phase, view, controls, head, away, onStage, onLog }: {
     spec: SpecShown;
 
     /** The stage whose file this is. */
@@ -31,6 +31,12 @@ export default function SddEditor({ spec, phase, view, controls, onStage, onLog 
 
     /** Where the session shows the plan's Start and Stop buttons. Nothing: they show over the plan. */
     controls: HTMLElement | null;
+
+    /** Places in the tab's top bar for the document's buttons. Absent for a view: it has no top bar. */
+    head?: SpecPageExtras["head"];
+
+    /** The tab shows the file or a diff now, not the document. */
+    away?: boolean;
 
     /** Opens another stage's file: a reference to it was clicked in this one. */
     onStage(phase: string): void;
@@ -49,7 +55,7 @@ export default function SddEditor({ spec, phase, view, controls, onStage, onLog 
 
     const at = `${id}#${round}`;
 
-    const extras = useMemo((): SpecPageExtras => ({ phase, ...(view ? { view } : {}), controls, onStage, onLog }), [phase, view, controls, onStage, onLog]);
+    const extras = useMemo((): SpecPageExtras => ({ phase, ...(view ? { view } : {}), controls, ...(head ? { head } : {}), ...(away ? { away } : {}), onStage, onLog }), [phase, view, controls, head, away, onStage, onLog]);
 
     useEffect(() => {
 

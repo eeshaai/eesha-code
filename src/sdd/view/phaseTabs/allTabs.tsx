@@ -32,7 +32,7 @@ export function useAllTabs(p: { ctx: Parameters<typeof usePhaseTabs>[0] }) {
         tillOf, tillFace, tillAsk, setTillAsk, tillPicked, setTillPicked, askTill, graphFace,
         blockOf, openBlock, commitBlock, saveNow, savePrompt, discardPrompt, promptChain,
         promptHeadings, goToPromptLine, discardDraft, goToLine, renderRevision, markdownComponents,
-        outlineRail, notesRail, currentLabel, nameOf, docTools, docInfo, promptTools,
+        outlineRail, notesRail, currentLabel, nameOf, docInfo, promptInfo,
         promptOutlineRail, taskTree
     } = ctx;
 
@@ -127,7 +127,7 @@ export function useAllTabs(p: { ctx: Parameters<typeof usePhaseTabs>[0] }) {
             title: openNotes.length
                 ? openNotes.length + " open review note" + (openNotes.length === 1 ? "" : "s")
                 : "The document - read it, pin a block, leave a note, edit a block in place or the whole file",
-            info: artifact === undefined || !docStage?.exists ? undefined : docInfo("document", docTools, artifact),
+            info: artifact === undefined || !docStage?.exists ? undefined : docInfo,
             render: () => artifact === undefined || !docStage?.exists ? <EmptyNote icon="file" text="Not written yet." /> : (
                 <section
                     className={"sdd-doc" + (full ? " sdd-doc--full" : "")}
@@ -538,7 +538,7 @@ export function useAllTabs(p: { ctx: Parameters<typeof usePhaseTabs>[0] }) {
             id: "prompt",
             label: "Prompt",
             title: `The fixed instruction ${currentLabel} runs on - editable, and it belongs to the style rather than to this spec`,
-            info: promptPath === undefined ? undefined : docInfo("prompt", promptTools, promptPath),
+            info: promptInfo,
 
             /*
              * The contract behind the phase - read here, and edited here too.
@@ -550,7 +550,7 @@ export function useAllTabs(p: { ctx: Parameters<typeof usePhaseTabs>[0] }) {
              * another editor to change one sentence.
              *
              * Everything the Doc tab does except the review layer. See
-             * `promptTools`.
+             * `promptTools` in docTools.tsx.
              */
             render: () => promptPath === undefined ? null : (
                 <section

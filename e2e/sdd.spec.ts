@@ -109,7 +109,18 @@ test("a spec runs every phase on the fake runtime", async ({ page }) => {
     await expect(doc.getByRole("heading", { name: /Requirement 1: Sample behaviour/ })).toBeVisible();
     await page.screenshot({ path: test.info().outputPath("requirements.png") });
 
-    // The footer has no Full screen, text size or Reload: the file is read again when it changes.
+    // The same top bar as any Markdown file: Outline, the path, Edit and the File/Doc switch.
+    const bar = editor(page).locator(".ee-editor-view__head");
+
+    await expect(bar.getByRole("navigation", { name: "Path" })).toContainText("requirements.md");
+    await expect(bar.getByRole("button", { name: "Outline", exact: true })).toBeVisible();
+    await expect(bar.getByRole("button", { name: "Edit", exact: true })).toBeVisible();
+    await expect(bar.getByRole("group", { name: "Show" }).getByRole("button", { name: "Doc", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(bar.getByRole("button", { name: /^Review notes/ })).toBeVisible();
+
+    await expect(editor(page).locator(".phase-panel__footer")).toHaveCount(0);
+
+    // The top bar has no Full screen, text size or Reload: the file is read again when it changes.
     await expect(editor(page).getByRole("button", { name: "Full screen" })).toHaveCount(0);
     await expect(editor(page).getByRole("button", { name: "Reload" })).toHaveCount(0);
     await expect(editor(page).getByRole("button", { name: "Bigger text" })).toHaveCount(0);

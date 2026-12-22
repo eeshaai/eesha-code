@@ -276,9 +276,11 @@ export async function newSpec(page: Page, name: string, ask = "Add a greeting"):
     await dialog.getByRole("textbox", { name: "Spec name" }).fill(name);
     await dialog.getByRole("button", { name: "Create" }).click();
 
-    // The spec opens as a tab, and the address carries it: beside a
-    // session in the path, on a workspace page in the query.
-    await expect(page).toHaveURL(new RegExp(`/${name}/[^/?]+(\\?|$)|[?&]spec=${name}`));
+    // The address carries the spec: beside a session in the path, on a
+    // workspace page in the query. There the page moves on by itself, to the
+    // spec's first stage, and is drawn again on the Spec explorer - so wait
+    // for the stage: a click before that is lost.
+    await expect(page).toHaveURL(new RegExp(`/${name}/[^/?]+(\\?|$)|[?&]spec=${name}&stage=`));
 
     await openSection(page, "Session explorer");
 }

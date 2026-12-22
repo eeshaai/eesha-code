@@ -963,6 +963,27 @@
     }
 }
 
+// The Doc view's buttons in a file tab's top bar: Outline, what changed, review notes, and Edit or Cancel and Save.
+.eesha-doc-head {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--spacing-xs);
+
+    &:empty {
+        display: none;
+    }
+}
+
+// The Doc view in its tab: not a box of its own, and hidden while the tab shows the file or a diff.
+.eesha-doc-box {
+    display: contents;
+
+    &--away {
+        display: none;
+    }
+}
+
 // Over the message box of a stage's session: what comes next and the
 // button that goes there, or the plan's Start and Stop buttons.
 .eesha-next-stage {
