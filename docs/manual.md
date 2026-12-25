@@ -793,6 +793,8 @@ Everything is in `~/.eesha/`. Settings are read only from here, never from a fol
 
 It listens on 127.0.0.1 only. Every request needs the key (from the link, then a cookie), must name 127.0.0.1 or localhost as the host, and a request that changes something must come from the page itself.
 
+With the phone relay on (`eesha relay setup`, see [relay/README.md](../relay/README.md)), the server still listens on 127.0.0.1 only. A paired phone reaches it through the relay over an end-to-end encrypted session, and may only use the chat: the chat list, sending text, answering questions, Stop, and a new chat in one of your workspaces. `eesha relay remove` cuts a phone off at once.
+
 [SECURITY.md](../SECURITY.md) has the full picture: what stops the usual attacks on a local web app, what limits the AI agents, the holes that are still open, and how to report a security problem.
 
 ## 6. Licence

@@ -21,6 +21,7 @@ import { sideRoutes } from "./sideRoutes";
 import { git } from "./gitRoutes";
 import { sddApi } from "./sddRoutes";
 import { EVAL_PAGE, PAGE_PATHS, type EeshaServer } from "../EeshaServer";
+import { relayControl } from "../relay/relayControl";
 
 /*
  * Requests to the server: each address, the control requests from the eesha command, and the page's API.
@@ -184,6 +185,9 @@ export async function control(server: EeshaServer, request: http.IncomingMessage
 
     if (request.method === "POST" && url.pathname.startsWith("/control/connectors/"))
         return connectorControl(server, request, response, url.pathname);
+
+    if (url.pathname === "/control/relay" || url.pathname.startsWith("/control/relay/"))
+        return relayControl(server, request, response, url);
 
     sendJson(response, 404, { problem: "Not found." });
 }
