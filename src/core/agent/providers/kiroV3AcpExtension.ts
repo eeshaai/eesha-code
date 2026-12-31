@@ -156,6 +156,9 @@ export const kiroV3Extension: AcpExtension = {
 
     isQuestion: update => isKiroV3Question(update),
 
+    // Only Spec, Quick Spec and Bug Fix have `user_input`.
+    hostAskTool: true,
+
     signInMcp: (session, server) => signInKiroV3Mcp(session, server),
 
     steer: (session, text) => steerKiroV3(session, text),

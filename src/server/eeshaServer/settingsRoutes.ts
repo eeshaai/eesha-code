@@ -1,6 +1,9 @@
 import * as http from "http";
 import * as path from "path";
 
+import { askFromTool } from "../../chat/chatController/toolAsks";
+import { NOT_INTERACTIVE } from "../../core/agent/AgentSession";
+import type { AskToolInput } from "../../core/agent/providers/askTool";
 import { logger } from "../../core/logging/logger";
 import type { Session } from "../connectors/base/connector";
 import { joined } from "../connectors/base/names";
@@ -52,6 +55,19 @@ export async function connectorControl(server: EeshaServer, request: http.Incomi
 
     if (route === "/control/connectors/tools")
         return sendJson(response, 200, { tools: server.connectors.tools(session) });
+
+    // Our own question tool (see `eesha mcp --ask`): cards in the chat's
+    // tab. Not for a spec's own sessions, which have no chat to draw them.
+    if (route === "/control/connectors/ask") {
+
+        if (chatId === undefined || !isChatProof(body.proof, server.options.key, chatId))
+            return sendJson(response, 200, { text: "Refused: this call does not come from the session it names." });
+
+        if (!entry || session?.unattended)
+            return sendJson(response, 200, { text: NOT_INTERACTIVE });
+
+        return sendJson(response, 200, { text: await askFromTool(entry.controller, (body.arguments ?? {}) as AskToolInput) });
+    }
 
     if (route !== "/control/connectors/call")
         return sendJson(response, 404, { problem: "Not found." });

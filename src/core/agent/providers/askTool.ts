@@ -83,6 +83,48 @@ export const ASK_SYSTEM_PROMPT =
     + "This does not mean asking about everything. Anything you can settle by reading the "
     + "repository, you settle yourself.";
 
+/**
+ * The same tool for a runtime that has a question tool of its own in
+ * some modes only (Kiro v3: Spec, Quick Spec and Bug Fix). Served from
+ * the `eesha mcp` bridge, so the session's own instructions are not
+ * touched: the description alone says when to use it.
+ *
+ * The tool waits a minute for the person and then hands back - see
+ * `toolAsks.ts` in the chat - and the model is told up front what that
+ * answer means.
+ */
+export const HOST_ASK_TOOL_DESCRIPTION =
+    "Ask the person watching this session a question, and wait for their answer. "
+    + "If you have a user_input tool, use that instead of this one.\n\n"
+    + "Use it whenever a decision is theirs to make - for example open questions written in a file you "
+    + "were told to ask about. Do not write the questions out as text and stop: there is no box on "
+    + "screen for a question asked that way. Do not use it to announce what you are doing, or to ask "
+    + "something you can settle by reading the repository.\n\n"
+    + "Each question is one of three kinds:\n"
+    + "  - Pick one: give two or more options.\n"
+    + "  - Pick several: give options and set multi to true.\n"
+    + "  - Free text: give no options at all.\n\n"
+    + "The person can always type their own answer instead of picking one. Ask everything you need in "
+    + "one call - up to four questions.\n\n"
+    + "If the person does not answer within about a minute, the result says so. Then end your turn "
+    + "without guessing and without asking again: their answer comes as their next message.";
+
+/**
+ * What a Kiro session somebody is watching is told, beside the tool.
+ * Kiro offers a tool from an added server only on demand, so the tool's
+ * own description is not enough: tried live on kiro-cli 3.13.0, the
+ * model wrote the question out as text and ended its turn.
+ */
+export const HOST_ASK_SYSTEM_PROMPT =
+    "A person is watching this session right now and can answer questions.\n\n"
+    + "When a decision is theirs to make - including open questions written in a file you were told to "
+    + "ask about - ask through a tool and wait for the answer. In the Spec, Quick Spec and Bug Fix modes "
+    + `use your user_input tool. In every other mode use the \`${ASK_TOOL_NAME}\` tool of the `
+    + "eesha-connectors server (@eesha-connectors/ask_user); load it first if it is not loaded.\n\n"
+    + "Never write a question out as text and end your turn: there is no box on screen for a question "
+    + "asked that way, so it goes unanswered. Anything you can settle by reading the repository, you "
+    + "settle yourself.";
+
 /** One question, read loosely: a malformed call is a question with missing parts, not a crash. */
 export interface AskToolQuestion {
 
@@ -245,7 +287,7 @@ export async function askQuestions(
 }
 
 /** One question, ready to put. */
-interface Question {
+export interface Question {
 
     prompt: string;
 
@@ -260,7 +302,7 @@ interface Question {
  * rather than refused: a question with no text, an option with no
  * label. A question left with fewer than two options is free text.
  */
-function readQuestions(input: AskToolInput): Question[] {
+export function readQuestions(input: AskToolInput): Question[] {
 
     const declared = Array.isArray(input?.questions) ? input.questions : [];
 

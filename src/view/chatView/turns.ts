@@ -187,6 +187,9 @@ export type Turn =
         options?: AskOption[];
         multi?: boolean;
 
+        /** Stays answerable after the turn ends - see `LogMeta.lasting`. */
+        lasting?: boolean;
+
         /** Set when the question is a permission request - drawn as a request, not a question. */
         permission?: AskPermission;
 

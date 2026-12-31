@@ -32,6 +32,7 @@ import { memoryConnector } from "../memory/connector";
 import { connector, type ConnectorsConfig } from "./connectorKit";
 import type { Background } from "../background/Background";
 import { APP_INSTRUCTIONS, BACKGROUND_NOTE, KIRO_PLACE, NO_FOLDER_NOTE } from "../instructions";
+import { HOST_ASK_SYSTEM_PROMPT } from "../../core/agent/providers/askTool";
 import { createJail } from "../../core/agent/providers/pathJail";
 import { writeLevel } from "../../chat/permissionLevels";
 import { sessionDirectories } from "../serverChatHost/sessionSetup";
@@ -882,7 +883,7 @@ describe("what a new session is told", () => {
     it("tells a chat with no folder picked that it has no folder, and no chat with one", () => {
 
         expect(setUp([]).host.systemInstructions("claude")).toBe(`${APP_INSTRUCTIONS}\n\n${NO_FOLDER_NOTE}\n\n${designs(true)}`);
-        expect(setUp([]).host.systemInstructions("kiro-cli")).toBe(`${KIRO_PLACE}\n\n${APP_INSTRUCTIONS}\n\n${NO_FOLDER_NOTE}\n\n${designs(true)}`);
+        expect(setUp([]).host.systemInstructions("kiro-cli")).toBe(`${KIRO_PLACE}\n\n${APP_INSTRUCTIONS}\n\n${HOST_ASK_SYSTEM_PROMPT}\n\n${NO_FOLDER_NOTE}\n\n${designs(true)}`);
 
         // A folder picked, or one added to a chat that started in scratch: it has a folder.
         expect(setUp([temporaryFolder()]).host.systemInstructions("claude")).not.toContain(NO_FOLDER_NOTE);
@@ -893,10 +894,11 @@ describe("what a new session is told", () => {
 
         const { host } = setUp([temporaryFolder()]);
 
-        expect(host.systemInstructions("kiro-cli")).toBe(`${KIRO_PLACE}\n\n${APP_INSTRUCTIONS}\n\n${designs()}`);
-        expect(host.systemInstructions("Kiro-work")).toBe(`${KIRO_PLACE}\n\n${APP_INSTRUCTIONS}\n\n${designs()}`);
+        expect(host.systemInstructions("kiro-cli")).toBe(`${KIRO_PLACE}\n\n${APP_INSTRUCTIONS}\n\n${HOST_ASK_SYSTEM_PROMPT}\n\n${designs()}`);
+        expect(host.systemInstructions("Kiro-work")).toBe(`${KIRO_PLACE}\n\n${APP_INSTRUCTIONS}\n\n${HOST_ASK_SYSTEM_PROMPT}\n\n${designs()}`);
         expect(host.systemInstructions("claude")).not.toContain(KIRO_PLACE);
         expect(host.systemInstructions("copilot")).not.toContain(KIRO_PLACE);
+        expect(host.systemInstructions("claude")).not.toContain(HOST_ASK_SYSTEM_PROMPT);
     });
 });
 
@@ -938,7 +940,7 @@ describe("memory in a chat", () => {
         fs.mkdirSync(path.join(work, ".eesha"));
         fs.writeFileSync(path.join(work, ".eesha", "system.md"), "Be brief.");
 
-        expect(setUp([work]).host.systemInstructions("kiro-cli")).toBe(`${KIRO_PLACE}\n\n${APP_INSTRUCTIONS}\n\n${designs()}\n\nBe brief.`);
+        expect(setUp([work]).host.systemInstructions("kiro-cli")).toBe(`${KIRO_PLACE}\n\n${APP_INSTRUCTIONS}\n\n${HOST_ASK_SYSTEM_PROMPT}\n\n${designs()}\n\nBe brief.`);
 
         const { host, server } = await inWorkspace(work);
 
@@ -946,7 +948,7 @@ describe("memory in a chat", () => {
 
         const told = host.systemInstructions("kiro-cli")!;
 
-        expect(told.startsWith(`${KIRO_PLACE}\n\n${APP_INSTRUCTIONS}\n\n${designs()}\n\nBe brief.\n\nEesha Code keeps a memory`)).toBe(true);
+        expect(told.startsWith(`${KIRO_PLACE}\n\n${APP_INSTRUCTIONS}\n\n${HOST_ASK_SYSTEM_PROMPT}\n\n${designs()}\n\nBe brief.\n\nEesha Code keeps a memory`)).toBe(true);
         expect(told).toMatch(/^- 1 \(workspace Login bug, \d{4}-\d\d-\d\d\) Cause$/m);
     });
 

@@ -14,6 +14,7 @@ import { type ChatHost, type ChatSurface, TURN_STOPPED } from "./chatHost";
 import { listChats } from "./chatHistory";
 import { chatPick, defaultRuntimeOf, newChatId, startRuntime } from "./chatRules";
 import { respond } from "./chatController/answers";
+import type { ToolAsk } from "./chatController/toolAsks";
 import { runOwned } from "./chatController/sending";
 import { pickOf, postAiChoice, sideJobAi } from "./chatController/aiPick";
 import { deleteChats, switchTo } from "./chatController/chatSwitching";
@@ -148,6 +149,12 @@ export class ChatController {
      * never answered twice.
      */
     readonly answering = new Set<string>();
+
+    /**
+     * The questions of our own question tool on screen, by ask id - for a
+     * runtime that asks through `eesha mcp` (Kiro). See `toolAsks.ts`.
+     */
+    readonly toolAsks = new Map<string, ToolAsk>();
 
     constructor(
         readonly host: ChatHost,

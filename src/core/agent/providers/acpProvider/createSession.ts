@@ -2,7 +2,7 @@ import * as fs from "fs/promises";
 import { Readable, Writable } from "stream";
 import { SecretMasker } from "../../../runner/SecretMasker";
 
-import { AcpExtensionReader, AcpSessionSetup, extensionsFor } from "../acpExtensions";
+import { ACP_EXTENSIONS, AcpExtensionReader, AcpSessionSetup, extensionsFor } from "../acpExtensions";
 import { AGENT_CAPABILITIES, ENGINE_FEATURES } from "../acpNotes";
 import { AcpPermissionToolCall, acpPermission } from "../acpApproval";
 import { EnvService } from "../../../env/envService";
@@ -95,7 +95,10 @@ export async function createSession(provider: AcpProvider, config: AgentSessionC
     // Our own permission check, when the host hands one in.
     const gate = provider.deps.permissions?.(provider.agentId, config.workingDirectory, config.chat);
 
-    const ownServers = provider.deps.mcpServers?.(provider.agentId);
+    // The host's own question tool, for an agent that has none in some
+    // of its modes - see `AcpExtension.hostAskTool`.
+    const askTool = config.interactive === true && agent.extensions.some(name => ACP_EXTENSIONS[name]?.hostAskTool === true);
+    const ownServers = provider.deps.mcpServers?.(provider.agentId, askTool ? { askTool } : undefined);
     const allMcp = resolveMcpServers(withHostServers(settings.ai.mcpServers, ownServers), envs, config.mcp);
 
     // A side chat gets our own tool servers only. Any other one's tools

@@ -41,7 +41,7 @@ export function plugins(chatHost: ServerChatHost): PluginHost {
                 // our own MCP server, reached through `eesha mcp`,
                 // which passes each call to this server with the
                 // session's id. Read when a session starts.
-                mcpServers: () => hostServers(chatHost),
+                mcpServers: (_provider, options) => hostServers(chatHost, options),
 
                 // The runtime's own memory, off unless the person picked it - see memory/runtimeMemory.ts.
                 sessionEnv: provider => chatHost.sessionEnv(provider),
@@ -116,18 +116,30 @@ export function sessionToolHooks(chatHost: ServerChatHost, provider: string, wor
     }));
 }
 
-/** The MCP servers Eesha Code adds to a session - see `ProviderDeps.mcpServers`. */
-export function hostServers(chatHost: ServerChatHost): Record<string, unknown> {
+/**
+ * The MCP servers Eesha Code adds to a session - see `ProviderDeps.mcpServers`.
+ * `askTool`: the runtime asked for our question tool too (Kiro).
+ */
+export function hostServers(chatHost: ServerChatHost, options: { askTool?: boolean } = {}): Record<string, unknown> {
 
     if (!chatHost.chat)
         return {};
 
     const { chatId } = chatHost.chat;
+    const session = chatHost.session();
 
-    // One server for every connector's tools.
-    return chatHost.server.connectors.serves(chatHost.session())
-        ? { [CONNECTORS_SERVER_NAME]: connectorsServer(chatHost.server.cliPath, chatId, chatHost.server.chatProof(chatId)) }
+    // Nobody answers for an evaluation's variant.
+    const ask = options.askTool === true && !session.unattended;
+
+    // One server for every connector's tools, and the question tool.
+    const servers = ask || chatHost.server.connectors.serves(session)
+        ? { [CONNECTORS_SERVER_NAME]: connectorsServer(chatHost.server.cliPath, chatId, chatHost.server.chatProof(chatId), { ask }) }
         : {};
+
+    // For the session panel's list of servers sent.
+    chatHost.sentServers = Object.keys(servers);
+
+    return servers;
 }
 
 /**

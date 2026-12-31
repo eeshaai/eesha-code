@@ -349,6 +349,7 @@ export function turnsFrom(entries: readonly LogEntry[], running?: boolean): Turn
 
                     options: entry.options,
                     multi: entry.multi,
+                    ...(entry.lasting ? { lasting: true } : {}),
                     permission: entry.permission
                 });
 

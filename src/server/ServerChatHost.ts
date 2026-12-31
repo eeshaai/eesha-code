@@ -3,6 +3,7 @@ import * as path from "path";
 
 import { AgentSessions } from "../core/agent";
 import { AnswerBook, type GateCall, isUnder, type PermissionGate, samePath } from "../core/agent/permissions";
+import { HOST_ASK_SYSTEM_PROMPT } from "../core/agent/providers/askTool";
 import { type HookSetting } from "../core/hooks/hooks";
 import { EnvService } from "../core/env/envService";
 import { logger } from "../core/logging/logger";
@@ -228,6 +229,9 @@ export class ServerChatHost implements ChatHost {
     private typed: boolean;
 
     pluginHost?: PluginHost;
+
+    /** The MCP servers of our own the last session started got - see `hostServers`. */
+    sentServers?: string[];
 
     /**
      * A permission card added a folder while a turn ran. The runtime gets
@@ -733,6 +737,8 @@ export class ServerChatHost implements ChatHost {
         return [
             isKiroRuntime(provider) ? KIRO_PLACE : undefined,
             APP_INSTRUCTIONS,
+            // Kiro asks through our own tool where it has none - see `hostServers`.
+            isKiroRuntime(provider) && !session.unattended ? HOST_ASK_SYSTEM_PROMPT : undefined,
             this.folderList.length ? undefined : NO_FOLDER_NOTE,
             ...first,
             standingInstructions(this.folderList, provider, readServerSettings().runtimes[provider]),

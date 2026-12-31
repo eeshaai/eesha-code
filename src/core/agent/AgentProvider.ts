@@ -213,9 +213,12 @@ export interface ProviderDeps {
      * Read when a session starts. One with the same name as a declared
      * server replaces it.
      *
-     * `provider` is the runtime the session starts on.
+     * `provider` is the runtime the session starts on. `askTool`: the
+     * session needs the host's own question tool, because the runtime
+     * has none of its own in some modes and somebody is watching - see
+     * `AcpExtension.hostAskTool`.
      */
-    mcpServers?(provider: string): Record<string, unknown>;
+    mcpServers?(provider: string, options?: { askTool?: boolean }): Record<string, unknown>;
 
     /**
      * Environment values the program itself adds to the runtime's own

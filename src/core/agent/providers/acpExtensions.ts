@@ -183,6 +183,14 @@ export interface AcpExtension {
     isQuestion?(update: unknown): boolean;
 
     /**
+     * The agent has a question tool in some of its modes only (Kiro v3:
+     * Spec, Quick Spec and Bug Fix). In the others it can only write a
+     * question out as text. So a session somebody is watching gets the
+     * host's own `ask_user` tool too - see `ProviderDeps.mcpServers`.
+     */
+    readonly hostAskTool?: true;
+
+    /**
      * The agent's modes that run tools without asking (Copilot CLI's
      * Autopilot, claude-agent-acp's Bypass permissions). A tool call the
      * agent never asks about never reaches the folder boundary, so these
