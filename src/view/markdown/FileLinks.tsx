@@ -4,13 +4,13 @@ import { filePath, isWebLink, linkedFile } from "./fileLink";
 
 /**
  * Set only by the chat (see TurnRow.tsx): web links there open in a new
- * tab, and `open`, when the chat can open files, opens a file named in
- * the text. Where it is not set (the spec page, the run panel), links
+ * tab, and `open`, when the chat can open files, opens a file or folder
+ * named in the text. Where it is not set (the spec page, the run panel), links
  * and inline code are drawn as they always were.
  */
 export const OpenFileContext = React.createContext<{ open?: (path: string) => void } | undefined>(undefined);
 
-/** A file in the text, as a button that opens it in an editor tab. */
+/** A file or folder in the text, as a button that opens it: a file in an editor tab, a folder in Explorer or Finder. */
 function FileButton({ path, open, children }: { path: string; open: (path: string) => void; children: React.ReactNode }) {
 
     return (
@@ -22,7 +22,7 @@ function FileButton({ path, open, children }: { path: string; open: (path: strin
 
 /**
  * A link. In a chat: a web page opens in a new browser tab, so the chat
- * stays on screen, and a link to a file opens the file. A plain click
+ * stays on screen, and a link to a file or folder opens it. A plain click
  * on a web link used to load it in place of Eesha Code.
  */
 export const LinkRenderer: NonNullable<Components["a"]> = ({ node: _node, href, children, ...rest }) => {
@@ -46,7 +46,7 @@ export const LinkRenderer: NonNullable<Components["a"]> = ({ node: _node, href, 
 
 /**
  * Inline code. In a chat, one that is a file path - `src/web/App.tsx` -
- * opens the file. A code block's own `code` element comes here too:
+ * opens the file, and `src/web/` the folder. A code block's own `code` element comes here too:
  * it has a language class or ends in a line break, and is left alone.
  */
 export const CodeRenderer: NonNullable<Components["code"]> = ({ node: _node, className, children, ...rest }) => {

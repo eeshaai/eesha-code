@@ -357,10 +357,13 @@ On Kiro v3, a message you send while the agent works joins the running turn. The
 **Links in a reply.**
 
 1. A web link opens in a new browser tab, never in place of Eesha Code.
-2. A file path can be clicked when it is in inline code (`src/app.ts`) or in a markdown link (`[app.ts](src/app.ts)`). A path in plain text or in a code block cannot. The AI is told to write paths in one of these two forms.
-3. A path counts when it has a folder and ends in a file extension or a known name (Dockerfile, LICENSE, .gitignore), or starts at a drive or the home folder. `v3.2`, `react-dom/client` and `/api/chats` do not count.
+2. A file or folder path can be clicked when it is in inline code (`src/app.ts`, `src/web/`) or in a markdown link (`[app.ts](src/app.ts)`, `[web](src/web)`). A path in plain text or in a code block cannot. The AI is told to write paths in one of these two forms: relative to the folder it works in, and as a full path only for something outside that folder. Full paths, `file:///` links and spaces written as `%20` work in a markdown link too.
+3. In inline code, a path counts when it has a folder and ends in a file extension or a known name (Dockerfile, LICENSE, .gitignore), starts at a drive or the home folder, or ends in a slash (a folder). `v3.2`, `react-dom/client` and `/api/chats` do not count.
 4. A file inside the session's folders or its scratch folder opens as an editor tab, up to 2 MB, and text only. A file outside them opens in the system's own app for it. Programs and scripts (.exe, .bat, .ps1, .js and the like) are never opened from chat: a notice says so.
 5. A line number after a path (`app.ts:42`) is dropped for now: the file opens at the top.
+6. A folder opens in Explorer or Finder.
+7. A file in the session's artifacts folder opens too: a design in the Design tab, a text file as a tab, anything else as in point 4.
+8. A relative path is looked for in the folder the AI works in first, then in the session's other folders, its scratch folder and its artifacts folder. The first place that has it is opened.
 
 **Download on a code block.** Every code block in chat and on the spec page has a download icon next to Copy. Shell command blocks do not (they have Run, below). The file name is the one the AI writes after the language on the block's first line (`ts src/utils/slug.ts` or `ts title="slug.ts"`), without its folders. With no name, it is "snippet" plus the language's usual ending, or `snippet.txt`. Chrome and Edge open the Save-as window with the name filled in; closing it saves nothing. Other browsers save to the Downloads folder.
 

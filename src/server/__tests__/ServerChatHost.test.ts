@@ -422,6 +422,34 @@ describe("files", () => {
         expect(sent).toHaveLength(1);
     });
 
+    it("finds a relative path in the chat's other folders and in its artifacts folder, the first folder first", () => {
+
+        const [work, other] = [temporaryFolder(), temporaryFolder()];
+        const { host, sent } = setUp([work, other], "chat-links");
+        const artifacts = host.artifactsFolder()!;
+
+        fs.mkdirSync(path.join(artifacts, "notes"), { recursive: true });
+        fs.writeFileSync(path.join(work, "both.md"), "first");
+        fs.writeFileSync(path.join(other, "both.md"), "second");
+        fs.writeFileSync(path.join(other, "only.md"), "other");
+        fs.writeFileSync(path.join(artifacts, "notes", "plan.md"), "plan");
+        fs.writeFileSync(path.join(artifacts, "login.html"), "<p>x</p>");
+
+        host.openFile("both.md");
+        host.openFile("only.md");
+        host.openFile("notes/plan.md");
+        host.openFile(path.join(artifacts, "notes", "plan.md").replace(/\\/g, "/"));
+        host.openFile("login.html");
+
+        expect(sent).toEqual([
+            { type: "eesha.file", path: path.join(work, "both.md"), text: "first" },
+            { type: "eesha.file", path: path.join(other, "only.md"), text: "other" },
+            { type: "eesha.file", path: path.join(artifacts, "notes", "plan.md"), text: "plan" },
+            { type: "eesha.file", path: path.join(artifacts, "notes", "plan.md"), text: "plan" },
+            { type: "eesha.design", path: path.join(artifacts, "login.html"), show: true }
+        ]);
+    });
+
     it("says when a file outside the folders is not there", () => {
 
         const [work, elsewhere] = [temporaryFolder(), temporaryFolder()];

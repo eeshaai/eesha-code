@@ -36,10 +36,7 @@ export function openFile(chatHost: ServerChatHost, file: string, listed = false)
 
     const chat = chatHost.chat;
 
-    const root = chatHost.inScratch() ? chatHost.scratchFolder() : chatHost.folderList[0];
-
-    // `~/` is the home folder, as the AI writes it.
-    const absolute = path.resolve(root, /^~[\\/]/.test(file) ? path.join(os.homedir(), file.slice(2)) : file);
+    const absolute = placeOf(chatHost, file);
 
     const allowed = listed || [...chatHost.folderList, chatHost.scratchFolder()].some(folder => isInside(folder, absolute));
 
@@ -77,6 +74,25 @@ export function openFile(chatHost: ServerChatHost, file: string, listed = false)
         : read.large || read.unshown
             ? { type: "eesha.file", path: absolute, asks: true }
             : { type: "eesha.file", path: file, problem: read.problem });
+}
+
+/**
+ * The full path of a file or folder the thread names. A relative one is
+ * looked for in the folder the agent works in, then in the chat's other
+ * folders, its scratch folder and its artifacts folder: the AI may name a
+ * file it made there by its name alone. The first place that has it
+ * counts. When none has, it is the one in the agent's own folder.
+ */
+function placeOf(chatHost: ServerChatHost, file: string): string {
+
+    // `~/` is the home folder, as the AI writes it.
+    const named = /^~[\\/]/.test(file) ? path.join(os.homedir(), file.slice(2)) : file;
+
+    const places = [...chatHost.folders(), chatHost.scratchFolder(), chatHost.artifactsFolder()]
+        .filter(folder => folder !== undefined)
+        .map(folder => path.resolve(folder, named));
+
+    return places.find(place => fs.existsSync(place)) ?? places[0];
 }
 
 /**

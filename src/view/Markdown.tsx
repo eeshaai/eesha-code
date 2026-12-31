@@ -1,8 +1,9 @@
 import React, { useMemo } from "react";
-import ReactMarkdown, { Components } from "react-markdown";
+import ReactMarkdown, { Components, defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Mermaid, mermaidSource } from "./Mermaid";
 import { CodeFence, fenceMeta } from "./markdown/CodeFence";
+import { linkedFile, keepBackslashes } from "./markdown/fileLink";
 import { CodeRenderer, LinkRenderer } from "./markdown/FileLinks";
 
 export { CodeFence, fenceMeta } from "./markdown/CodeFence";
@@ -68,6 +69,19 @@ function preRenderer(expandable: boolean): NonNullable<Components["pre"]> {
 const PRE_EXPANDABLE = preRenderer(true);
 const PRE_FIXED = preRenderer(false);
 
+const REMARK_PLUGINS = [remarkGfm, keepBackslashes];
+
+/**
+ * react-markdown empties an address it does not know, to stop
+ * `javascript:` links. It took the drive in `D:/Work/a.md` and the line in
+ * `a.md:42` for such an address, so those links did nothing. A link to a
+ * file is kept as written; everything else is cleaned as before.
+ */
+function keepFileLinks(url: string, key: string): string {
+
+    return key === "href" && linkedFile(url) ? url : defaultUrlTransform(url);
+}
+
 function Markdown({ children, components, expandableDiagrams = true, rehypePlugins }: MarkdownProps) {
 
     // `revision` is read by the memo's compare, never here.
@@ -81,7 +95,7 @@ function Markdown({ children, components, expandableDiagrams = true, rehypePlugi
     const merged = useMemo<Components>(() => ({ pre, a: LinkRenderer, code: CodeRenderer, ...components }), [pre, components]);
 
     return (
-        <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={rehypePlugins} components={merged}>
+        <ReactMarkdown remarkPlugins={REMARK_PLUGINS} urlTransform={keepFileLinks} rehypePlugins={rehypePlugins} components={merged}>
             {children}
         </ReactMarkdown>
     );

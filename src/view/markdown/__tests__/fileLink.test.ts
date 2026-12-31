@@ -20,6 +20,14 @@ describe('filePath', () => {
         expect(filePath('repo/.gitignore')).toBe('repo/.gitignore');
     });
 
+    it('takes a folder that ends in a slash', () => {
+        expect(filePath('src/web/')).toBe('src/web/');
+        expect(filePath('docs\\')).toBe('docs\\');
+        expect(filePath('D:\\Work\\eesha\\')).toBe('D:\\Work\\eesha\\');
+        expect(filePath('/api/')).toBeUndefined();
+        expect(filePath('</div>/')).toBeUndefined();
+    });
+
     it('does not take a web route that starts with /', () => {
         expect(filePath('/api/chats')).toBeUndefined();
         expect(filePath('/api/chats/delete')).toBeUndefined();
@@ -62,14 +70,32 @@ describe('linkedFile', () => {
         expect(linkedFile('./src/web/App.tsx:12')).toBe('src/web/App.tsx');
         expect(linkedFile('README.md')).toBe('README.md');
         expect(linkedFile('LICENSE')).toBe('LICENSE');
-        expect(linkedFile('docs/My%20Notes.md')).toBeUndefined();
+        expect(linkedFile('docs/My%20Notes.md')).toBe('docs/My Notes.md');
         expect(linkedFile('src/My%C3%A9.md')).toBe('src/Myé.md');
     });
 
-    it('leaves web links, page anchors and folders alone', () => {
+    it('takes a full path, a file:/// link and a link to a heading', () => {
+        expect(linkedFile('D:/Work/a.md')).toBe('D:/Work/a.md');
+        expect(linkedFile('D:%5CWork%5Ca.md:12')).toBe('D:\\Work\\a.md');
+        expect(linkedFile('file:///D:/Work/a.md')).toBe('D:/Work/a.md');
+        expect(linkedFile('file:///home/me/a.md')).toBe('/home/me/a.md');
+        expect(linkedFile('README.md:12')).toBe('README.md');
+        expect(linkedFile('docs/a.md#setup')).toBe('docs/a.md');
+    });
+
+    it('takes a folder', () => {
+        expect(linkedFile('src/web')).toBe('src/web');
+        expect(linkedFile('src/web/')).toBe('src/web/');
+        expect(linkedFile('docs')).toBe('docs');
+        expect(linkedFile('D:/Work/eesha')).toBe('D:/Work/eesha');
+        expect(linkedFile('/home/me/')).toBe('/home/me/');
+    });
+
+    it('leaves web links, page anchors, web routes and other addresses alone', () => {
+        for (const href of ['mailto:a@b.co', 'javascript:alert(1)', 'javascript:alert(1)//a.ts', 'java%0Ascript:alert(1)', 'vscode://file/a.ts', '//example.com/a.ts', '/api/chats', '/explorer?path=D%3A%5Ca.ts'])
+            expect(linkedFile(href), href).toBeUndefined();
         expect(linkedFile('https://example.com/a.ts')).toBeUndefined();
         expect(linkedFile('#steps')).toBeUndefined();
-        expect(linkedFile('src/web')).toBeUndefined();
         expect(linkedFile(undefined)).toBeUndefined();
     });
 });
