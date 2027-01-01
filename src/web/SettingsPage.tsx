@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { FeatureSettings, GeneralSettings, type HookDraft, type HookMomentChoice, HooksSettings, type IconName, Modal, RuntimeSettings, Select, SettingsFrame, SettingsIntro, StorageSettings } from "../view/ui";
 import { API, type EditorAreaChoice, SettingsChange, SettingsView, ThemeChoice, WindowChoice } from "../server/protocol";
 import { bridge } from "./bridge";
+import CommandCheckSettings from "./CommandCheckSettings";
 import ConnectorsPage from "./ConnectorsPage";
 import EnvironmentSettings from "./EnvironmentSettings";
 import MachinesSettings from "./MachinesSettings";
@@ -28,7 +29,9 @@ import { WorktreeFolders } from "./WorktreeLine";
  *               memory, to add, edit and delete.
  *   Runtimes    one card per runtime: its program, Set as default,
  *               the Enabled / Disabled switch, and its denied tools. Add a runtime below
- *               them, and Remove on the ones added.
+ *               them, and Remove on the ones added. Under them, the
+ *               runtime and model failed command blocks are checked
+ *               with (CommandCheckSettings.tsx).
  *   Hooks       one row per hook in settings.json (when it runs, which
  *               kinds of tool call, the command, the timeout), Add a hook
  *               below them, and Remove on each.
@@ -762,6 +765,10 @@ export default function SettingsPage({ section }: {
                         onRemoveCancel={() => setRemoving(undefined)}
                         onRemoveConfirm={id => void removeRuntime(id)} />
                 )
+                : null}
+
+            {section === "runtimes"
+                ? <CommandCheckSettings view={view} locked={locked} onChange={change} />
                 : null}
 
             {section === "hooks"

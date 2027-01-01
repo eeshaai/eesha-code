@@ -62,6 +62,12 @@ export interface SettingsView {
      */
     defaultRuntime?: string;
 
+    /**
+     * `eesha.commandCheck` - the runtime and model a failed command block
+     * is checked with. Not set: failed blocks get no Check button.
+     */
+    commandCheck?: { runtime: string; model: string };
+
     /** The cards of the Connectors section, and the words the settings search finds each by. */
     connectors: { id: string; title: string; words: string }[];
 
@@ -160,4 +166,7 @@ export interface SettingsChange {
 
     /** One environment variable allowed, or denied: taken out of or written into `env.denied`. */
     env?: { name: string; allowed: boolean };
+
+    /** The runtime and model failed command blocks are checked with. `null` removes `eesha.commandCheck`. */
+    commandCheck?: { runtime: string; model: string } | null;
 }

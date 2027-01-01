@@ -53,6 +53,9 @@ export interface Tab {
 
     /** The git panel's AI button is writing a message - this stops it. */
     gitJob?: { stop(): void };
+
+    /** Failed command blocks being checked (Check with <model>), by the id the page gave - each stops its own. */
+    checkJobs?: Map<string, { stop(): void }>;
 }
 
 /** One chat kept by the server - with a tab showing it, or waiting for one. */
@@ -297,6 +300,9 @@ export function endTab(server: EeshaServer, tab: Tab): void {
     tab.fileWatch?.close();
     tab.fileWatch = undefined;
     tab.gitJob?.stop();
+
+    for (const job of tab.checkJobs?.values() ?? [])
+        job.stop();
 
     if (server.tabs.get(tab.id) === tab)
         server.tabs.delete(tab.id);

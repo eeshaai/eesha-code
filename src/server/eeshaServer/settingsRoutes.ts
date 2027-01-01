@@ -1,6 +1,7 @@
 import * as http from "http";
 import * as path from "path";
 
+import { modelsOf } from "../../chat/aiChoice";
 import { askFromTool } from "../../chat/chatController/toolAsks";
 import { NOT_INTERACTIVE } from "../../core/agent/AgentSession";
 import type { AskToolInput } from "../../core/agent/providers/askTool";
@@ -20,6 +21,7 @@ import { emptyTrash, removeOrphanScratch } from "../storage";
 import { buildFromSource, checkForUpdate, installKind, isVersion, noteRebuilt, startUpgradeHelper } from "../update";
 import type { EeshaServer } from "../EeshaServer";
 import { isChatProof } from "../security";
+import { serverAiEnv } from "../ServerChatHost";
 import { readJsonBody, sendJson } from "./replies";
 
 /*
@@ -214,6 +216,16 @@ export async function settingsRoutes(server: EeshaServer, response: http.ServerR
 
         case API.freePort:
             return sendJson(response, 200, { port: await freePort() });
+
+        case API.settingsModels: {
+
+            if (typeof body.runtime !== "string" || !body.runtime.trim())
+                return sendJson(response, 400, { problem: "Send the runtime's id." });
+
+            const models = await modelsOf(body.runtime, serverAiEnv(text => server.toAll({ type: "eesha.note", text })));
+
+            return sendJson(response, 200, { models: (models ?? []).map(({ id, name }) => ({ id, ...(name ? { name } : {}) })) });
+        }
 
         case API.settingsChange:
         case API.settingsSave:

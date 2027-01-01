@@ -400,11 +400,12 @@ export const API = {
     gitMessage: "/api/git/message",
 
     /**
-     * `{ view }` → `{ shells: ShellChoice[], admin: boolean, machines: string[] }`.
+     * `{ view }` → `{ shells: ShellChoice[], admin: boolean, machines: string[], check?: string }`.
      * The shells on this machine, the default first. `admin`: Run as
      * admin works here (Windows only). `machines`: the names of the
      * machines this tab's workspace offers (see
-     * docs/phase-2/6-machines.md).
+     * docs/phase-2/6-machines.md). `check`: the name of the model a
+     * failed block is checked with - not sent when there is none.
      */
     shells: "/api/shells",
 
@@ -418,6 +419,15 @@ export const API = {
 
     /** `{ view, id }` → `{ ok: true }`. Stops a run this tab started. */
     runStop: "/api/run/stop",
+
+    /**
+     * `{ view, id, code, output, exit?, shell?, folder?, machine? }` →
+     * `{ answer }` or `{ problem }`. Asks the model in `eesha.commandCheck`
+     * why a command block's run failed, in a hidden session that only
+     * reads this tab's session folders and is deleted after. Nothing goes
+     * to the chat. `{ view, id, stop: true }` stops the check with that id.
+     */
+    runCheck: "/api/run/check",
 
     /**
      * `{ view, code, shell, folder }` → `{ ok: true }` or `{ problem }`.
@@ -452,6 +462,12 @@ export const API = {
 
     /** SettingsChange → SettingsView or `{ problem }`. Written into settings.json at once. */
     settingsChange: "/api/settings/change",
+
+    /**
+     * `{ runtime }` → `{ models: { id, name? }[] }` or `{ problem }`. A
+     * runtime's model list, for the "Check failed commands with" picker.
+     */
+    settingsModels: "/api/settings/models",
 
     /** `{ text }` → SettingsView or `{ problem }`. The whole settings.json, checked before it is written. */
     settingsSave: "/api/settings/save",

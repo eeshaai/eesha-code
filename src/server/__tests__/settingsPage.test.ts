@@ -229,6 +229,34 @@ describe("a simple control's change", () => {
     });
 });
 
+describe("the runtime and model that check failed commands", () => {
+
+    it("writes them, shows them, and removes them with null", async () => {
+
+        expect((await settingsView(7420, new Set())).commandCheck).toBeUndefined();
+
+        expect(await changeSettings({ commandCheck: { runtime: "claude", model: "haiku" } })).toEqual({ ok: true });
+        expect(written().eesha.commandCheck).toEqual({ runtime: "claude", model: "haiku" });
+        expect((await settingsView(7420, new Set())).commandCheck).toEqual({ runtime: "claude", model: "haiku" });
+
+        expect(await changeSettings({ commandCheck: null })).toEqual({ ok: true });
+        expect(written().eesha.commandCheck).toBeUndefined();
+    });
+
+    it("refuses a runtime the picker does not show, and a pair with a part missing", async () => {
+
+        // Only claude is found, so ghcp is not shown.
+        expect(await changeSettings({ commandCheck: { runtime: "ghcp", model: "gpt-5-mini" } })).toEqual({ problem: expect.stringContaining("Tick ghcp first") });
+        expect(await changeSettings({ commandCheck: { runtime: "claude", model: " " } })).toHaveProperty("problem");
+        expect(fs.existsSync(file())).toBe(false);
+    });
+
+    it("refuses a settings.json whose commandCheck is not a runtime and a model", async () => {
+
+        expect(await saveSettingsText(JSON.stringify({ eesha: { commandCheck: { runtime: "claude" } } }))).toEqual({ problem: expect.stringContaining("eesha.commandCheck") });
+    });
+});
+
 describe("adding and removing a runtime", () => {
 
     // A program that is surely on the machine, by its full path: node itself.

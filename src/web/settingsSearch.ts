@@ -56,6 +56,7 @@ const FIXED: readonly SettingRow[] = [
 ];
 
 const RUNTIME_ADD: SettingRow = { key: "runtime:add", section: "runtimes", label: "Add a runtime", words: "new agent program command acp" };
+const COMMAND_CHECK: SettingRow = { key: "commandCheck", section: "runtimes", label: "Check failed commands with", where: "Failed commands", words: "command block error fix model run failed check" };
 const HOOK_ADD: SettingRow = { key: "hooks:add", section: "hooks", label: "Add a hook", words: "hooks before after tool call turn ends asks command" };
 const MACHINE_ADD: SettingRow = { key: "machines:add", section: "machines", label: "Add a machine", words: "machines computer remote ssh server" };
 
@@ -97,7 +98,7 @@ export function settingRows(view: SettingsView | undefined): SettingRow[] {
             rows.push({ key: `tools:${runtime.id}`, section: "runtimes", label: "Denied tools", where: name, words: `${runtime.id} turn off tools block deny` });
     }
 
-    rows.push(RUNTIME_ADD);
+    rows.push(RUNTIME_ADD, COMMAND_CHECK);
 
     (view?.hooks ?? []).forEach((hook, index) => rows.push({
         key: `hook:${index}`,
