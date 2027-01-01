@@ -276,6 +276,22 @@ export interface MadeItem {
     changed?: number;
 }
 
+/**
+ * A file in this chat's artifacts folder. The footer lists it with the
+ * things above. See filesIn in server/artifacts.ts.
+ */
+export interface MadeFile {
+
+    /** The full path - a click opens it. */
+    path: string;
+
+    /** Its path in the folder, with `/`: `login.html`, `notes/plan.md`. */
+    name: string;
+
+    /** When it was last written, epoch ms. */
+    at: number;
+}
+
 export type MadeKind = "pull" | "issue" | "release" | "workItem" | "build" | "workflowRun";
 
 /**
@@ -397,8 +413,8 @@ export type ToChatView =
     /** This chat's wakeups waiting and jobs running - the strip above the message box. Empty: no strip. */
     | { type: "background"; items: BackgroundItem[] }
 
-    /** What this chat's connector writes made, oldest first - the footer's list. Empty: no footer item. */
-    | { type: "made"; items: MadeItem[] };
+    /** What this chat's connector writes made, oldest first, and the files in its artifacts folder - the footer's list. Both empty: no footer item. */
+    | { type: "made"; items: MadeItem[]; files: MadeFile[] };
 
 /**
  * The log kind of the line the Compact button leaves in the thread: the

@@ -106,7 +106,7 @@ function setUp(folders: string[], chatId = "chat-1", answer?: string, scratch = 
     };
 
     const host = new ServerChatHost(server, { folders, scratch, ...(workspace ? { workspace } : {}) });
-    const chat = { chatId, reveal: vi.fn() } as unknown as ChatController;
+    const chat = { chatId, reveal: vi.fn(), postMade: vi.fn() } as unknown as ChatController;
 
     host.bind(chat);
 
@@ -704,6 +704,34 @@ describe("designs", () => {
         chat.busy = false;
         host.turnOver();
         expect(designVersions(old).at(-1)).toMatchObject({ n: 4, kind: "ai", text: "and blue" });
+    });
+
+    it("every file in the folder is in the footer's list, sent again only when a file is new, changed or gone", () => {
+
+        const { host, chat } = setUp([temporaryFolder()], "chat-files");
+        const folder = eeshaPath("sessions", "chat-files-artifacts");
+        const posted = vi.mocked(chat.postMade);
+
+        // As the chat does: it asks for the files when it posts the list.
+        posted.mockImplementation(() => { host.madeFiles(); });
+
+        const gate = host.gate("claude", temporaryFolder())!;
+
+        gate.afterTool!(call(folder), "done");
+        expect(posted).not.toHaveBeenCalled();
+
+        const notes = write(folder, "notes.md", "one");
+
+        gate.afterTool!(call(notes), "done");
+        gate.afterTool!(call(notes), "done");
+        host.turnOver();
+        expect(posted).toHaveBeenCalledTimes(1);
+        expect(host.madeFiles()).toEqual([{ path: notes, name: "notes.md", at: fs.statSync(notes).mtimeMs }]);
+
+        fs.rmSync(notes);
+        host.turnOver();
+        expect(posted).toHaveBeenCalledTimes(2);
+        expect(host.madeFiles()).toEqual([]);
     });
 
     it("the agent may write one without a card at Manual, and nothing else", async () => {

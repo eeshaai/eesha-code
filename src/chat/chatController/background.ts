@@ -17,13 +17,14 @@ export function postBackground(controller: ChatController): void {
 }
 
 /**
- * The footer's list of what this chat's connector writes made. Public:
- * the server calls it when a write adds to it.
+ * The footer's list: what this chat's connector writes made, and the
+ * files in its artifacts folder. Public: the server calls it when either
+ * changes.
  */
 export function postMade(controller: ChatController): void {
 
     if (controller.host.madeItems)
-        controller.post({ type: "made", items: controller.host.madeItems() });
+        controller.post({ type: "made", items: controller.host.madeItems(), files: controller.host.madeFiles?.() ?? [] });
 }
 
 /**

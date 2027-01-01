@@ -15,7 +15,7 @@ import type { ChatHost, ChatNotice, ChatPermissions, PhaseOwner } from "../chat/
 import type { ChatStore } from "../chat/chatStore";
 import { levelGate } from "../chat/permissionLevels";
 import type { Background, CommandVerdict } from "./background/Background";
-import type { BackgroundAction, BackgroundItem, ChatSpecLink, MadeItem } from "../shared/chatMessages";
+import type { BackgroundAction, BackgroundItem, ChatSpecLink, MadeFile, MadeItem } from "../shared/chatMessages";
 import type { FileMatch, PathMatch } from "../shared/composeFiles";
 import type { Session, SessionPlace } from "./connectors/base/connector";
 import type { Connectors } from "./connectors/base/Connectors";
@@ -33,7 +33,7 @@ import { readSession, rememberFolders, SavedSession, sessionBranchOf, writeSessi
 import { workspaceByKey } from "./workspaces";
 import { readMade } from "./sessionMade";
 import { SYSTEM_FILE } from "../shared/design";
-import { artifactsDir, designsIn } from "./artifacts";
+import { artifactsDir, designsIn, filesIn } from "./artifacts";
 import { hasVersions, keepVersion, versionText } from "./designVersions";
 import { closedText } from "./worktrees";
 import type { WorktreeSetups } from "./worktreeSetup";
@@ -250,6 +250,9 @@ export class ServerChatHost implements ChatHost {
     /** The designs in the artifacts folder as last seen - see {@link showDesigns}. */
     private designs?: { folder: string; seen: Map<string, string> };
 
+    /** The files of the footer's list as last sent, as JSON - see {@link showFiles}. */
+    private filesSent = "[]";
+
     /** The first message of the running turn, which names the version it makes of the designs. */
     private asked?: string;
 
@@ -444,6 +447,8 @@ export class ServerChatHost implements ChatHost {
 
         if (mark)
             this.designs!.seen.set(file, mark);
+
+        this.showFiles();
     }
 
     /**
@@ -489,6 +494,34 @@ export class ServerChatHost implements ChatHost {
                 this.server.toPage(this.chat, { type: "eesha.design", path: file });
     }
 
+    /** Sends the footer's list again when a file in the artifacts folder is new, changed or gone. Looked at when the designs are. */
+    private showFiles(): void {
+
+        if (this.chat && JSON.stringify(this.listFiles()) !== this.filesSent)
+            this.chat.postMade();
+    }
+
+    /**
+     * Every file in the artifacts folder. The folder is read also when
+     * designs are turned off now: what is in it was made before.
+     */
+    private listFiles(): MadeFile[] {
+
+        const owner = this.scratchOf ?? this.chat?.chatId;
+
+        return owner ? filesIn(artifactsDir(owner)) : [];
+    }
+
+    /** See `ChatHost.madeFiles`. */
+    madeFiles(): MadeFile[] {
+
+        const files = this.listFiles();
+
+        this.filesSent = JSON.stringify(files);
+
+        return files;
+    }
+
     /** See plugins in serverChatHost/sessionSetup.ts. */
     plugins(): PluginHost {
         return plugins(this);
@@ -522,6 +555,7 @@ export class ServerChatHost implements ChatHost {
     /** See turnOver in serverChatHost/chatBackground.ts. */
     turnOver(): void {
         this.showDesigns();
+        this.showFiles();
 
         // The next turn may run already: listing this one's files can take minutes. Its start kept the designs, and its message must not be lost.
         if (!this.chat?.busy)
@@ -622,6 +656,7 @@ export class ServerChatHost implements ChatHost {
             afterTool: (call, outcome) => {
 
                 this.showDesigns();
+                this.showFiles();
 
                 if (outcome === "done" && (call.savesMemory || savesIn(memory, call, workingDirectory)))
                     this.savedThere = true;
