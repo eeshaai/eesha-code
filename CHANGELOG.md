@@ -7,6 +7,8 @@ Each version of Eesha Code on npm, newest first. A line says what changed for yo
 The first stable release. Nothing you use is taken away. The one difference is the first claude session, which downloads Claude's Agent SDK. The major number changes because this is the version made public, now tested on Linux as well as Windows.
 
 - Claude's Agent SDK is no longer inside the package, because its licence gives no permission to copy it. The first `claude` session downloads it from npm into `~/.eesha/claude-agent-sdk` (about 5 MB, once), with your own npm settings. It needs no Claude program of its own: your Claude Code is used, as before.
+- If npm hangs while downloading Claude's Agent SDK, it is stopped after 5 minutes and the session says so. A download folder left without the SDK's code file is downloaded again, and the first download no longer counts against the time the model list has.
+- Updated packages: Claude Agent SDK 0.3.353, Copilot SDK 2.0.16, ACP SDK 2.15.0, koffi 3.5.1, highlight.js 11.13.0.
 - Every `eesha` command no longer prints Node's "SQLite is an experimental feature" warning before its own output.
 - The unit tests pass on Linux, and run there on every change, with the browser tests. Before, they ran on Windows only. macOS runs the browser tests.
 - A spec's waiting messages no longer go out from the wrong chat.
