@@ -4,6 +4,7 @@ import { logger, messageOf } from "../../core/logging/logger";
 import type { EeshaServer } from "../EeshaServer";
 import { sendJson } from "../eeshaServer/replies";
 import { readRelayFile } from "./relayFile";
+import { relayFlagOn } from "./relayFlag";
 import { RelayLink } from "./relayLink";
 import { serverRelayHost } from "./serverHost";
 
@@ -16,6 +17,8 @@ import { serverRelayHost } from "./serverHost";
  *   POST /control/relay/cancel   ends the open pairing QR code
  *   POST /control/relay/remove   ?id=... takes a phone off the list
  *   POST /control/relay/reload   reads relay.json again: on, off, a new relay
+ *
+ * All of it only when the phoneRelay feature flag is on - see relayFlag.ts.
  */
 
 /** Starts the relay link when relay.json says it is on. Never throws: a problem is logged and the server goes on. */
@@ -28,6 +31,14 @@ export async function startRelay(server: EeshaServer): Promise<void> {
 
     if (!relay?.on)
         return;
+
+    // The feature flag comes first: off, relay.json saying on changes nothing.
+    if (!await relayFlagOn()) {
+
+        logger.info("Eesha Code: relay.json says the phone relay is on, but the phoneRelay feature flag is off, so it stays off.");
+
+        return;
+    }
 
     try {
 
@@ -44,6 +55,15 @@ export async function startRelay(server: EeshaServer): Promise<void> {
 }
 
 export async function relayControl(server: EeshaServer, request: http.IncomingMessage, response: http.ServerResponse, url: URL): Promise<void> {
+
+    // The flag was turned off while the server ran: the link goes, and nothing else is done.
+    if (!await relayFlagOn()) {
+
+        server.relay?.stop();
+        server.relay = undefined;
+
+        return sendJson(response, 200, { off: true, flagOff: true });
+    }
 
     if (request.method === "POST" && url.pathname === "/control/relay/reload") {
 

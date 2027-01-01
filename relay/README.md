@@ -12,7 +12,7 @@ Use Eesha Code from your phone while Eesha Code keeps running on your PC.
 2. You pair the phone once, by scanning a QR code that `eesha relay pair` shows on the PC.
 3. Everything the phone and the PC say to each other is encrypted end to end. The relay only passes the bytes on and never has a key. But the relay also serves the phone app's own code. So someone who takes over the relay can send the phone changed code, and that code can read the pairing QR code and your chats. Run the relay yourself, on a machine only you control.
 4. Eesha Code on the PC still listens on `127.0.0.1` only, as before. The phone never reaches it directly.
-5. The relay is **off** until you run `eesha relay setup`. Without it, nothing changes.
+5. The relay is a preview behind a feature flag, **off** by default. It works only after you turn the flag on (part 3) and run `eesha relay setup`. Without both, nothing changes.
 
 What the phone app can do (and nothing more itself):
 
@@ -44,7 +44,15 @@ The development settings are in `src/Eesha.Relay/appsettings.Development.json`. 
 
 ## 3. Connect Eesha Code and pair a phone
 
-On the PC, with Eesha Code built from this branch:
+First turn on the feature flag. Add this to `~/.eesha/settings.json` (or in Eesha Code: Settings > settings.json):
+
+```json
+"features": { "phoneRelay": true }
+```
+
+Only your own `~/.eesha/settings.json` can turn it on. A workspace's `.eesha/settings.json` cannot. With the flag off, every `eesha relay` command only says how to turn it on, and the server does not connect to a relay even if `relay.json` says on. If you turn the flag off later, a running Eesha Code drops the relay at its next start, or at once when you run any `eesha relay` command.
+
+Then, on the PC, with Eesha Code built from this branch:
 
 ```powershell
 eesha relay setup http://localhost:5232 --key dev-registration-key
@@ -73,7 +81,7 @@ A phone only allows the encryption on an https page, and it cannot reach `localh
 
 Run each step in PowerShell on the PC.
 
-1. Build Eesha Code from this branch and the phone app (once):
+1. Build Eesha Code from this branch and the phone app (once), and turn on the `phoneRelay` flag as in part 3:
 
    ```powershell
    npm ci; npm run build; npm link

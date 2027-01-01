@@ -21,6 +21,7 @@ import { nodeTooOld } from "./nodeVersion";
 import { eeshaHome, eeshaPath } from "./paths";
 import { ensureKey, KEY_HEADER, resetKey } from "./security";
 import { relayCommand } from "./relay/relayCommand";
+import { relayFlagOffText, relayFlagOn } from "./relay/relayFlag";
 import { readServerFile, removeServerFile } from "./serverFile";
 import { readServerSettings } from "./settings";
 import { packageVersion } from "./version";
@@ -62,7 +63,8 @@ const USAGE = `Eesha Code - a session with AI coding agents in its own window.
   eesha key reset          Make a new key: every old link and open page stops
                            working. Stop the server first.
   eesha relay              Use Eesha Code from your phone, through a relay you
-                           run. Off until eesha relay setup. See eesha relay help.
+                           run. A preview: needs the phoneRelay feature flag.
+                           See eesha relay help.
   eesha --version          Print the version.
 
 Files: ${eeshaHome()}
@@ -693,6 +695,20 @@ async function main(): Promise<number> {
             return connect(rest[0]);
 
         case "relay": {
+
+            // A preview behind the phoneRelay feature flag: off, only how to turn it on.
+            if (!await relayFlagOn()) {
+
+                // A running server that still has a relay link drops it: its control route checks the flag too.
+                const running = readServerFile();
+
+                if (running)
+                    await control(running.port, ensureKey(), "POST", "/control/relay/reload").catch(() => undefined);
+
+                console.log(relayFlagOffText());
+
+                return ["help", "--help", undefined].includes(rest[0]) ? 0 : 1;
+            }
 
             const key = ensureKey();
             const saved = readServerFile();

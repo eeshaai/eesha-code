@@ -29,8 +29,10 @@ export const RELAY_USAGE = `Use Eesha Code from your phone, through a relay you 
   eesha relay off       Stop using the relay. Phones stay paired.
   eesha relay on        Use the relay again.
 
-The relay is off until you run setup. Eesha Code still listens on this PC
-only: the phone reaches it through the relay, end-to-end encrypted.`;
+A preview: it works only with "features": { "phoneRelay": true } in your
+~/.eesha/settings.json. Then the relay is still off until you run setup.
+Eesha Code still listens on this PC only: the phone reaches it through the
+relay, end-to-end encrypted.`;
 
 /** How the command reaches the running server: undefined when no server runs. */
 export type ServerCall = (method: "GET" | "POST", route: string) => Promise<unknown> | undefined;

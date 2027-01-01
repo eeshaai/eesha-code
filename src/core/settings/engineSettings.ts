@@ -232,7 +232,19 @@ export const FEATURE_FLAGS = {
      * agent that answers with v1 is started again on v1, and Eesha Code
      * remembers that until it restarts. A reopened chat always uses v1.
      */
-    acpV2: "Talk ACP v2 to ACP agents that speak it (claude-agent-acp does). v2 is a preview that the ACP SDK says can change in any release. Other agents, and reopened chats, stay on ACP v1. For testing only."
+    acpV2: "Talk ACP v2 to ACP agents that speak it (claude-agent-acp does). v2 is a preview that the ACP SDK says can change in any release. Other agents, and reopened chats, stay on ACP v1. For testing only.",
+
+    /**
+     * The phone relay - see `server/relay` and relay/README.md. A paired
+     * phone reaches the chats on this PC through a relay that the person
+     * runs.
+     *
+     * Off by default. Off, `eesha relay` only says how to turn it on,
+     * and the server never connects to a relay, even when relay.json
+     * says on. Read from the profile's settings.json only: a workspace's
+     * file cannot turn it on. See `relayFlagOn`.
+     */
+    phoneRelay: "Let a paired phone use Eesha Code through a relay you run (eesha relay). Preview. Read from your own settings.json only, not a workspace's."
 } as const;
 
 /** The `features:` section - every known flag, on or off. @see FEATURE_FLAGS */
