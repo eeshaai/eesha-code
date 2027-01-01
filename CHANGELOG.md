@@ -2,18 +2,50 @@
 
 Each version of Eesha Code on npm, newest first. A line says what changed for you.
 
-## 4.0.0
+## 4.2.1 - 2026-12-31
+
+- Kiro asks its questions on a card in every mode. Before, it did so only in the Spec, Quick Spec and Bug Fix modes. A late answer goes to Kiro as your next message.
+- A failed command block can be checked by a model: pick a runtime and a model under Settings > Runtimes > "Failed commands", then press "Check with <model>". It shows the cause and a corrected command. It can only read files.
+- "Made in this session" in the footer also lists the files in the session's artifacts folder, designs too. A click opens one.
+- Links to files in a reply open in more cases: full Windows paths, file:/// links, a name with a line number, and paths with spaces. A link to a folder opens it in Explorer or Finder.
+- A chat table keeps its header row on screen while you scroll, and short words in it stay on one line.
+- When Kiro compacts a chat by itself, the Logs tab shows one finished line, not two.
+- Updated package: ACP SDK 2.16.1.
+
+## 4.2.0 - 2026-12-22
+
+- A spec's file opens in the same kind of tab as any Markdown file. One bar at the top has the path, Outline, Edit, and the switch between the document, the plain file and its changes. The bar under the document is gone.
+- Edits you have not saved stay when you switch the tab to the plain file or a diff and back.
+
+## 4.1.0 - 2026-12-21
+
+- Every Markdown file opens as a formatted document that you can edit and save, with the view specs use. It replaces the old preview.
+- An open file is read again when it changes on disk, so the Reload buttons are gone.
+- The Spec explorer hides specs with no change in the last 28 days. "Load older specs" shows them, and a search still looks in all specs.
+- The Session explorer lists only session names. The work item card on top is gone.
+- A long tab name is cut short. Its hover text has the full name.
+- A citation that opens another stage's file goes to the cited lines.
+
+## 4.0.1 - 2026-12-21
+
+- The session is now in the middle, and files open on its right. A button at the end of the tabs, or Settings > General > Editor area, swaps the two.
+- The Spec explorer is a tree: each spec, its repos, its stages and their sessions. It has a search, a sort, and a pin to keep a spec at the top.
+- Each stage of a spec has its own page with a Start button, and its file opens as a tab beside the session.
+
+## 4.0.0 - 2026-12-21
 
 The first stable release. Nothing you use is taken away. The one difference is the first claude session, which downloads Claude's Agent SDK. The major number changes because this is the version made public, now tested on Linux as well as Windows.
 
 - Claude's Agent SDK is no longer inside the package, because its licence gives no permission to copy it. The first `claude` session downloads it from npm into `~/.eesha/claude-agent-sdk` (about 5 MB, once), with your own npm settings. It needs no Claude program of its own: your Claude Code is used, as before.
+- If npm hangs while downloading Claude's Agent SDK, it is stopped after 5 minutes and the session says so. A download folder left without the SDK's code file is downloaded again, and the first download no longer counts against the time the model list has.
+- Updated packages: Claude Agent SDK 0.3.353, Copilot SDK 2.0.16, ACP SDK 2.15.0, koffi 3.5.1, highlight.js 11.13.0.
 - Every `eesha` command no longer prints Node's "SQLite is an experimental feature" warning before its own output.
 - The unit tests pass on Linux, and run there on every change, with the browser tests. Before, they ran on Windows only. macOS runs the browser tests.
 - A spec's waiting messages no longer go out from the wrong chat.
 - Issues start from a short form: a bug, an install or start problem, or a runtime you want. Each asks for `eesha --version` and `eesha doctor`.
 - Security problems are reported privately on GitHub, not in an issue (CONTRIBUTING.md and SECURITY.md say how).
 - THIRD-PARTY-NOTICES.md lists the licences of the Copilot SDK and the ACP SDK, whose code is compiled into the package.
-- A release to npm is started by hand from GitHub Actions. Every release on npm says which commit and which workflow made it (npm provenance).
+- A release to npm can be started by hand from GitHub Actions. npm then says which commit and which workflow made it (npm provenance).
 
 ## 3.10.0 - 2026-12-20
 
