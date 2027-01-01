@@ -5,6 +5,7 @@ import { Mermaid, mermaidSource } from "./Mermaid";
 import { CodeFence, fenceMeta } from "./markdown/CodeFence";
 import { linkedFile, keepBackslashes } from "./markdown/fileLink";
 import { CodeRenderer, LinkRenderer } from "./markdown/FileLinks";
+import { StickyTable } from "./markdown/StickyTable";
 
 export { CodeFence, fenceMeta } from "./markdown/CodeFence";
 
@@ -91,8 +92,9 @@ function Markdown({ children, components, expandableDiagrams = true, rehypePlugi
     // Merged once per distinct input, so the identity react-markdown
     // sees changes only when a caller's own renderers do.
     // Links and inline code open files in a chat (see FileLinks.tsx);
-    // a caller's own renderers win.
-    const merged = useMemo<Components>(() => ({ pre, a: LinkRenderer, code: CodeRenderer, ...components }), [pre, components]);
+    // a table's header row follows the chat's scroll (see
+    // StickyTable.tsx); a caller's own renderers win.
+    const merged = useMemo<Components>(() => ({ pre, a: LinkRenderer, code: CodeRenderer, table: StickyTable, ...components }), [pre, components]);
 
     return (
         <ReactMarkdown remarkPlugins={REMARK_PLUGINS} urlTransform={keepFileLinks} rehypePlugins={rehypePlugins} components={merged}>
