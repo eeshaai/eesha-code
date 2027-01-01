@@ -375,6 +375,8 @@ function realRootOf(root: PluginRoot): PluginRoot {
  * every child whatever `env` says (`PATH`, `HOMEDRIVE`, `HOMEPATH`,
  * `LOGONSERVER`, `SYSTEMDRIVE`, `SYSTEMROOT`, `TEMP`, `USERDOMAIN`,
  * `USERNAME`, `USERPROFILE`, `WINDIR`). None of those is a credential.
+ * On macOS the system adds `__CF_USER_TEXT_ENCODING` (the user's number
+ * and text encoding) to every Node process as it starts; no secret either.
  *
  * Adding a name here widens what every user plugin can read.
  */
