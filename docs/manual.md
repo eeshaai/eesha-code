@@ -161,6 +161,7 @@ The page shows one session at a time. Each area has one job: the left shows wher
 4. **Hide.** × at the right of the tabs hides the editor area and keeps its tabs; "Editor · N tabs", in a row over the chat that shows only then, brings it back.
 5. **Maximize.** The button before × gives the editor area the whole row: the session (on a workspace page, the page) and the panel hide. Press it again to bring them back as they were. Ctrl+B, Ctrl+Shift+G and Ctrl+Shift+E also end it and show the panel, and so does closing the last tab.
 6. **On the start page and on a workspace page** a file takes the page's place. The page comes back when the last tab closes.
+7. **Tabs.** A name too long for a tab ends in "..."; hover the tab to see the whole name. A file open in a tab (a spec's file too) is read again by itself when it changes on disk, so there is no Reload button. Unsaved edits stay.
 
 **Export** saves the session as `<session name>.md`, through the browser's own download. The text is the same as the file a Handover writes: what each side said, and each tool call with the first 30 lines of its output. It starts with "# Handover:" for that reason.
 
@@ -176,7 +177,7 @@ The panel on the left shows one workspace at a time, in the view the icon bar pi
 There are no folder groups. A session is in the workspace it was started in, or in "No workspace". A session in "No workspace" can still work in folders of its own - a main folder and others - but it has no specs, no workspace memory and no work item, even when its folder is a workspace's main folder. Sessions made before workspaces recorded a workspace are all in "No workspace". `>spec` in such a session says to open the workspace the spec belongs to and start a session there.
 3. **Add a workspace...**
 
-**The Session explorer** has **New session** (with the workspace's folders, runtime and model) on its head. When the workspace is for a work item (an Azure DevOps work item or a GitHub issue), a card on top shows its number, its title, where it lives, and how many sessions and specs the workspace has. Under it, a box filters the rows by name. Only sessions are listed; specs have their own view (3.3). A spec's sessions are in the Spec explorer, not here. The groups, each hidden while it is empty:
+**The Session explorer** has **New session** (with the workspace's folders, runtime and model) on its head. On top, a box filters the rows by name. Only session names are listed: there is no card and no heading over them; specs have their own view (3.3). A spec's sessions are in the Spec explorer, not here. The groups, each hidden while it is empty:
 
 1. **Pinned** - the pinned sessions of every workspace.
 2. **Needs you** - the sessions of this workspace whose agent waits for your answer.
@@ -243,13 +244,14 @@ SDD (spec-driven development) always runs in a workspace. It is always on: there
 
 1. **The Spec explorer** is a tree with four levels, one line each: the spec, the repos that have it, its stages, and each stage's sessions.
    1. **All lines are closed when the page loads**, except the ones that lead to the spec session you have open. A click on an arrow, a spec or a repo opens or closes it. **Collapse all** on the view's head closes everything. A closed line has a dot when something under it works or waits for you.
-   2. **A spec** is one line, also when several repos have a spec with that name; the closed line says how many repos. A repo with more than one style in this workspace has the style in grey after its name.
+   2. **A spec** is one line, also when several repos have a spec with that name. Under the spec's name each repo shows the name of its own folder. A repo with more than one style in this workspace has the style in grey after its name.
    3. **Stages** are all listed, in the order they run. A stage whose file is not written yet has a grey name. On the right: "now" (its turn has come), "working", or "needs you" (its chat asked a question).
    4. **A click on a stage** opens its newest session, and its file as a tab. With no session on this machine it opens the stage's own page (point 4). **A click on a session** opens that session. The start page's spec links go to the spec's last session.
    5. **Search specs** keeps the specs with your text in their name. **Sort** on the view's head lists the specs **Recent first** (the default: the last change of a file, or the last message in a session) or **A to Z**. The choice is kept per workspace.
    6. **The pin** on a spec's line keeps the spec at the top. Pins are per workspace and kept in this browser.
    7. **Which specs show.** The specs made in this workspace, from every folder of it. Specs made in another workspace on the same folder are not listed. A spec no workspace here made (a teammate's, or one from Kiro) shows in every workspace that added its folder. In a main folder it shows in the first workspace on that folder.
    8. **New spec** is on the head of the Spec explorer. It makes the spec in the workspace's main folder.
+   9. **Older specs.** A spec with no change in the last 28 days (the same time **Recent first** uses) is hidden. When some are hidden, **Load older specs** shows at the end of the list; a click shows them until the page is loaded again. A pinned spec, the spec of the open session and every search result show whatever their age.
 2. **No specs:** the Spec explorer says so. In an archived workspace it says to unarchive the workspace to see its specs.
 3. **New spec** first asks **How it runs**: an Eesha style, **Kiro** or **Spec Kit**.
    1. **Eesha style:** the kind ("[Custom] Feature" or "[Custom] Bug fix"), where it starts from (a line you type, an ADO work item, a GitHub issue, or files you already have, as full paths), and its name, which becomes the spec's folder name. **Create** writes `idea.md` with no AI and opens the first stage. Nothing runs until you press its Start button.
