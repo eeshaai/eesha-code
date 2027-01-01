@@ -719,6 +719,9 @@ ${message.prompt}` };
             return;
         }
 
+        if (event?.kind === "notice" && event.compaction)
+            this.translator.saidCompaction();
+
         if (event)
             publish(this, event);
     }

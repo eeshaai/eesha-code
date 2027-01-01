@@ -694,10 +694,35 @@ function session(update: AcpSessionUpdate): AcpSessionMessage {
     return { kind: "session_update", update };
 }
 
+/**
+ * The turn's tokens from claude-agent-acp's own copy of them. ACP took
+ * `usage` out of the idle report, and since 2.16.0 the SDK drops it from
+ * the report the adapter still sends (0.109.0). An adapter built on
+ * 2.16.0 sends `token_usage` updates in its place, which are not read
+ * here yet.
+ */
+function claudeUsage(update: Record<string, unknown>): AcpUsage | undefined {
+
+    const counts = (update._meta as { quota?: { token_count?: Record<string, unknown> } } | null | undefined)?.quota?.token_count;
+
+    if (typeof counts?.inputTokens !== "number" || typeof counts.outputTokens !== "number")
+        return undefined;
+
+    const count = (value: unknown): number | null => typeof value === "number" ? value : null;
+
+    return {
+        inputTokens: counts.inputTokens,
+        outputTokens: counts.outputTokens,
+        cachedReadTokens: count(counts.cachedInputTokens),
+        cachedWriteTokens: count(counts.cachedWriteTokens),
+        ...(typeof counts.totalTokens === "number" ? { totalTokens: counts.totalTokens } : {})
+    };
+}
+
 /** The idle report as a v1 `PromptResponse`. An `error` stop names its message. Exported for tests. */
 export function v1Stop(update: Record<string, unknown>, stopReason: string | null | undefined): AcpPromptResponse {
 
-    const usage = update.usage as AcpUsage | null | undefined;
+    const usage = (update.usage as AcpUsage | null | undefined) ?? claudeUsage(update);
     const error = (update.error as { message?: unknown } | null | undefined)?.message;
 
     const reason = stopReason === "error" && typeof error === "string" && error
