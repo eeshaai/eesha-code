@@ -332,15 +332,37 @@ export class PluginLoader {
 
 }
 
-/** Whether a file is the plugin's own root, or under it. */
+/**
+ * Whether a file is the plugin's own root, or under it.
+ *
+ * Node keeps a module in its require cache under the module's real path.
+ * So the root is checked both as given and with its links followed: on
+ * macOS a folder under `/var` is cached as `/private/var/...`.
+ */
 function inside(root: PluginRoot, file: string): boolean {
 
-    if (root.kind === "file")
-        return path.resolve(file) === path.resolve(root.path);
+    return [root.path, realPathOf(root.path)].some(rootPath => {
 
-    const relative = path.relative(root.path, file);
+        if (root.kind === "file")
+            return path.resolve(file) === path.resolve(rootPath);
 
-    return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+        const relative = path.relative(rootPath, file);
+
+        return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+    });
+}
+
+/** The path with its links followed, or as given if it cannot be read. */
+function realPathOf(file: string): string {
+
+    try {
+
+        return fs.realpathSync.native(file);
+
+    } catch {
+
+        return file;
+    }
 }
 
 /**

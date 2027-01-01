@@ -799,7 +799,13 @@ module.exports = {
                 // appear twice in different cases.
                 "HOMEDRIVE", "HOMEPATH", "LOGONSERVER", "PATH",
                 "SYSTEMDRIVE", "SYSTEMROOT", "USERDOMAIN", "USERNAME",
-                "USERPROFILE", "WINDIR"
+                "USERPROFILE", "WINDIR",
+
+                // What macOS itself puts into a Node process when it
+                // starts: the user's number and text encoding, such as
+                // "0x1F5:0x0:0x0". No host can withhold it, and it holds
+                // no secret.
+                "__CF_USER_TEXT_ENCODING"
             ]);
 
             expect(names.filter(name => !allowed.has(name))).toEqual([]);

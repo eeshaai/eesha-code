@@ -1,4 +1,5 @@
 import { ChildProcess, execFileSync, fork } from "child_process";
+import * as fs from "fs";
 import * as path from "path";
 import { EnvService } from "../../env/envService";
 import { getLogger, messageOf } from "../../logging/logger";
@@ -50,10 +51,15 @@ export class PluginSandbox {
      * current Node binary. If that binary is an Electron program,
      * `ELECTRON_RUN_AS_NODE` makes it behave as Node.
      */
+    private readonly workerPath: string;
+
     constructor(
-        private readonly workerPath: string,
+        workerPath: string,
         private readonly runtime: string = process.execPath
-    ) {}
+    ) {
+
+        this.workerPath = realPathOf(workerPath);
+    }
 
     /**
      * Reads a plugin's metadata without running any of it.
@@ -63,6 +69,9 @@ export class PluginSandbox {
      * but inside the same sandbox.
      */
     public describe(modulePath: string, root: PluginRoot): PluginDescription {
+
+        modulePath = realPathOf(modulePath);
+        root = realRootOf(root);
 
         const output = execFileSync(
             this.runtime,
@@ -157,6 +166,9 @@ export class PluginSandbox {
         answer: (message: FromWorker) => { value: T } | undefined,
         failure: (message: string) => T
     ): Promise<T> {
+
+        modulePath = realPathOf(modulePath);
+        root = realRootOf(root);
 
         return new Promise<T>((resolve, reject) => {
 
@@ -324,6 +336,35 @@ export class PluginSandbox {
 }
 
 /**
+ * The path with every symbolic link in it followed, or the path as given
+ * if it cannot be read.
+ *
+ * Node's permission model checks the real path of what is read, and Node
+ * loads a module under its real path. So a grant like
+ * `--allow-fs-read=/var/...` does not cover the file when `/var` is a
+ * link, as it is on macOS (to `/private/var`). Then the plugin cannot be
+ * loaded at all, and the worker's require guard, which compares against
+ * the root, would not know the plugin's files as its own. Both use the
+ * real path, so both agree with Node.
+ */
+function realPathOf(file: string): string {
+
+    try {
+
+        return fs.realpathSync.native(file);
+
+    } catch {
+
+        return file;
+    }
+}
+
+function realRootOf(root: PluginRoot): PluginRoot {
+
+    return { ...root, path: realPathOf(root.path) };
+}
+
+/**
  * The only host variables a sandboxed plugin's process inherits.
  *
  * `SystemRoot`/`windir`/`COMSPEC` are the ones Windows builds of Node
@@ -334,6 +375,8 @@ export class PluginSandbox {
  * every child whatever `env` says (`PATH`, `HOMEDRIVE`, `HOMEPATH`,
  * `LOGONSERVER`, `SYSTEMDRIVE`, `SYSTEMROOT`, `TEMP`, `USERDOMAIN`,
  * `USERNAME`, `USERPROFILE`, `WINDIR`). None of those is a credential.
+ * On macOS the system adds `__CF_USER_TEXT_ENCODING` (the user's number
+ * and text encoding) to every Node process as it starts; no secret either.
  *
  * Adding a name here widens what every user plugin can read.
  */

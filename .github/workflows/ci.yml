@@ -3,7 +3,7 @@ name: CI
 # Runs on every pull request and on every push to master:
 #   check   Linux: type check, build dist/ once, and check the built command.
 #           Hands dist/ to the browser tests and to the release workflow.
-#   unit    unit tests on Windows and Linux, the same steps on both. The
+#   unit    unit tests on Windows, Linux and macOS, the same steps on all. The
 #           plugin sandbox tests use the dist/ that the check job built.
 #   e2e     browser tests on Linux, split into two parts that run at the
 #           same time. They test the dist/ that the check job built.
@@ -77,10 +77,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS is not here yet: about 60 unit tests fail there (the plugin
-        # loader and sandbox, symlinked temp folders, the POSIX shell runs).
-        # Add macos-latest here once they pass.
-        os: [windows-latest, ubuntu-latest]
+        os: [windows-latest, ubuntu-latest, macos-latest]
 
     steps:
 

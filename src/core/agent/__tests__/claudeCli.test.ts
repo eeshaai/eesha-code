@@ -243,7 +243,9 @@ describe("globalCliBinary", () => {
             return;
         }
 
-        expect(globalCliBinary(link)).toBe(binary);
+        // The answer comes from the link's target, with its links followed:
+        // on macOS the temp folder under /var comes back as /private/var.
+        expect(globalCliBinary(link)).toBe(fs.realpathSync(binary));
     });
 });
 
