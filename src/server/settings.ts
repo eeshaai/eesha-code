@@ -30,6 +30,11 @@ import { eeshaPath, readJson } from "./paths";
  * the right, the session in the center. "center": in the center, the chat
  * on the right.
  *
+ * `commandCheck`: `{ "runtime": "claude", "model": "<model id>" }` - the
+ * runtime and model a failed command block is checked with. A failed
+ * block shows "Check with <model>" only while this is set and that
+ * runtime is still shown in the picker (server/commandCheck.ts).
+ *
  * `askBeforeWakeups`: false, the AI sets a wakeup with no question
  * asked - the chat shows a line and the strip has Cancel. True: each
  * wakeup it sets is asked first, in the tab showing the chat, and
@@ -76,6 +81,14 @@ export interface RuntimeTools {
     toolsOff: string[];
 }
 
+/** The runtime and model a failed command block is checked with - `eesha.commandCheck`. */
+export interface CommandCheckSetting {
+
+    runtime: string;
+
+    model: string;
+}
+
 export interface ServerSettings {
 
     port: number;
@@ -99,6 +112,9 @@ export interface ServerSettings {
 
     /** Each wakeup the AI sets is asked first - see the note at the top. */
     askBeforeWakeups: boolean;
+
+    /** What checks a failed command block. Not set: no Check button. */
+    commandCheck?: CommandCheckSetting;
 
     /** What was wrong with the file, said once at start. The defaults are used instead. */
     problems: string[];
@@ -186,7 +202,36 @@ export function serverSettingsFrom(json: unknown): ServerSettings {
             problems.push("eesha.askBeforeWakeups must be true or false - using false.");
     }
 
-    return { port, theme, fontSize, windows, editorArea, workingFolders, runtimes, askBeforeWakeups, problems };
+    const commandCheck = commandCheckFrom(own.commandCheck, problems);
+
+    return { port, theme, fontSize, windows, editorArea, workingFolders, runtimes, askBeforeWakeups, ...(commandCheck ? { commandCheck } : {}), problems };
+}
+
+/** Whether a value is a `commandCheck`: a runtime id and a model id, both filled in. */
+export function isCommandCheck(value: unknown): value is CommandCheckSetting {
+
+    if (!value || typeof value !== "object" || Array.isArray(value))
+        return false;
+
+    const { runtime, model } = value as Record<string, unknown>;
+
+    return typeof runtime === "string" && !!runtime.trim() && typeof model === "string" && !!model.trim();
+}
+
+/** `eesha.commandCheck`, or nothing - a wrong one is said and left out. */
+function commandCheckFrom(value: unknown, problems: string[]): CommandCheckSetting | undefined {
+
+    if (value === undefined)
+        return undefined;
+
+    if (!isCommandCheck(value)) {
+
+        problems.push("eesha.commandCheck must be { \"runtime\": \"<id>\", \"model\": \"<id>\" } - failed commands get no Check button.");
+
+        return undefined;
+    }
+
+    return { runtime: value.runtime.trim(), model: value.model.trim() };
 }
 
 /** Why `value` cannot be `eesha.workingFolders`, or nothing when it can. */

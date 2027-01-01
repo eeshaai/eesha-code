@@ -134,6 +134,7 @@ export async function settingsView(runningPort: number, inUse: ReadonlySet<strin
         runningPort,
         workingFolders: own.workingFolders,
         runtimeTools: own.runtimes,
+        ...(own.commandCheck ? { commandCheck: own.commandCheck } : {}),
         hookMoments: [...HOOK_MOMENTS],
         hookKinds: [...HOOK_KINDS],
         storage: { trash: trashStats(), scratch: scratchStats(inUse) }

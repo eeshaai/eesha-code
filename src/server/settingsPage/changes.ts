@@ -4,7 +4,7 @@ import { defaultRuntimeOf, startRuntime } from "../../chat/chatRules";
 import { foundOnly } from "../doctor";
 import { writeAtomic } from "../paths";
 import type { SettingsChange } from "../protocol";
-import { EDITOR_AREAS, serverSettingsFrom, FONT_SIZE, isFontSize, WINDOW_MODES, workingFoldersProblem } from "../settings";
+import { EDITOR_AREAS, serverSettingsFrom, FONT_SIZE, isCommandCheck, isFontSize, WINDOW_MODES, workingFoldersProblem } from "../settings";
 import { PAGE_FLAGS, THEMES, checkSettingsText, fileText, knownRuntimes, load, settingsFile, shownRuntimes } from "../settingsPage";
 import { runtimeToolsChange } from "./runtimes";
 
@@ -238,6 +238,32 @@ async function applyChange(change: SettingsChange): Promise<{ problem: string } 
 
         if (problem)
             return { problem };
+    }
+
+    if (change.commandCheck !== undefined) {
+
+        const block = section(json, "eesha");
+
+        if (change.commandCheck === null)
+            delete block.commandCheck;
+
+        else {
+
+            if (!isCommandCheck(change.commandCheck))
+                return { problem: "Pick a runtime and a model to check failed commands with." };
+
+            const settings = await engine();
+
+            if ("problem" in settings)
+                return settings;
+
+            if (!(shownAfter ?? shownRuntimes(settings)).includes(change.commandCheck.runtime))
+                return { problem: `Tick ${change.commandCheck.runtime} first: failed commands are checked only with a runtime the picker shows.` };
+
+            block.commandCheck = { runtime: change.commandCheck.runtime.trim(), model: change.commandCheck.model.trim() };
+        }
+
+        json.eesha = block;
     }
 
     return checkAndWrite(JSON.stringify(json, undefined, 2) + "\n");

@@ -525,6 +525,18 @@
     color: var(--color-fg-strong);
 }
 
+// A file's name in "Made in this session": it looks like the links beside it.
+.eesha-foot-list__open {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    text-align: left;
+    text-decoration: underline;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
 .eesha-foot-list__note {
     color: var(--color-fg-muted);
     font-size: var(--font-size-xs);
@@ -959,6 +971,27 @@
 
     // One view at a time: the session's ⋯ menu opens the others as tabs of their own.
     .phase-panel__tabs--row > .ee-tabs__list {
+        display: none;
+    }
+}
+
+// The Doc view's buttons in a file tab's top bar: Outline, what changed, review notes, and Edit or Cancel and Save.
+.eesha-doc-head {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--spacing-xs);
+
+    &:empty {
+        display: none;
+    }
+}
+
+// The Doc view in its tab: not a box of its own, and hidden while the tab shows the file or a diff.
+.eesha-doc-box {
+    display: contents;
+
+    &--away {
         display: none;
     }
 }

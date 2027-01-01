@@ -1,7 +1,7 @@
 import React from "react";
 
 import type { AccountUsage, ContextUsage, ModelSpend, Spend } from "../../core/models/run";
-import type { BackgroundItem, MadeItem, MadeKind } from "../../shared/chatMessages";
+import type { BackgroundItem, MadeFile, MadeItem, MadeKind } from "../../shared/chatMessages";
 import { startAgoText } from "../start/startText";
 import type { LogEntry } from "../templates/logEntry";
 import { contextPanel, type ContextCompact } from "../ChatView";
@@ -11,8 +11,8 @@ import { Button, FooterItem, FooterMeter, FooterSep, UiIcon, UsageRow, UsageTabl
 
 /*
  * The chat's own items in the page's footer, on its right: the new
- * things this session's connector writes made (pull requests, issues,
- * build runs...), what this session is running in the background, how full its context is, what it
+ * things this session made (files in its artifacts folder, and what its
+ * connector writes made: pull requests, issues, build runs...), what this session is running in the background, how full its context is, what it
  * has used, and its MCP servers when one of them failed. The page draws
  * them into the footer (see ChatPane's `side.footer`); the rest of the
  * footer is the page's.
@@ -61,6 +61,12 @@ export interface ChatFooterProps {
     /** What this session's connector writes made, oldest first. */
     made?: readonly MadeItem[];
 
+    /** The files in this session's artifacts folder, in the same list. */
+    files?: readonly MadeFile[];
+
+    /** Opens one of them: a design in the Design tab, any other as a thread link opens. */
+    onOpenFile?(path: string): void;
+
     /** This chat's wakeups waiting and jobs running. */
     background: readonly BackgroundItem[];
 
@@ -98,7 +104,7 @@ export interface ChatFooterProps {
 
 export default function ChatFooter(props: ChatFooterProps) {
 
-    const { entries, made = [], background, context, session, sessionModels, accounts, showCost, compact, onHandover, onOpenContextFile, onSignInMcp, open, onOpen, jobsShown, onJobs } = props;
+    const { entries, made = [], files = [], onOpenFile, background, context, session, sessionModels, accounts, showCost, compact, onHandover, onOpenContextFile, onSignInMcp, open, onOpen, jobsShown, onJobs } = props;
 
     const now = Date.now();
     const jobs = background.filter(item => item.kind === "job");
@@ -125,22 +131,34 @@ export default function ChatFooter(props: ChatFooterProps) {
     const health = percent !== undefined || (turns.length > 0 && spent) || failed;
 
     // Newest first: the one just made is the one looked for.
-    const madeShown = [...made].reverse();
+    const madeShown = [...made, ...files].sort((a, b) => b.at - a.at);
 
     return (
         <>
-            {made.length
+            {madeShown.length
                 ? (
                     <FooterItem
-                        label={`${made.length} ${made.length === 1 ? "thing" : "things"} this session made`}
-                        title="Pull requests, issues, builds and more that this session made"
+                        label={`${madeShown.length} ${madeShown.length === 1 ? "thing" : "things"} this session made`}
+                        title="Files, pull requests, issues, builds and more that this session made"
                         {...popupOf("made")}
                         popup={{
                             title: "Made in this session",
-                            fact: String(made.length),
+                            fact: String(madeShown.length),
                             body: (
                                 <ul className="eesha-foot-list">
-                                    {madeShown.map(item => (
+                                    {madeShown.map(item => "path" in item ? (
+                                        <li key={item.path}>
+                                            <span className="eesha-foot-list__note">File</span>
+                                            <button
+                                                type="button"
+                                                className="eesha-foot-list__name eesha-foot-list__open"
+                                                title={item.path}
+                                                onClick={() => { onOpen(undefined); onOpenFile?.(item.path); }}>
+                                                {item.name}
+                                            </button>
+                                            <span className="eesha-foot-list__note">{startAgoText(item.at, now)}</span>
+                                        </li>
+                                    ) : (
                                         <li key={item.link}>
                                             <span className="eesha-foot-list__note">{MADE_WORD[item.kind]}</span>
                                             <a className="eesha-foot-list__name" href={item.link} target="_blank" rel="noreferrer" title={item.link}>{item.title}</a>
@@ -157,7 +175,7 @@ export default function ChatFooter(props: ChatFooterProps) {
                 )
                 : null}
 
-            {made.length && (jobs.length || wakeups.length || health) ? <FooterSep /> : null}
+            {madeShown.length && (jobs.length || wakeups.length || health) ? <FooterSep /> : null}
 
             {jobs.length
                 ? (

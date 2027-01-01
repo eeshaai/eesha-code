@@ -6,7 +6,7 @@ import { parseConflicts } from "../../view/diff/conflicts";
 import { changedLineMarks, deletedAfter, diffLines } from "../../view/diff/lineDiff";
 import { diffStamp } from "../../view/diff/partApply";
 import { isMarkdownPath } from "../../view/text/specWords";
-import { GitAction, GitDiffAsk } from "../../server/protocol";
+import { GitAction, GitDiffAsk, type SpecOfFileView } from "../../server/protocol";
 import { agentBlockActions, DiffNav, gitBlockActions, LayoutSwitch, peekActions, useChangeCount, useChangeFocus, useGitRun, useSpaceOnly } from "../diffParts";
 import { changeAtLine, conflictLines, fileChanges, peekLine, peekNote, peekSections, repoOf } from "../diffTabs";
 import { useFileBlame } from "../fileBlame";
@@ -36,17 +36,27 @@ export function markText(mark: GitMark): string {
 
 export type FileMode = "file" | "doc" | "git" | "agent";
 
-/** A file tab: the path line, the switch, and the file - or its git change, or what the agent changed. */
-export function FileTab({ path, help }: { path: string; help: TabHelp }) {
+/**
+ * A file tab: the path line, the switch, and the file - or its git change,
+ * or what the agent changed. A spec's document is the same tab (SpecTab.tsx):
+ * `spec` says which spec and stage it is of.
+ */
+export function FileTab({ path, help, spec }: { path: string; help: TabHelp; spec?: SpecOfFileView }) {
 
     const key = pathKey(path);
     const mark = help.marks.get(key);
     const agent = help.agentFiles.find(one => pathKey(one.path) === key);
 
     // A Markdown file opens on its Doc view (DocView.tsx): the same view a spec's documents have.
-    const markdown = isMarkdownPath(path);
+    const markdown = spec !== undefined || isMarkdownPath(path);
 
     const [mode, setMode] = useState<FileMode>(markdown ? "doc" : "file");
+
+    // Where the Doc view puts its buttons in the top bar.
+    const [headOutline, setHeadOutline] = useState<HTMLElement | null>(null);
+    const [headEdit, setHeadEdit] = useState<HTMLElement | null>(null);
+    const docHead = useMemo(() => ({ outline: headOutline, edit: headEdit }), [headOutline, headEdit]);
+
     const [findRequest, setFindRequest] = useState(0);
     const [wrap, setWrap] = useWordWrap();
 
@@ -242,6 +252,8 @@ export function FileTab({ path, help }: { path: string; help: TabHelp }) {
         }
         : undefined;
 
+    const docAway = mode !== "doc" || Boolean(question);
+
     /** The view switch: an icon per view the file has. The File view is always there; a conflict has no git diff here. */
     const views: { value: FileMode; text: string; icon: IconName; iconClassName?: string; title: string }[] = [
         { value: "file", text: "File", icon: "file", title: "The file" },
@@ -254,12 +266,17 @@ export function FileTab({ path, help }: { path: string; help: TabHelp }) {
         <EditorView
             head={(
                 <>
+                    {mode === "doc" ? <span ref={setHeadOutline} className="eesha-doc-head" /> : null}
                     <PathLine path={path} folders={help.folders} />
                     {mark ? <ChangeLetter letter={mark.letter} title={markText(mark)} /> : null}
                     {agent ? <AgentMark title={asked ? `Changed by the agent. First when you asked: ${asked}` : "Changed by the agent in this session"} /> : null}
                     <EditorGap />
                     {mode === "file" && conflicts ? <span>{conflicts.count === 1 ? "1 conflict" : `${conflicts.count} conflicts`}</span> : null}
-                    {views.length > 1 ? <SegmentSwitch<FileMode> label="Show" value={mode} options={views} onChange={setMode} /> : null}
+                    {/* One group, so a narrow bar never puts Edit and the switch on two lines. */}
+                    <span className="eesha-doc-head">
+                        {mode === "doc" ? <span ref={setHeadEdit} className="eesha-doc-head" /> : null}
+                        {views.length > 1 ? <SegmentSwitch<FileMode> label="Show" value={mode} options={views} onChange={setMode} /> : null}
+                    </span>
                     {mode === "file"
                         ? (
                             <>
@@ -321,8 +338,13 @@ export function FileTab({ path, help }: { path: string; help: TabHelp }) {
                 )
                 : null}
 
-            {mode === "doc" && !question
-                ? <DocView path={path} help={help} />
+            {/* Hidden, not removed, while another view shows: unsaved edits stay, and so do the plan's Start and Stop buttons in the session. */}
+            {markdown
+                ? (
+                    <div className={"eesha-doc-box" + (docAway ? " eesha-doc-box--away" : "")}>
+                        <DocView path={path} help={help} head={docHead} away={docAway} known={spec} />
+                    </div>
+                )
                 : null}
 
             {mode === "git" && ask

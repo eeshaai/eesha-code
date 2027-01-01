@@ -1,6 +1,10 @@
 import * as http from "http";
 import * as path from "path";
 
+import { modelsOf } from "../../chat/aiChoice";
+import { askFromTool } from "../../chat/chatController/toolAsks";
+import { NOT_INTERACTIVE } from "../../core/agent/AgentSession";
+import type { AskToolInput } from "../../core/agent/providers/askTool";
 import { logger } from "../../core/logging/logger";
 import type { Session } from "../connectors/base/connector";
 import { joined } from "../connectors/base/names";
@@ -17,6 +21,7 @@ import { emptyTrash, removeOrphanScratch } from "../storage";
 import { buildFromSource, checkForUpdate, installKind, isVersion, noteRebuilt, startUpgradeHelper } from "../update";
 import type { EeshaServer } from "../EeshaServer";
 import { isChatProof } from "../security";
+import { serverAiEnv } from "../ServerChatHost";
 import { readJsonBody, sendJson } from "./replies";
 
 /*
@@ -52,6 +57,19 @@ export async function connectorControl(server: EeshaServer, request: http.Incomi
 
     if (route === "/control/connectors/tools")
         return sendJson(response, 200, { tools: server.connectors.tools(session) });
+
+    // Our own question tool (see `eesha mcp --ask`): cards in the chat's
+    // tab. Not for a spec's own sessions, which have no chat to draw them.
+    if (route === "/control/connectors/ask") {
+
+        if (chatId === undefined || !isChatProof(body.proof, server.options.key, chatId))
+            return sendJson(response, 200, { text: "Refused: this call does not come from the session it names." });
+
+        if (!entry || session?.unattended)
+            return sendJson(response, 200, { text: NOT_INTERACTIVE });
+
+        return sendJson(response, 200, { text: await askFromTool(entry.controller, (body.arguments ?? {}) as AskToolInput) });
+    }
 
     if (route !== "/control/connectors/call")
         return sendJson(response, 404, { problem: "Not found." });
@@ -198,6 +216,16 @@ export async function settingsRoutes(server: EeshaServer, response: http.ServerR
 
         case API.freePort:
             return sendJson(response, 200, { port: await freePort() });
+
+        case API.settingsModels: {
+
+            if (typeof body.runtime !== "string" || !body.runtime.trim())
+                return sendJson(response, 400, { problem: "Send the runtime's id." });
+
+            const models = await modelsOf(body.runtime, serverAiEnv(text => server.toAll({ type: "eesha.note", text })));
+
+            return sendJson(response, 200, { models: (models ?? []).map(({ id, name }) => ({ id, ...(name ? { name } : {}) })) });
+        }
 
         case API.settingsChange:
         case API.settingsSave:

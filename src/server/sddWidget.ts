@@ -42,25 +42,42 @@ export interface WidgetFacts {
     runtimes?: Readonly<Record<string, string>>;
 }
 
+/** The document is there and not empty. */
+function isWritten(spec: DiscoveredSpec, artifact: string | undefined): artifact is string {
+
+    return artifact !== undefined && hasContent(path.join(spec.folder, artifact));
+}
+
+/**
+ * The file of the spec's phase at `index`, from the spec's folder. The
+ * implementation writes none, so its file is the plan it works from: the
+ * last written document before it.
+ */
+function fileOf(spec: DiscoveredSpec, index: number): string | undefined {
+
+    const states = spec.state?.stages ?? [];
+    const stage = states[index]?.stage;
+
+    return stage && isTerminal(stage)
+        ? states.slice(0, index).map(one => one.stage.produces[0]).filter(artifact => isWritten(spec, artifact)).pop()
+        : stage?.produces[0];
+}
+
 /**
  * The phases of a spec, as the page draws them: where each one is, the
- * file it writes and whether that is there. The implementation writes
- * none, so its file is the plan it works from: the last written document
- * before it.
+ * file it writes (see `fileOf`) and whether that is there.
  */
 export function phasesOf(spec: DiscoveredSpec): SpecPhaseView[] {
 
     const states = spec.state?.stages ?? [];
-    const written = (artifact: string | undefined): artifact is string => artifact !== undefined && hasContent(path.join(spec.folder, artifact));
+    const written = (artifact: string | undefined) => isWritten(spec, artifact);
 
     return states.map(({ stage, status }, index) => {
 
         const terminal = isTerminal(stage);
         const artifact = stage.produces[0];
 
-        const file = terminal
-            ? states.slice(0, index).map(one => one.stage.produces[0]).filter(written).pop()
-            : artifact;
+        const file = fileOf(spec, index);
 
         return {
             id: stage.id,
@@ -108,7 +125,16 @@ function read(file: string): string | undefined {
  */
 export function specWidget(spec: DiscoveredSpec, root: string, facts: WidgetFacts, phase?: string): SpecWidgetView {
 
-    const phases = phasesOf(spec).map(phase => ({ ...phase, ...(facts.runtimes?.[phase.id] ? { runtime: facts.runtimes[phase.id] } : {}) }));
+    const phases = phasesOf(spec).map((phase, index) => {
+
+        const file = fileOf(spec, index);
+
+        return {
+            ...phase,
+            ...(file ? { path: path.join(spec.folder, file) } : {}),
+            ...(facts.runtimes?.[phase.id] ? { runtime: facts.runtimes[phase.id] } : {})
+        };
+    });
     const plan = phases.find(one => one.plan)?.file;
 
     const view: SpecWidgetView = {

@@ -6,7 +6,7 @@ import * as path from "path";
 
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { artifactsDir, designPage, designPages, designsIn, dropArtifacts } from "../artifacts";
+import { artifactsDir, designPage, designPages, designsIn, dropArtifacts, filesIn } from "../artifacts";
 import { eeshaPath } from "../paths";
 import { removeSession, writeSession } from "../sessions";
 
@@ -39,6 +39,21 @@ describe("designs", () => {
 
         expect([...designsIn(artifactsDir("chat-1")).keys()]).toEqual([login]);
         expect(designsIn(artifactsDir("none")).size).toBe(0);
+    });
+
+    it("are listed for the footer with every other file, also in folders inside, but not what tools install", () => {
+
+        write("chat-1", "login.html");
+        write("chat-1", "notes.md");
+        write("chat-1", "deep/data.csv");
+        write("chat-1", "node_modules/a/index.js");
+        write("chat-1", ".git/config");
+
+        const files = filesIn(artifactsDir("chat-1"));
+
+        expect(files.map(file => file.name).sort()).toEqual(["deep/data.csv", "login.html", "notes.md"]);
+        expect(files.every(file => fs.existsSync(file.path) && file.at > 0)).toBe(true);
+        expect(filesIn(artifactsDir("none"))).toEqual([]);
     });
 
     it("are served with the script that picks parts, and nothing else is served", () => {

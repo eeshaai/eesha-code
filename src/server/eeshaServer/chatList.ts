@@ -142,7 +142,8 @@ export async function chatListRoutes(server: EeshaServer, response: http.ServerR
 
             const info: SessionInfo = {
                 instructionFiles,
-                sentServers: server.connectors.serves(entry.host.session()) ? [CONNECTORS_SERVER_NAME] : []
+                // What the last session got; before any, what one would get.
+                sentServers: entry.host.sentServers ?? (server.connectors.serves(entry.host.session()) ? [CONNECTORS_SERVER_NAME] : [])
             };
 
             return sendJson(response, 200, info);
@@ -281,7 +282,10 @@ export function chatRows(server: EeshaServer): ChatRow[] {
         const mark = marks[chat.id];
 
         const running = [...server.chats].find(entry => entry.controller.chatId === chat.id && entry.controller.working);
-        const question = running?.controller.waitingAsk;
+        const held = [...server.chats].find(entry => entry.controller.chatId === chat.id);
+
+        // A question of our own question tool (Kiro) still waits after its turn ended - see `toolAsks.ts`.
+        const question = running ? running.controller.waitingAsk : held?.controller.toolAsks.size ? held.controller.waitingAsk : undefined;
         const unseen = server.unseen.get(chat.id);
         const later = server.background.later(chat.id);
 

@@ -35,8 +35,8 @@ export const KIRO_PLACE = "You are not running in the Kiro IDE, in VS Code or in
  * What every session is told about how Eesha Code's chat page shows a
  * reply. A shell block gets Run (see CommandBlock.tsx), which runs it
  * once with nobody to type into it; a mermaid block is drawn; a
- * ````steps block is a card of steps (see StepsCard.tsx); a file path
- * in inline code or a link opens the file (see FileLinks.tsx).
+ * ````steps block is a card of steps (see StepsCard.tsx); a file or
+ * folder path in inline code or a link opens it (see FileLinks.tsx).
  */
 export const APP_INSTRUCTIONS = [
     "Eesha Code shows your replies in its own chat page.",
@@ -46,7 +46,11 @@ export const APP_INSTRUCTIONS = [
         + "and no command that waits for typed input.",
     "- A mermaid code block is drawn as a diagram. Use one when a flow or a structure is easier to see than to read.",
     "- A file path in inline code (`src/app.ts`) or in a markdown link ([app.ts](src/app.ts)) can be clicked to open the file. "
-        + "Write paths relative to the session's folder, in one of those two forms, never as plain text. Web links open in a new browser tab.",
+        + "A folder can be clicked too: end its path with a slash (`src/web/`). "
+        + "Write every path in one of those two forms, never as plain text. "
+        + "For anything inside the folder you work in, always write the path relative to that folder, never the full path. "
+        + "Only for a file or folder outside it, such as one in this session's artifacts folder, write the full path, with forward slashes. "
+        + "In a markdown link, write a space in a path as %20. Web links open in a new browser tab.",
     "- When the user must do 3 or more things by hand, one after the other, put them in a steps block. "
         + "It is drawn as a card that shows one step at a time, with a Done button on each. "
         + "Open it with four backticks and the word steps, then a short title on the same line: ````steps Set up the database. "

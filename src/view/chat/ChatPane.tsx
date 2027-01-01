@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { LogLine, RuntimeCommand, TurnChanges } from "../../core/models/run";
-import type { BackgroundItem, MadeItem, PromptRef, SavedAnswerRow, SentToolSelection, ToChatHost, ToChatView, ToolsetChoice } from "../../shared/chatMessages";
+import type { BackgroundItem, MadeFile, MadeItem, PromptRef, SavedAnswerRow, SentToolSelection, ToChatHost, ToChatView, ToolsetChoice } from "../../shared/chatMessages";
 import type { SentFile } from "../../shared/composeFiles";
 import type { ComposeHandover, ComposeTools } from "../ChatView";
 import type { ThreadSides } from "../chatView/sideMarks";
@@ -245,6 +245,7 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
 
     /** What this chat's connector writes made - the footer's list. */
     const [made, setMade] = useState<MadeItem[]>([]);
+    const [madeFiles, setMadeFiles] = useState<MadeFile[]>([]);
 
     /** The Handover window opened from the footer's context popup. */
     const [handoverOpen, setHandoverOpen] = useState(false);
@@ -360,6 +361,7 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
                 setSaved(undefined);
                 setBackground([]);
                 setMade([]);
+                setMadeFiles([]);
             }
 
             // The chat on screen: the page keeps its id in the address.
@@ -452,8 +454,11 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
             else if (message.type === "background")
                 setBackground(message.items);
 
-            else if (message.type === "made")
+            else if (message.type === "made") {
+
                 setMade(message.items);
+                setMadeFiles(message.files);
+            }
 
             // Sent when the list is opened, and again after a removal.
             else if (message.type === "savedAnswers")
@@ -769,6 +774,8 @@ export default function ChatPane({ emptyText, side, footer, onProgress, onAllCha
                     entries={entries}
                     background={background}
                     made={made}
+                    files={madeFiles}
+                    onOpenFile={path => post({ type: "open", path })}
                     context={sessionUsage.context}
                     session={sessionUsage.session}
                     sessionModels={sessionUsage.sessionModels}

@@ -109,7 +109,18 @@ test("a spec runs every phase on the fake runtime", async ({ page }) => {
     await expect(doc.getByRole("heading", { name: /Requirement 1: Sample behaviour/ })).toBeVisible();
     await page.screenshot({ path: test.info().outputPath("requirements.png") });
 
-    // The footer has no Full screen, text size or Reload: the file is read again when it changes.
+    // The same top bar as any Markdown file: Outline, the path, Edit and the File/Doc switch.
+    const bar = editor(page).locator(".ee-editor-view__head");
+
+    await expect(bar.getByRole("navigation", { name: "Path" })).toContainText("requirements.md");
+    await expect(bar.getByRole("button", { name: "Outline", exact: true })).toBeVisible();
+    await expect(bar.getByRole("button", { name: "Edit", exact: true })).toBeVisible();
+    await expect(bar.getByRole("group", { name: "Show" }).getByRole("button", { name: "Doc", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(bar.getByRole("button", { name: /^Review notes/ })).toBeVisible();
+
+    await expect(editor(page).locator(".phase-panel__footer")).toHaveCount(0);
+
+    // The top bar has no Full screen, text size or Reload: the file is read again when it changes.
     await expect(editor(page).getByRole("button", { name: "Full screen" })).toHaveCount(0);
     await expect(editor(page).getByRole("button", { name: "Reload" })).toHaveCount(0);
     await expect(editor(page).getByRole("button", { name: "Bigger text" })).toHaveCount(0);
@@ -118,6 +129,10 @@ test("a spec runs every phase on the fake runtime", async ({ page }) => {
 
     expect(requirements).toContain("### Requirement 1: Sample behaviour");
     expect(requirements).toContain("The person answered the fake question: Answer A.");
+
+    // A file that changes on disk is read again by its tab, with no Reload button.
+    fs.appendFileSync(path.join(specFolder("greeting"), "requirements.md"), "\nA line added on disk by the test.\n");
+    await expect(doc.getByText("A line added on disk by the test.")).toBeVisible();
 
     // Design and Tasks: each on its own page first, then in a session of
     // its own. The tabs that are open stay open.
@@ -133,6 +148,34 @@ test("a spec runs every phase on the fake runtime", async ({ page }) => {
 
     expect(fs.existsSync(path.join(specFolder("greeting"), "design.md"))).toBe(true);
     expect(fs.readFileSync(path.join(specFolder("greeting"), "tasks.md"), "utf8")).toContain("## Task Dependency Graph");
+
+    // A citation in the design opens the requirements and scrolls to the cited place: with the tab
+    // open already, and with the tab closed first. A long text before the place needs a scroll.
+    const reqFile = path.join(specFolder("greeting"), "requirements.md");
+    const filler = Array.from({ length: 80 }, (_, line) => `Filler line ${line} of the requirements.`).join("\n\n");
+
+    fs.writeFileSync(reqFile, fs.readFileSync(reqFile, "utf8").replace("### Requirement 1", `${filler}\n\n### Requirement 1`));
+
+    for (const closeFirst of [false, true]) {
+
+        await editor(page).getByRole("tab", { name: "design.md · greeting", exact: true }).click();
+
+        if (closeFirst) {
+
+            await editor(page).getByRole("tab", { name: "requirements.md · greeting", exact: true }).hover();
+            await editor(page).getByRole("button", { name: /^Close requirements\.md/ }).first().click();
+            await expect(editor(page).getByRole("tab", { name: "requirements.md · greeting", exact: true })).toHaveCount(0);
+        }
+
+        await editor(page).getByRole("button", { name: /^Requirements : 1\.1/ }).first().click();
+        await expect(editor(page).getByRole("tab", { name: "requirements.md · greeting", exact: true })).toHaveAttribute("aria-selected", "true");
+        await expect(editor(page).getByText("Requirement 1: Sample behaviour").first()).toBeInViewport({ timeout: 10_000 });
+    }
+
+    // A long tab name stops at a width, and the whole name is in its hover text.
+    const longTab = await editor(page).getByRole("tab", { name: "requirements.md · greeting", exact: true }).boundingBox();
+
+    expect(longTab!.width).toBeLessThanOrEqual(201);
 
     // Implementation: both waves run, one after the other, in the one
     // Implementation chat, and tick their tasks. Its page opens tasks.md,
@@ -170,7 +213,9 @@ test("a spec runs every phase on the fake runtime", async ({ page }) => {
     // reload with a spec's session open, the lines to that session are open.
     // A phase chat's address is `/<workspace>/<spec>/<session>`.
     await page.reload();
-    await openSection(page, "Spec explorer");
+
+    // A spec's session starts on the Spec explorer after a reload, with no click.
+    await expect(page.getByRole("navigation", { name: "Views" }).getByRole("button", { name: "Spec explorer", exact: true })).toHaveAttribute("aria-pressed", "true");
 
     const tree = specsView(page);
     const spec = tree.getByRole("button", { name: /^greeting/ });
@@ -330,4 +375,46 @@ test("at Agent's Choice a phase's write asks with a card in the phase chat", asy
 
     // Back to Auto, for whatever runs on this server next.
     await setLevel(page, /^Auto/);
+});
+
+test("specs with no change in 28 days wait behind Load older specs", async ({ page }) => {
+
+    const old = path.join(specFolder("ancient-spec"), "idea.md");
+
+    fs.mkdirSync(path.dirname(old), { recursive: true });
+    fs.writeFileSync(old, "# Idea\n\nAn old idea.\n");
+
+    const longAgo = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000);
+
+    fs.utimesSync(old, longAgo, longAgo);
+    fs.utimesSync(path.dirname(old), longAgo, longAgo);
+
+    await page.goto(eesha.url);
+    await pickPlaceItem(page, "Workspace page");
+    await openSection(page, "Spec explorer");
+
+    const tree = specsView(page);
+    const more = tree.getByRole("button", { name: /^Load older specs/ });
+
+    // The spec of the other test is recent, so it shows; the old one waits.
+    await expect(tree.getByRole("button", { name: /^greeting/ })).toBeVisible();
+    await expect(more).toBeVisible();
+    await expect(tree.getByRole("button", { name: /^ancient-spec/ })).toHaveCount(0);
+    await page.screenshot({ path: test.info().outputPath("older-hidden.png") });
+
+    // A search looks in all of them.
+    await tree.getByRole("textbox", { name: "Search specs" }).fill("ancient");
+    await expect(tree.getByRole("button", { name: /^ancient-spec/ })).toBeVisible();
+    await tree.getByRole("button", { name: "Clear the search" }).click();
+    await expect(tree.getByRole("button", { name: /^ancient-spec/ })).toHaveCount(0);
+
+    await more.click();
+    await expect(tree.getByRole("button", { name: /^ancient-spec/ })).toBeVisible();
+    await expect(more).toHaveCount(0);
+
+    // The choice is not kept: a reload hides them again.
+    await page.reload();
+    await openSection(page, "Spec explorer");
+    await expect(tree.getByRole("button", { name: /^Load older specs/ })).toBeVisible();
+    await expect(tree.getByRole("button", { name: /^ancient-spec/ })).toHaveCount(0);
 });

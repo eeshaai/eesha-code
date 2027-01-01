@@ -1,6 +1,7 @@
 import * as http from "http";
 import * as readline from "readline";
 
+import { ASK_TOOL_NAME, askToolJsonSchema, HOST_ASK_TOOL_DESCRIPTION } from "../../core/agent/providers/askTool";
 import { EnvService } from "../../core/env/envService";
 import { CHAT_PROOF_ENV, ensureKey, KEY_HEADER } from "../security";
 import { readServerFile } from "../serverFile";
@@ -24,10 +25,26 @@ export const CONNECTORS_SERVER_NAME = "eesha-connectors";
  * proof goes in the environment, not the arguments, because any program
  * can read another program's arguments from the process list.
  */
-export function connectorsServer(cliPath: string, chatId: string, proof: string): { command: string; args: string[]; env: Record<string, string> } {
+export function connectorsServer(cliPath: string, chatId: string, proof: string, options: { ask?: boolean } = {}): { command: string; args: string[]; env: Record<string, string> } {
 
-    return { command: process.execPath, args: [cliPath, "mcp", "--chat", chatId], env: { [CHAT_PROOF_ENV]: proof } };
+    return { command: process.execPath, args: [cliPath, "mcp", "--chat", chatId, ...(options.ask ? [ASK_FLAG] : [])], env: { [CHAT_PROOF_ENV]: proof } };
 }
+
+/**
+ * Started with this, the bridge also serves our own `ask_user` tool, for
+ * a runtime that has no question tool of its own in some modes (Kiro).
+ */
+export const ASK_FLAG = "--ask";
+
+/** The question tool, as the bridge lists it. The input is the same as on Claude and Copilot. */
+const ASK_TOOL = { name: ASK_TOOL_NAME, description: HOST_ASK_TOOL_DESCRIPTION, inputSchema: askToolJsonSchema };
+
+/**
+ * A question call waits for the person at most `TOOL_ASK_WAIT_MS` on the
+ * server (see `toolAsks.ts`); this is only the backstop for a server that
+ * never answers.
+ */
+const ASK_MS = 2 * 60_000;
 
 /** A tool call may wait for the person to answer the write question. */
 const CALL_MS = 30 * 60_000;
@@ -94,8 +111,8 @@ function post(route: string, body: unknown, timeout: number): Promise<unknown> {
     });
 }
 
-/** Runs until stdin closes. */
-export function runMcpBridge(chatId: string): Promise<number> {
+/** Runs until stdin closes. `ask`: also serve the question tool - see {@link ASK_FLAG}. */
+export function runMcpBridge(chatId: string, options: { ask?: boolean } = {}): Promise<number> {
 
     const write = (message: unknown): void => {
 
@@ -128,14 +145,31 @@ export function runMcpBridge(chatId: string): Promise<number> {
 
                     const listed = await post("/control/connectors/tools", { chat: chatId }, LIST_MS) as { tools: unknown[] };
 
-                    return answer(id, { tools: listed.tools });
+                    return answer(id, { tools: options.ask ? [...listed.tools, ASK_TOOL] : listed.tools });
 
                 } catch (error) {
 
+                    // The question tool needs the server too, so it is not listed alone.
                     return fail(id, -32603, (error as Error).message);
                 }
 
             case "tools/call":
+                if (options.ask && params?.name === ASK_TOOL_NAME)
+                    try {
+
+                        const result = await post("/control/connectors/ask", {
+                            chat: chatId,
+                            proof: EnvService.machine()[CHAT_PROOF_ENV],
+                            arguments: params?.arguments ?? {}
+                        }, ASK_MS) as { text: string };
+
+                        return answer(id, { content: [{ type: "text", text: result.text }] });
+
+                    } catch (error) {
+
+                        return answer(id, { content: [{ type: "text", text: (error as Error).message }], isError: true });
+                    }
+
                 try {
 
                     const result = await post("/control/connectors/call", {

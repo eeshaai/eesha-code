@@ -1,5 +1,6 @@
 import { lastSession } from "../../core/events/runEvents";
 import { OWNER, type AnswerOutcome, type ChatController } from "../ChatController";
+import { answerToolAsk } from "./toolAsks";
 
 /*
  * Answering what the agent asks, from the chat's own page.
@@ -10,8 +11,15 @@ export async function answer(controller: ChatController, askId: string, answer: 
 
     const outcome = await respond(controller, askId, answer);
 
-    if (outcome === "gone")
+    // The card is closed too: a lasting card (see `LogMeta.lasting`)
+    // stays on screen after its turn, also when Eesha Code restarted
+    // and nothing holds it any more.
+    if (outcome === "gone") {
+
+        controller.post({ type: "log", text: "Nothing was waiting for this answer any more.\n", stream: "stdout", meta: { kind: "answer", askId } });
+
         return controller.note("The agent is not waiting for an answer any more.");
+    }
 
     if (outcome !== "done")
         return controller.note(outcome.problem);
@@ -26,6 +34,10 @@ export async function answer(controller: ChatController, askId: string, answer: 
  * either way.
  */
 export async function respond(controller: ChatController, askId: string, answer: string): Promise<AnswerOutcome> {
+
+    // A question of our own question tool: the session never saw it.
+    if (answerToolAsk(controller, askId, answer))
+        return "done";
 
     const last = lastSession(controller.events.read(), OWNER);
     const session = last ? controller.host.sessions().get(last.sessionId) : undefined;

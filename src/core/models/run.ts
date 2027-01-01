@@ -526,6 +526,13 @@ export interface LogMeta {
     multi?: boolean;
 
     /**
+     * On an `ask` line: the card stays open after the turn ends, and an
+     * answer then goes as the person's next message. Our own question
+     * tool's cards (Kiro) - see `toolAsks.ts`.
+     */
+    lasting?: boolean;
+
+    /**
      * On an `ask` line that is a permission request: what it asks to run.
      * On a `notice` line: a request that was allowed without asking a
      * person - see `allowedNotice` in `AgentSession`.

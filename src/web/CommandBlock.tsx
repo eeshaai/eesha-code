@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 
+import Markdown from "../view/Markdown";
 import { CommandBlockView } from "../view/ui";
 import { API, type FileItem, type RunDone, type ShellChoice } from "../server/protocol";
 import { bridge } from "./bridge";
@@ -23,6 +24,12 @@ import { endText, shellFor, shownOutput } from "./runOutput";
  * for a block by itself: the person picks it on that block's list, and
  * the next block starts on a shell of this computer again. Run on a
  * machine asks for no folder and has no Run as admin.
+ *
+ * A failed run gets "Check with <model>" when settings.json names a model
+ * for it (`eesha.commandCheck`). The server asks that model, in a hidden
+ * session that only reads the session's folders, why the run failed; its
+ * answer shows under the output, with a corrected command as a block of
+ * its own. Nothing goes to the chat, and Close throws the answer away.
  *
  * The library's CommandBlock draws it. This file starts and stops the run
  * on the server and keeps what it printed.
@@ -87,7 +94,7 @@ function listen(): void {
     });
 }
 
-/** The server machine's shells, whether it can open one as admin, and the machines this session's workspace offers. */
+/** The server machine's shells, whether it can open one as admin, the machines this session's workspace offers, and the model a failed run is checked with. */
 interface Shells {
 
     shells: ShellChoice[];
@@ -95,6 +102,9 @@ interface Shells {
     admin: boolean;
 
     machines: string[];
+
+    /** The model's name. Not set: no Check button. */
+    check?: string;
 }
 
 let shellsAsked: Promise<Shells> | undefined;
@@ -124,8 +134,8 @@ function loadShells(): Promise<Shells> {
         });
     }
 
-    shellsAsked ??= bridge.request<{ shells?: ShellChoice[]; admin?: boolean; machines?: string[] }>(API.shells, { view: bridge.view })
-        .then(answer => ({ shells: answer.shells ?? [], admin: answer.admin === true, machines: answer.machines ?? [] }))
+    shellsAsked ??= bridge.request<{ shells?: ShellChoice[]; admin?: boolean; machines?: string[]; check?: string }>(API.shells, { view: bridge.view })
+        .then(answer => ({ shells: answer.shells ?? [], admin: answer.admin === true, machines: answer.machines ?? [], ...(answer.check ? { check: answer.check } : {}) }))
         .catch(() => {
 
             shellsAsked = undefined;
@@ -165,6 +175,9 @@ interface Shown {
 
     folder: string;
 
+    /** The folder's full path, for the check. Not set on a machine. */
+    path?: string;
+
     id?: string;
 
     /** The server would not start it. */
@@ -180,6 +193,24 @@ interface Shown {
     machine?: true;
 }
 
+/** The check under this block's output - see the note at the top. */
+interface Checked {
+
+    /** Its id on the server, for Stop. */
+    id: string;
+
+    label: string;
+
+    running: boolean;
+
+    /** The model's answer, in Markdown. */
+    answer?: string;
+
+    problem?: string;
+}
+
+let checkCount = 0;
+
 export function CommandBlock({ code, language }: { code: string; language: string }) {
 
     const [shells, setShells] = useState<ShellChoice[]>();
@@ -193,7 +224,13 @@ export function CommandBlock({ code, language }: { code: string; language: strin
     /** The folders the person picks from, and whether the pick opens an admin window. */
     const [picking, setPicking] = useState<{ folders: FileItem[]; admin: boolean }>();
     const [starting, setStarting] = useState(false);
+    /** The model a failed run is checked with, by name. */
+    const [checkLabel, setCheckLabel] = useState<string>();
+    const [checked, setChecked] = useState<Checked>();
     const [, redraw] = useState(0);
+
+    /** The check going now, for Stop when the block goes away. */
+    const checking = useRef<string | undefined>(undefined);
 
     /** The run going now, for Stop when the block goes away. */
     const live = useRef<string | undefined>(undefined);
@@ -210,6 +247,7 @@ export function CommandBlock({ code, language }: { code: string; language: strin
             setShells(found.shells);
             setAdminHere(found.admin);
             setMachines(found.machines);
+            setCheckLabel(found.check);
         });
 
         return () => { on = false; };
@@ -234,6 +272,9 @@ export function CommandBlock({ code, language }: { code: string; language: strin
             void bridge.request(API.runStop, { view: bridge.view, id: live.current });
             outputs.delete(live.current);
         }
+
+        if (checking.current)
+            void bridge.request(API.runCheck, { view: bridge.view, id: checking.current, stop: true });
     }, []);
 
     const shell = shells && (shells.find(one => one.id === picked) ?? shellFor(shells, language, savedShell()));
@@ -263,12 +304,12 @@ export function CommandBlock({ code, language }: { code: string; language: strin
 
         if (!answer.id) {
 
-            setShown({ folder: folder.name, problem: answer.problem ?? "The server did not start it." });
+            setShown({ folder: folder.name, path: folder.path, problem: answer.problem ?? "The server did not start it." });
             return;
         }
 
         live.current = answer.id;
-        setShown({ folder: folder.name, id: answer.id });
+        setShown({ folder: folder.name, path: folder.path, id: answer.id });
     };
 
     /** Opens the command in an admin window. The server answers once the Windows prompt is answered. */
@@ -315,6 +356,10 @@ export function CommandBlock({ code, language }: { code: string; language: strin
 
     const run = async (admin: boolean): Promise<void> => {
 
+        // A new run makes the last check's answer stale.
+        stopCheck();
+        setChecked(undefined);
+
         if (machine && !admin)
             return startOn(machine);
 
@@ -336,6 +381,41 @@ export function CommandBlock({ code, language }: { code: string; language: strin
         setPicking({ folders, admin });
     };
 
+    /** Asks the model in settings why the run failed. The answer shows under the output. */
+    const check = async (): Promise<void> => {
+
+        if (!shown || !checkLabel)
+            return;
+
+        const id = `check-${++checkCount}-${Date.now()}`;
+
+        checking.current = id;
+        setChecked({ id, label: checkLabel, running: true });
+
+        const answer = await bridge.request<{ answer?: string }>(API.runCheck, {
+            view: bridge.view,
+            id,
+            code,
+            language,
+            // The text as shown (colours and cursor moves taken out), and why it could not run.
+            output: [output?.text ? shownOutput(output.text) : "", (shown.problem ?? output?.done?.problem) ? `Could not run: ${shown.problem ?? output?.done?.problem}` : ""].filter(Boolean).join("\n"),
+            ...(output?.done?.code !== undefined && output.done.code !== null ? { exit: output.done.code } : {}),
+            ...(shown.machine ? { machine: shown.folder } : { shell: shell?.label, folder: shown.path })
+        }).catch(error => ({ problem: (error as Error).message, answer: undefined }));
+
+        if (checking.current !== id)
+            return;
+
+        checking.current = undefined;
+        setChecked({ id, label: checkLabel, running: false, ...(answer.answer ? { answer: answer.answer } : { problem: answer.problem ?? "The server gave no answer." }) });
+    };
+
+    const stopCheck = (): void => {
+
+        if (checking.current)
+            void bridge.request(API.runCheck, { view: bridge.view, id: checking.current, stop: true });
+    };
+
     const stop = (): void => {
 
         if (shown?.id)
@@ -347,6 +427,8 @@ export function CommandBlock({ code, language }: { code: string; language: strin
         if (shown?.id)
             outputs.delete(shown.id);
 
+        stopCheck();
+        setChecked(undefined);
         setShown(undefined);
     };
 
@@ -389,6 +471,16 @@ export function CommandBlock({ code, language }: { code: string; language: strin
                 if (item)
                     void (picking!.admin ? openAdmin : start)(item);
             }}
-            onCancelFolder={() => setPicking(undefined)} />
+            onCancelFolder={() => setPicking(undefined)}
+            checkLabel={checkLabel}
+            onCheck={() => void check()}
+            check={checked && {
+                label: checked.label,
+                running: checked.running,
+                answer: checked.answer ? <div className="md-body"><Markdown>{checked.answer}</Markdown></div> : undefined,
+                problem: checked.problem
+            }}
+            onCheckStop={stopCheck}
+            onCheckClose={() => { stopCheck(); setChecked(undefined); }} />
     );
 }

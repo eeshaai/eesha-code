@@ -32,6 +32,7 @@ import { memoryConnector } from "../memory/connector";
 import { connector, type ConnectorsConfig } from "./connectorKit";
 import type { Background } from "../background/Background";
 import { APP_INSTRUCTIONS, BACKGROUND_NOTE, KIRO_PLACE, NO_FOLDER_NOTE } from "../instructions";
+import { HOST_ASK_SYSTEM_PROMPT } from "../../core/agent/providers/askTool";
 import { createJail } from "../../core/agent/providers/pathJail";
 import { writeLevel } from "../../chat/permissionLevels";
 import { sessionDirectories } from "../serverChatHost/sessionSetup";
@@ -105,7 +106,7 @@ function setUp(folders: string[], chatId = "chat-1", answer?: string, scratch = 
     };
 
     const host = new ServerChatHost(server, { folders, scratch, ...(workspace ? { workspace } : {}) });
-    const chat = { chatId, reveal: vi.fn() } as unknown as ChatController;
+    const chat = { chatId, reveal: vi.fn(), postMade: vi.fn() } as unknown as ChatController;
 
     host.bind(chat);
 
@@ -421,6 +422,34 @@ describe("files", () => {
         expect(sent).toHaveLength(1);
     });
 
+    it("finds a relative path in the chat's other folders and in its artifacts folder, the first folder first", () => {
+
+        const [work, other] = [temporaryFolder(), temporaryFolder()];
+        const { host, sent } = setUp([work, other], "chat-links");
+        const artifacts = host.artifactsFolder()!;
+
+        fs.mkdirSync(path.join(artifacts, "notes"), { recursive: true });
+        fs.writeFileSync(path.join(work, "both.md"), "first");
+        fs.writeFileSync(path.join(other, "both.md"), "second");
+        fs.writeFileSync(path.join(other, "only.md"), "other");
+        fs.writeFileSync(path.join(artifacts, "notes", "plan.md"), "plan");
+        fs.writeFileSync(path.join(artifacts, "login.html"), "<p>x</p>");
+
+        host.openFile("both.md");
+        host.openFile("only.md");
+        host.openFile("notes/plan.md");
+        host.openFile(path.join(artifacts, "notes", "plan.md").replace(/\\/g, "/"));
+        host.openFile("login.html");
+
+        expect(sent).toEqual([
+            { type: "eesha.file", path: path.join(work, "both.md"), text: "first" },
+            { type: "eesha.file", path: path.join(other, "only.md"), text: "other" },
+            { type: "eesha.file", path: path.join(artifacts, "notes", "plan.md"), text: "plan" },
+            { type: "eesha.file", path: path.join(artifacts, "notes", "plan.md"), text: "plan" },
+            { type: "eesha.design", path: path.join(artifacts, "login.html"), show: true }
+        ]);
+    });
+
     it("says when a file outside the folders is not there", () => {
 
         const [work, elsewhere] = [temporaryFolder(), temporaryFolder()];
@@ -677,6 +706,34 @@ describe("designs", () => {
         expect(designVersions(old).at(-1)).toMatchObject({ n: 4, kind: "ai", text: "and blue" });
     });
 
+    it("every file in the folder is in the footer's list, sent again only when a file is new, changed or gone", () => {
+
+        const { host, chat } = setUp([temporaryFolder()], "chat-files");
+        const folder = eeshaPath("sessions", "chat-files-artifacts");
+        const posted = vi.mocked(chat.postMade);
+
+        // As the chat does: it asks for the files when it posts the list.
+        posted.mockImplementation(() => { host.madeFiles(); });
+
+        const gate = host.gate("claude", temporaryFolder())!;
+
+        gate.afterTool!(call(folder), "done");
+        expect(posted).not.toHaveBeenCalled();
+
+        const notes = write(folder, "notes.md", "one");
+
+        gate.afterTool!(call(notes), "done");
+        gate.afterTool!(call(notes), "done");
+        host.turnOver();
+        expect(posted).toHaveBeenCalledTimes(1);
+        expect(host.madeFiles()).toEqual([{ path: notes, name: "notes.md", at: fs.statSync(notes).mtimeMs }]);
+
+        fs.rmSync(notes);
+        host.turnOver();
+        expect(posted).toHaveBeenCalledTimes(2);
+        expect(host.madeFiles()).toEqual([]);
+    });
+
     it("the agent may write one without a card at Manual, and nothing else", async () => {
 
         const work = temporaryFolder();
@@ -882,7 +939,7 @@ describe("what a new session is told", () => {
     it("tells a chat with no folder picked that it has no folder, and no chat with one", () => {
 
         expect(setUp([]).host.systemInstructions("claude")).toBe(`${APP_INSTRUCTIONS}\n\n${NO_FOLDER_NOTE}\n\n${designs(true)}`);
-        expect(setUp([]).host.systemInstructions("kiro-cli")).toBe(`${KIRO_PLACE}\n\n${APP_INSTRUCTIONS}\n\n${NO_FOLDER_NOTE}\n\n${designs(true)}`);
+        expect(setUp([]).host.systemInstructions("kiro-cli")).toBe(`${KIRO_PLACE}\n\n${APP_INSTRUCTIONS}\n\n${HOST_ASK_SYSTEM_PROMPT}\n\n${NO_FOLDER_NOTE}\n\n${designs(true)}`);
 
         // A folder picked, or one added to a chat that started in scratch: it has a folder.
         expect(setUp([temporaryFolder()]).host.systemInstructions("claude")).not.toContain(NO_FOLDER_NOTE);
@@ -893,10 +950,11 @@ describe("what a new session is told", () => {
 
         const { host } = setUp([temporaryFolder()]);
 
-        expect(host.systemInstructions("kiro-cli")).toBe(`${KIRO_PLACE}\n\n${APP_INSTRUCTIONS}\n\n${designs()}`);
-        expect(host.systemInstructions("Kiro-work")).toBe(`${KIRO_PLACE}\n\n${APP_INSTRUCTIONS}\n\n${designs()}`);
+        expect(host.systemInstructions("kiro-cli")).toBe(`${KIRO_PLACE}\n\n${APP_INSTRUCTIONS}\n\n${HOST_ASK_SYSTEM_PROMPT}\n\n${designs()}`);
+        expect(host.systemInstructions("Kiro-work")).toBe(`${KIRO_PLACE}\n\n${APP_INSTRUCTIONS}\n\n${HOST_ASK_SYSTEM_PROMPT}\n\n${designs()}`);
         expect(host.systemInstructions("claude")).not.toContain(KIRO_PLACE);
         expect(host.systemInstructions("copilot")).not.toContain(KIRO_PLACE);
+        expect(host.systemInstructions("claude")).not.toContain(HOST_ASK_SYSTEM_PROMPT);
     });
 });
 
@@ -938,7 +996,7 @@ describe("memory in a chat", () => {
         fs.mkdirSync(path.join(work, ".eesha"));
         fs.writeFileSync(path.join(work, ".eesha", "system.md"), "Be brief.");
 
-        expect(setUp([work]).host.systemInstructions("kiro-cli")).toBe(`${KIRO_PLACE}\n\n${APP_INSTRUCTIONS}\n\n${designs()}\n\nBe brief.`);
+        expect(setUp([work]).host.systemInstructions("kiro-cli")).toBe(`${KIRO_PLACE}\n\n${APP_INSTRUCTIONS}\n\n${HOST_ASK_SYSTEM_PROMPT}\n\n${designs()}\n\nBe brief.`);
 
         const { host, server } = await inWorkspace(work);
 
@@ -946,7 +1004,7 @@ describe("memory in a chat", () => {
 
         const told = host.systemInstructions("kiro-cli")!;
 
-        expect(told.startsWith(`${KIRO_PLACE}\n\n${APP_INSTRUCTIONS}\n\n${designs()}\n\nBe brief.\n\nEesha Code keeps a memory`)).toBe(true);
+        expect(told.startsWith(`${KIRO_PLACE}\n\n${APP_INSTRUCTIONS}\n\n${HOST_ASK_SYSTEM_PROMPT}\n\n${designs()}\n\nBe brief.\n\nEesha Code keeps a memory`)).toBe(true);
         expect(told).toMatch(/^- 1 \(workspace Login bug, \d{4}-\d\d-\d\d\) Cause$/m);
     });
 

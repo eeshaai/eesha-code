@@ -51,10 +51,10 @@ export default function SddRunView(props: SddViewProps) {
 
     const {
         widths, saveWidths, current, setTab, shownTab, full, card, primary, metaChip, tabs, tillDialog, position, isRunning, specStages, planStage,
-        implementing, yourTurn
+        implementing, yourTurn, docHead, docStage
     } = { ...runState, ...implementState, ...docEditing, ...docParts, ...phaseTabs };
 
-    const { onLog, controls } = useContext(SpecPageContext);
+    const { onLog, controls, head } = useContext(SpecPageContext);
 
     // The spec's own lines show in the drawer's Logs tab, with the chat's.
     const specLog = useMemo(() => specLogEntries(props.title, props.specStages, props.logsByTask), [props.title, props.specStages, props.logsByTask]);
@@ -80,8 +80,10 @@ export default function SddRunView(props: SddViewProps) {
                 onTab={setTab}
                 widths={widths}
                 onWidths={saveWidths}
-                footer
+                footer={!head}
                 footerEnd={metaChip ?? undefined} />
+
+            {shownTab === "doc" && docStage?.exists ? docHead : null}
 
             {controls && planButton ? createPortal(planButton, controls) : null}
 

@@ -286,6 +286,7 @@ export async function api(server: EeshaServer, response: http.ServerResponse, ro
         case API.run:
         case API.runAdmin:
         case API.runStop:
+        case API.runCheck:
             return runRoutes(server, response, route, body);
 
         case API.gitStatus:
@@ -302,6 +303,7 @@ export async function api(server: EeshaServer, response: http.ServerResponse, ro
         case API.settings:
         case API.freePort:
         case API.settingsChange:
+        case API.settingsModels:
         case API.settingsSave:
         case API.runtimeAdd:
         case API.runtimeRemove:

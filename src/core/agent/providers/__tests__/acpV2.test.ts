@@ -284,6 +284,19 @@ describe("v1Stop", () => {
         expect(v1Stop({}, "error")).toEqual({ stopReason: "error" });
         expect(v1Stop({}, null)).toEqual({});
     });
+
+    /* As claude-agent-acp 0.109.0 sends it, after SDK 2.16.1 dropped the report's own `usage`. */
+    it("takes the turn's tokens from the Claude adapter's own copy when the report has no usage", () => {
+
+        const meta = { quota: { token_count: { totalTokens: 44431, inputTokens: 2, cachedInputTokens: 29488, cachedWriteTokens: 14937, outputTokens: 4, reasoningOutputTokens: 0 } } };
+        const usage = { totalTokens: 44431, inputTokens: 2, outputTokens: 4, cachedReadTokens: 29488, cachedWriteTokens: 14937 };
+
+        expect(v1Stop({ _meta: meta }, "end_turn")).toEqual({ stopReason: "end_turn", usage });
+
+        // The report's own counts come first, and another agent's `_meta` is not read as tokens.
+        expect(v1Stop({ usage: { inputTokens: 1, outputTokens: 1 }, _meta: meta }, "end_turn").usage).toEqual({ inputTokens: 1, outputTokens: 1 });
+        expect(v1Stop({ _meta: { quota: "x" } }, "end_turn")).toEqual({ stopReason: "end_turn" });
+    });
 });
 
 describe("v1ConfigOptions", () => {

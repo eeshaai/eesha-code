@@ -983,6 +983,48 @@ describe("compaction and sign-in over ACP", () => {
         ]);
     });
 
+    /* Kiro 3.11.1 and later send both messages when they compact by themselves during a turn. */
+    it("shows one finished line when Kiro sends its own message and ACP's, for each compaction", async () => {
+
+        const fake = fakeActiveSession();
+        const { connection } = fakeConnection();
+        const s = new AcpAgentSession(fakeChild() as never, connection, connection.agent, fake.session, undefined, undefined, undefined, [kiroV3Extension]);
+
+        const events: AgentEvent[] = [];
+        s.on(e => events.push(e));
+
+        const waiting = s.sendAndWait({ prompt: "go" });
+
+        const update = (value: { sessionUpdate: string } & Record<string, unknown>) => fake.push({ kind: "session_update", update: value as AcpSessionUpdate });
+
+        for (const id of ["c1", "c2"]) {
+
+            update({ sessionUpdate: "compaction_update", compactionId: id, status: "in_progress" });
+            update({
+                sessionUpdate: "session_info_update",
+                _meta: { kiro: { kind: "summarization_completed", summarization: { status: "success", summary: { conversationSummary: "Short.", truncated: false } }, compaction: { compactionId: id } } }
+            });
+            update({ sessionUpdate: "compaction_update", compactionId: id, status: "completed", summary: [{ type: "text", text: "Short." }] });
+        }
+
+        // Kiro's own message left out: ACP's is the only word there is.
+        update({ sessionUpdate: "compaction_update", compactionId: "c3", status: "in_progress" });
+        update({ sessionUpdate: "compaction_update", compactionId: "c3", status: "completed" });
+
+        fake.resolvePrompt({ stopReason: "end_turn" });
+
+        await waiting;
+
+        expect(events.map(e => (e as { text?: string }).text).filter(text => text?.includes("compact"))).toEqual([
+            "The agent is compacting the conversation.",
+            "Kiro compacted the conversation into a summary.",
+            "The agent is compacting the conversation.",
+            "Kiro compacted the conversation into a summary.",
+            "The agent is compacting the conversation.",
+            "Conversation compacted."
+        ]);
+    });
+
     it("reports a failed compaction as an error that says why", () => {
 
         expect(describeCompaction({ sessionUpdate: "compaction_update", status: "failed", error: "window too small" } as AcpSessionUpdate))

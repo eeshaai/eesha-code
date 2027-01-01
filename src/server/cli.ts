@@ -12,7 +12,7 @@ import { joined } from "./connectors/base/names";
 import { isOn, readChoices, saveChoices, saveOn } from "./connectors/base/settings";
 import { findCli, signInCommand, signedInAs, startSignIn } from "./connectors/base/signIn";
 import { SIGN_IN_CONNECTORS } from "./connectors/list";
-import { runMcpBridge } from "./connectors/mcpBridge";
+import { ASK_FLAG, runMcpBridge } from "./connectors/mcpBridge";
 import { checkThisMachine, doctorLine, doctorReport } from "./doctor";
 import { openAppWindow } from "../core/process/appWindow";
 import { openInBrowser } from "../core/process/openInBrowser";
@@ -723,7 +723,7 @@ async function main(): Promise<number> {
                 return 2;
             }
 
-            return runMcpBridge(chatId);
+            return runMcpBridge(chatId, { ask: rest.includes(ASK_FLAG) });
         }
 
         case "--version":

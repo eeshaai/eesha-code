@@ -3,6 +3,7 @@ import * as path from "path";
 
 import { logger } from "../core/logging/logger";
 import { ARTIFACTS_END, type DesignPage, type DesignScreen, isHtmlName, isSystemPath, type PartUse, SYSTEM_FILE } from "../shared/design";
+import type { MadeFile } from "../shared/chatMessages";
 import { designScript } from "./designScript";
 import { changedSource, checkChange, markedSource, stampOf } from "./designSource";
 import { changedSystem, partsUsed, systemParts, withSystem } from "./designSystem";
@@ -74,6 +75,54 @@ export function designsIn(folder: string): Map<string, string> {
         if (stat?.isFile())
             found.set(file, `${stat.mtimeMs}|${stat.size}`);
     }
+
+    return found;
+}
+
+/**
+ * Every file in an artifacts folder, and in the folders inside it, for
+ * the footer's list. Not what is in `node_modules` or in a folder whose
+ * name starts with a dot: tools make those, and they can hold thousands
+ * of files. Links are not followed.
+ */
+export function filesIn(folder: string): MadeFile[] {
+
+    const found: MadeFile[] = [];
+
+    const look = (inside: string) => {
+
+        let entries: fs.Dirent[];
+
+        try {
+
+            entries = fs.readdirSync(path.join(folder, inside), { withFileTypes: true });
+
+        } catch {
+
+            return;
+        }
+
+        for (const entry of entries) {
+
+            const name = inside ? `${inside}/${entry.name}` : entry.name;
+
+            if (entry.isDirectory()) {
+
+                if (entry.name !== "node_modules" && !entry.name.startsWith("."))
+                    look(name);
+
+                continue;
+            }
+
+            const file = path.join(folder, name);
+            const stat = entry.isFile() ? fs.statSync(file, { throwIfNoEntry: false }) : undefined;
+
+            if (stat)
+                found.push({ path: file, name, at: stat.mtimeMs });
+        }
+    };
+
+    look("");
 
     return found;
 }

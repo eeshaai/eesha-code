@@ -19,6 +19,17 @@ export interface SpecPageExtras {
     /** Where the session shows the plan's Start and Stop buttons. None: they show over the plan. */
     controls?: HTMLElement | null;
 
+    /**
+     * Places in the file tab's top bar for the document's buttons: the
+     * Outline button beside the path; and what changed, the review notes
+     * and Edit (then Cancel and Save) beside the File/Doc switch. Absent: the tab has no top bar, and the
+     * buttons are in the footer. `null`: the bar is not drawn yet.
+     */
+    head?: { outline: HTMLElement | null; edit: HTMLElement | null };
+
+    /** The document is not on screen: its tab shows the file or a diff. It stays drawn, hidden, and takes no keys. */
+    away?: boolean;
+
     /** Opens another stage's file. */
     onStage?(phase: string): void;
 

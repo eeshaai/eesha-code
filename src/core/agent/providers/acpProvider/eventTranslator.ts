@@ -81,6 +81,9 @@ export class AcpEventTranslator {
     /** The last status shown for each compaction id - see the `compaction_update` case. */
     private readonly compactions = new Map<string, string>();
 
+    /** The agent's own message already said that the running compaction finished - see {@link saidCompaction}. */
+    private compactionSaid = false;
+
     /**
      * What vendor messages charged this turn, and their note - see
      * {@link charge}. Spent and cleared by {@link flush}, not by
@@ -106,6 +109,16 @@ export class AcpEventTranslator {
      *            wait out real milliseconds.
      */
     constructor(private readonly now: () => number = () => Date.now()) { }
+
+    /**
+     * An extension published the agent's own line for a finished
+     * compaction. Kiro sends two messages for one: its own, which says
+     * more, then ACP's bare `completed`. That one gets no second line.
+     */
+    public saidCompaction(): void {
+
+        this.compactionSaid = true;
+    }
 
     /** The speaker's buffer, started empty on its first piece of text. */
     private bufferOf(speaker: AcpSpeaker | undefined): AcpWriting {
@@ -615,6 +628,14 @@ export class AcpEventTranslator {
 
                 if (id)
                     this.compactions.set(id, status);
+
+                const said = this.compactionSaid;
+
+                this.compactionSaid = false;
+
+                // The agent's own line is already there - see `saidCompaction`.
+                if (said && status === "completed")
+                    return undefined;
 
                 return describeCompaction(update);
             }

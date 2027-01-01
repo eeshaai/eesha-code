@@ -108,6 +108,9 @@ const { FakeChat, made } = vi.hoisted(() => {
 
         /** The session it holds - none here. */
         held(): undefined { return undefined; }
+
+        /** Our own question tool's open questions - none here. */
+        readonly toolAsks = new Map();
     }
 
     return { FakeChat, made };

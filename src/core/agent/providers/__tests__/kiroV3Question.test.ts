@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { AskDesk, NOT_INTERACTIVE, type AgentEvent } from "../../AgentSession";
 import type { AcpExtensionSession } from "../acpExtensions";
-import { answerKiroV3Question, isKiroV3Question, KIRO_V3_QUESTION, kiroV3Extension } from "../kiroV3AcpExtension";
+import { answerKiroV3McpQuestion, answerKiroV3Question, isKiroV3Question, KIRO_V3_MCP_QUESTION, KIRO_V3_QUESTION, kiroV3Extension } from "../kiroV3AcpExtension";
 
 /*
  * Kiro's questions to the person, in the shapes kiro-cli 3.11.1 sent live.
@@ -75,6 +75,26 @@ describe("Kiro's questions to the person", () => {
         }
     });
 
+    it("says why a choice is recommended, when Kiro says why", async () => {
+
+        const on = watched();
+
+        void answerKiroV3Question({
+            question: "Which one?",
+            options: [
+                { title: "A", description: "One table.", recommended: true, recommendationReason: "**It needs no new table**" },
+                { title: "B", recommended: true, recommendationReason: "It is faster!" },
+                { title: "C", description: "Two tables.", recommended: false, recommendationReason: "Not shown." }
+            ]
+        }, on.session);
+
+        expect(on.events[0].options).toEqual([
+            { label: "A", description: "Recommended: It needs no new table. One table." },
+            { label: "B", description: "Recommended: It is faster!" },
+            { label: "C", description: "Two tables." }
+        ]);
+    });
+
     it("asks next for the choices under the one picked, and gives them in brackets", async () => {
 
         const on = watched();
@@ -116,5 +136,53 @@ describe("Kiro's questions to the person", () => {
         expect(isKiroV3Question({ sessionUpdate: "tool_call", toolCallId: "a", _meta: { kiro: { toolId: "user_input", userInputOptions: [] } } })).toBe(true);
         expect(isKiroV3Question({ sessionUpdate: "tool_call", toolCallId: "a", _meta: { kiro: { toolId: "user_input" } } })).toBe(false);
         expect(isKiroV3Question({ sessionUpdate: "tool_call", toolCallId: "a", _meta: { kiro: { toolId: "fs_write" } } })).toBe(false);
+    });
+});
+
+/* A question from an MCP server, asked while one of its tools runs. The shape is from kiro-cli 3.13.0's own code. */
+describe("an MCP server's question in a Kiro session", () => {
+
+    const asked = (elicitation: unknown) => ({ sessionId: "S", toolCallId: "tooluse_3", elicitation });
+
+    const FORM = asked({
+        mode: "form",
+        message: "Which database?",
+        requestedSchema: { type: "object", properties: { db: { type: "string", title: "Database", enum: ["pg", "sqlite"] } }, required: ["db"] }
+    });
+
+    it("is put to the person, and the answer goes back to the server", async () => {
+
+        expect(kiroV3Extension.requests?.[KIRO_V3_MCP_QUESTION]).toBeDefined();
+
+        const on = watched();
+        const reply = answerKiroV3McpQuestion(FORM, on.session);
+
+        expect(on.events[0]).toMatchObject({ prompt: "Which database?\nDatabase", options: [{ label: "pg" }, { label: "sqlite" }] });
+
+        await on.answer("sqlite");
+
+        expect(await reply).toEqual({ action: "accept", content: { db: "sqlite" } });
+    });
+
+    it("is cancelled when the turn is stopped", async () => {
+
+        const on = watched();
+        const reply = answerKiroV3McpQuestion(FORM, on.session);
+
+        on.desk.abandon("The turn was stopped before the question was answered.");
+
+        expect(await reply).toEqual({ action: "cancel" });
+    });
+
+    it("is declined, not asked, when nobody watches or the card cannot show it", async () => {
+
+        expect(await answerKiroV3McpQuestion(FORM, { sessionId: "S" } as AcpExtensionSession)).toEqual({ action: "decline" });
+
+        const on = watched();
+
+        for (const unknown of [asked({ mode: "url", message: "Sign in", url: "https://example.test" }), asked(null), undefined])
+            expect(await answerKiroV3McpQuestion(unknown, on.session)).toEqual({ action: "decline" });
+
+        expect(on.events).toEqual([]);
     });
 });

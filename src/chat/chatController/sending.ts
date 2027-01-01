@@ -787,6 +787,15 @@ export async function endTurn(controller: ChatController, before: readonly { roo
     controller.turnFrom = undefined;
     controller.stops.clear();
     controller.asking.clear();
+
+    // Our own question tool's cards stay: the call is over with the turn,
+    // so an answer from now on goes as the person's next message.
+    // They stay on the waiting list, so the chat still reads as waiting.
+    for (const ask of controller.toolAsks.values()) {
+
+        delete ask.settle;
+        controller.asking.set(ask.open.askId, ask.open);
+    }
     controller.postBusy();
     controller.turnEnded();
 

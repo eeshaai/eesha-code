@@ -97,6 +97,9 @@ export interface TabHelp extends EditorHelp {
     /** The agent is working: every button that changes files is off. */
     running: boolean;
 
+    /** The file of the spec tab in front, so it is watched on disk like any open file. Nothing: no spec tab. */
+    onSpecPath(path: string | undefined): void;
+
     /** Asks first; `run` runs on yes. */
     confirm(text: string, action: string, run: () => void): void;
 }

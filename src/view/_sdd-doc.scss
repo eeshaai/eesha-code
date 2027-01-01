@@ -30,9 +30,8 @@
         padding-right: var(--spacing-lg);
     }
 
-    // The Doc and Prompt tabs' own buttons, in the footer's left part
-    // between the outline's switch and the file name - see `docInfo` in
-    // SddRunView.tsx. Kept whole: the file name gives way first.
+    // The Doc and Prompt tabs' own buttons, in the footer's left part -
+    // see `docInfo` and `promptInfo` in docTools.tsx. Kept whole: the file name gives way first.
     &__footer-tools {
         flex: 0 0 auto;
         display: flex;
@@ -40,8 +39,8 @@
         gap: var(--spacing-xs);
     }
 
-    // The file the tab is about, in the panel's footer - see `pathLine` in
-    // SddRunView.tsx.
+    // The prompt's file, in the panel's footer - see `pathLine` in
+    // docParts/header.tsx.
     //
     // Quiet and monospaced: it is a machine's name for the file, not a
     // heading, and it should be findable when wanted and ignorable when

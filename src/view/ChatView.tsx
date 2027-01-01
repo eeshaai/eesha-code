@@ -189,7 +189,12 @@ export default function ChatView({
     // carries it on. Without this, a restart mid-question locked the
     // phase: the card blocked the box, and the card's own Send found no
     // session.
-    const askLive = waiting !== undefined && running === true;
+    //
+    // A lasting question (our own question tool's, on Kiro) is the
+    // exception: the server keeps it, and an answer goes as the person's
+    // next message. It stays open after its turn, above the compose box.
+    const askLive = waiting !== undefined && (running === true || (waiting.shape === "ask" && waiting.lasting === true));
+    const askBesideBox = askLive && running !== true;
 
     // What the thread draws: hidden questions left out, the tool blocks
     // on either side of one joined.
@@ -281,7 +286,7 @@ export default function ChatView({
      */
 
     // The compose box shows - and carries the window on its own meter.
-    const composing = onSend !== undefined && !askLive && !(onAnswer && activeBatch);
+    const composing = onSend !== undefined && (askBesideBox || (!askLive && !(onAnswer && activeBatch)));
 
     // The Usage button: only when its dialog has something in it. The
     // window is not one of those - it has its own meter button.
@@ -794,7 +799,7 @@ export default function ChatView({
                     box back - it is the only way to carry on. Rendered
                     only when it has something to hold, so an empty foot
                     never covers the last turn. */}
-                {status || meter || composeHeader || plan || (onAnswer && activeBatch) || (onSend && !askLive) ? (
+                {status || meter || composeHeader || plan || (onAnswer && activeBatch) || (onSend && (!askLive || askBesideBox)) ? (
                     <div className="chat-view__foot">
 
                         {newAbove && (
@@ -856,7 +861,9 @@ export default function ChatView({
                                     <AskCard batch={activeBatch} onAnswer={onAnswer} />
                                 </div>
                             )
-                            : (onSend && !askLive && (
+                            : null}
+
+                        {(!(onAnswer && activeBatch) || askBesideBox) && (onSend && (!askLive || askBesideBox) && (
                                 <ComposeBox
                                     onSend={sendAndFollow}
                                     sendOff={compacting ? "Compacting the conversation - you can send once it is done." : composeSendOff}

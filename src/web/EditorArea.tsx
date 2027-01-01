@@ -76,7 +76,9 @@ export default function EditorArea({ state, emptyText, help, running, onShow, on
     const [asking, setAsking] = useState<{ prompt: PromptRequest; run(): void }>();
 
     // The open files are watched: one that changes on disk is read again in its tab.
-    useFileWatch(state.tabs.flatMap(tab => tab.what.kind === "file" ? [tab.what.path] : []));
+    const [specPath, setSpecPath] = useState<string>();
+
+    useFileWatch([...state.tabs.flatMap(tab => tab.what.kind === "file" ? [tab.what.path] : []), ...(specPath ? [specPath] : [])]);
 
     // The tab in front is always in view, also when the row has more tabs than fit.
     const row = useRef<HTMLDivElement>(null);
@@ -117,6 +119,7 @@ export default function EditorArea({ state, emptyText, help, running, onShow, on
     const tabHelp: TabHelp = {
         ...help,
         running,
+        onSpecPath: setSpecPath,
         confirm: (text, action, run) => setAsking({ prompt: { kind: "confirm", text, action }, run })
     };
 

@@ -30,12 +30,15 @@ const NOTHING = (): void => undefined;
 const NO_LINES = {};
 
 /** Which spec's stage writes this file, asked of the server. `undefined` while it is asked. */
-function useSpecOfFile(workspace: string | undefined, path: string): SpecOfFileView | undefined {
+function useSpecOfFile(workspace: string | undefined, path: string, known: SpecOfFileView | undefined): SpecOfFileView | undefined {
 
     const [read, setRead] = useState<{ key: string; view: SpecOfFileView }>();
     const key = `${workspace ?? ""}\n${path}`;
 
     useEffect(() => {
+
+        if (known)
+            return;
 
         if (!workspace) {
 
@@ -54,12 +57,26 @@ function useSpecOfFile(workspace: string | undefined, path: string): SpecOfFileV
 
     }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    return read?.key === key ? read.view : undefined;
+    return known ?? (read?.key === key ? read.view : undefined);
 }
 
-export function DocView({ path, help }: { path: string; help: TabHelp }) {
+interface DocViewProps {
 
-    const spec = useSpecOfFile(help.workspace, path);
+    path: string;
+
+    help: TabHelp;
+
+    /** Places in the tab's top bar for the document's buttons. */
+    head: NonNullable<SpecPageExtras["head"]>;
+
+    /** The tab shows the file or a diff now, not the document. */
+    away: boolean;
+}
+
+/** `known`: the spec and stage the file is of, when the tab was opened as a spec's. */
+export function DocView({ path, help, head, away, known }: DocViewProps & { known?: SpecOfFileView }) {
+
+    const spec = useSpecOfFile(help.workspace, path, known);
 
     if (!spec)
         return <p className="eesha-md-preview-problem">Reading the file…</p>;
@@ -73,16 +90,18 @@ export function DocView({ path, help }: { path: string; help: TabHelp }) {
                 spec={{ workspace: help.workspace, spec: spec.spec, ...(spec.folder ? { folder: spec.folder } : {}) }}
                 phase={spec.phase}
                 controls={help.specControls}
+                head={head}
+                away={away}
                 onStage={phase => help.onSpecStage(what, phase)}
                 onLog={help.onSpecLog} />
         );
     }
 
-    return <PlainDoc path={path} help={help} />;
+    return <PlainDoc path={path} help={help} head={head} away={away} />;
 }
 
 /** A Markdown file that is no spec's, in the spec's view. */
-function PlainDoc({ path, help }: { path: string; help: TabHelp }) {
+function PlainDoc({ path, help, head, away }: DocViewProps) {
 
     const [text, setText] = useState<string>();
     const [problem, setProblem] = useState<string>();
@@ -113,7 +132,7 @@ function PlainDoc({ path, help }: { path: string; help: TabHelp }) {
     const documents = useMemo(() => text === undefined ? {} : { [path]: text }, [path, text]);
     const baselines = useMemo(() => ({ [path]: null }), [path]);
     const pluginBridge = useMemo(() => new PluginBridge(NOTHING), []);
-    const extras = useMemo((): SpecPageExtras => ({ phase: "doc", plain: true }), []);
+    const extras = useMemo((): SpecPageExtras => ({ phase: "doc", plain: true, head, away }), [head, away]);
 
     if (problem)
         return <p className="eesha-md-preview-problem" role="alert">{problem}</p>;

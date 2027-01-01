@@ -135,6 +135,9 @@ export interface LogEntry {
     /** On an `ask` entry: whether more than one choice may be picked. */
     multi?: boolean;
 
+    /** On an `ask` entry: see `LogMeta.lasting`. */
+    lasting?: boolean;
+
     /** On an `ask` entry that is a permission request: what it asks to run. */
     permission?: AskPermission;
 
@@ -234,6 +237,7 @@ export function entryFromLine(line: LogLine, index: number, fallbackCategory: st
         prompt: line.prompt,
         options: line.options,
         multi: line.multi,
+        lasting: line.lasting,
         permission: line.permission,
         attachments: line.attachments,
         sentWith: line.sentWith,
