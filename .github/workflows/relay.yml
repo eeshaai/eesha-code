@@ -1,0 +1,146 @@
+name: Relay
+
+# The relay that lets a phone reach Eesha Code (relay/), and the code both
+# sides share with it. Runs when any of that changes:
+#
+#   relay    the .NET tests, the phone app's type check, tests and build,
+#            then the end-to-end tests: a real relay, Eesha Code's relay
+#            code on the PC side, and a phone played in Node.
+#   image    the Docker image builds, starts, and serves the phone app.
+#
+# Nothing here deploys or publishes anything.
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - relay/**
+      - src/shared/relay/**
+      - src/server/relay/**
+      - .github/workflows/relay.yml
+  pull_request:
+    paths:
+      - relay/**
+      - src/shared/relay/**
+      - src/server/relay/**
+      - .github/workflows/relay.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: relay-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+
+  relay:
+
+    name: Relay and phone app
+    runs-on: ubuntu-latest
+
+    env:
+      RELAY_URL: http://127.0.0.1:5232
+      RELAY_KEY: ci-registration-key-0123456789
+
+    steps:
+
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            relay/web/package-lock.json
+
+      - name: Relay tests
+        run: dotnet test relay/Eesha.Relay.slnx
+
+      - name: Phone app - install
+        working-directory: relay/web
+        run: npm ci
+
+      - name: Phone app - type check and tests
+        working-directory: relay/web
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Phone app - build into the relay's wwwroot
+        working-directory: relay/web
+        run: npm run build
+
+      # The end-to-end tests import Eesha Code's own relay code, which needs its packages.
+      - name: Eesha Code's packages
+        run: npm ci
+
+      - name: Start a relay
+        run: |
+          export Relay__Secret="$(openssl rand -base64 32)"
+          export Relay__RegistrationKey="$RELAY_KEY"
+          export Relay__RegistrationsPerMinute=100
+          export ASPNETCORE_URLS="$RELAY_URL"
+          dotnet run --project relay/src/Eesha.Relay --no-launch-profile > relay.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -sf "$RELAY_URL/healthz" && exit 0
+            sleep 1
+          done
+          cat relay.log
+          exit 1
+
+      - name: End-to-end tests
+        run: npx vitest run --config relay/e2e/vitest.config.ts
+
+      - name: The relay's log
+        if: failure()
+        run: cat relay.log || true
+
+  image:
+
+    name: Docker image
+    runs-on: ubuntu-latest
+
+    steps:
+
+      - uses: actions/checkout@v5
+
+      - name: Build the image
+        run: docker build -f relay/Dockerfile -t eesha-relay .
+
+      - name: Run the image
+        run: |
+          docker run -d --name relay -p 127.0.0.1:8080:8080 \
+            -e Relay__Secret="$(openssl rand -base64 32)" \
+            -e Relay__RegistrationKey="ci-registration-key-0123456789" \
+            eesha-relay
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:8080/healthz && break
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:8080/healthz
+          curl -sf http://127.0.0.1:8080/ | grep -q '<div id="root">'
+          curl -sf http://127.0.0.1:8080/manifest.webmanifest > /dev/null
+          code=$(curl -s -o /dev/null -w "%{http_code}" -X POST -H "X-Registration-Key: ci-registration-key-0123456789" http://127.0.0.1:8080/api/pcs)
+          test "$code" = 200
+
+      - name: The image's log
+        if: failure()
+        run: docker logs relay || true
+
+      # A relay with no secret must refuse to start, not run with a weak one.
+      - name: The image refuses to start without settings
+        run: |
+          set +e
+          timeout 30 docker run --rm eesha-relay
+          code=$?
+          if [ "$code" = 0 ] || [ "$code" = 124 ]; then
+            echo "The relay started without a secret."
+            exit 1
+          fi

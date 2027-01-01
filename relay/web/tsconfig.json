@@ -1,0 +1,15 @@
+{
+    // The phone app, and the relay code it shares with Eesha Code (src/shared/relay).
+    "compilerOptions": {
+        "target": "ES2022",
+        "lib": ["ES2022", "DOM", "DOM.Iterable"],
+        "module": "ESNext",
+        "moduleResolution": "Bundler",
+        "jsx": "react-jsx",
+        "strict": true,
+        "noEmit": true,
+        "skipLibCheck": true,
+        "types": ["node"]
+    },
+    "include": ["src", "../../src/shared/relay/crypto.ts", "../../src/shared/relay/messages.ts", "../../src/shared/relay/phoneEnd.ts", "vite.config.ts"]
+}

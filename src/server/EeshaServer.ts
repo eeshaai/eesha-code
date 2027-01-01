@@ -41,6 +41,7 @@ import { type EvalCount } from "./eeshaServer/evalRoutes";
 import { alert, backgroundChanged, noteChat, startSchedule, wakeChat } from "./eeshaServer/scheduleRoutes";
 import { sendJson } from "./eeshaServer/replies";
 import { upgradeSocket } from "./eeshaServer/socket";
+import type { RelayLink } from "./relay/relayLink";
 import { checkWorktrees } from "./eeshaServer/worktreeState";
 import { chatRows, MARKS_KEY, keepFolder } from "./eeshaServer/chatList";
 import { newPhaseChat, phaseChat, phaseOwner, resumeChanged, specPaths, specReference } from "./eeshaServer/sddRoutes";
@@ -193,6 +194,9 @@ export class EeshaServer implements HostServer, SddServer {
 
     /** An upgrade from the footer's version runs: a second one is refused. */
     upgrading = false;
+
+    /** The connection to the relay that lets paired phones in - only when `eesha relay setup` turned it on. See relay/relayLink.ts. */
+    relay?: RelayLink;
 
     /** Commands started from a Run button. Their output goes to the tab that started them. */
     readonly runs = new CommandRuns((view, id, part) => {
@@ -391,6 +395,10 @@ export class EeshaServer implements HostServer, SddServer {
 
     /** Stops every turn, lets every session go and stops listening. */
     async close(): Promise<void> {
+
+        // The phones' views end with the relay link, before the tabs.
+        this.relay?.stop();
+        this.relay = undefined;
 
         for (const tab of [...this.tabs.values()])
             endTab(this, tab);

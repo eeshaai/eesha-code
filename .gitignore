@@ -17,3 +17,9 @@ test-results/
 .DS_Store
 Thumbs.db
 playwright-report/
+
+# The relay (relay/): .NET build output, and the phone app built into wwwroot
+relay/**/bin/
+relay/**/obj/
+relay/src/Eesha.Relay/wwwroot/
+relay/web/node_modules/

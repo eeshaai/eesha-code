@@ -20,6 +20,8 @@ import { EXPLORER_PATH } from "../shared/explorerAddress";
 import { nodeTooOld } from "./nodeVersion";
 import { eeshaHome, eeshaPath } from "./paths";
 import { ensureKey, KEY_HEADER, resetKey } from "./security";
+import { relayCommand } from "./relay/relayCommand";
+import { relayFlagOffText, relayFlagOn } from "./relay/relayFlag";
 import { readServerFile, removeServerFile } from "./serverFile";
 import { readServerSettings } from "./settings";
 import { packageVersion } from "./version";
@@ -36,6 +38,7 @@ import { packageVersion } from "./version";
  *   eesha doctor             says which runtimes' programs are on this machine
  *   eesha connect <ado|github>  signs in through az or gh, and connects
  *   eesha key reset          makes a new key, so old links and page cookies stop working - server stopped only
+ *   eesha relay ...          use Eesha Code from a phone, through a relay - see relay/relayCommand.ts
  *   eesha mcp --chat <id>          the connector tools for a runtime - started by the runtime, not by hand
  *   eesha --version          prints the version
  */
@@ -59,6 +62,9 @@ const USAGE = `Eesha Code - a session with AI coding agents in its own window.
   eesha connect github     Sign in to GitHub through gh, and connect it.
   eesha key reset          Make a new key: every old link and open page stops
                            working. Stop the server first.
+  eesha relay              Use Eesha Code from your phone, through a relay you
+                           run. A preview: needs the phoneRelay feature flag.
+                           See eesha relay help.
   eesha --version          Print the version.
 
 Files: ${eeshaHome()}
@@ -687,6 +693,29 @@ async function main(): Promise<number> {
 
         case "connect":
             return connect(rest[0]);
+
+        case "relay": {
+
+            // A preview behind the phoneRelay feature flag: off, only how to turn it on.
+            if (!await relayFlagOn()) {
+
+                // A running server that still has a relay link drops it: its control route checks the flag too.
+                const running = readServerFile();
+
+                if (running)
+                    await control(running.port, ensureKey(), "POST", "/control/relay/reload").catch(() => undefined);
+
+                console.log(relayFlagOffText());
+
+                return ["help", "--help", undefined].includes(rest[0]) ? 0 : 1;
+            }
+
+            const key = ensureKey();
+            const saved = readServerFile();
+
+            // Undefined when no server runs: each relay command says what to do then.
+            return relayCommand(rest, (method, route) => saved ? control(saved.port, key, method, route) : undefined);
+        }
 
         case "key":
             if (rest[0] !== "reset") {

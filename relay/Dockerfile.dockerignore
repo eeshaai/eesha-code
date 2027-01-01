@@ -1,0 +1,10 @@
+# Only what the relay's image needs: src/shared/relay and relay/.
+*
+!src/shared/relay/
+!relay/web/
+!relay/src/Eesha.Relay/
+relay/web/node_modules/
+relay/src/Eesha.Relay/bin/
+relay/src/Eesha.Relay/obj/
+relay/src/Eesha.Relay/wwwroot/
+**/__tests__/

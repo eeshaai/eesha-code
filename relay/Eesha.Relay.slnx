@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Eesha.Relay/Eesha.Relay.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Eesha.Relay.Tests/Eesha.Relay.Tests.csproj" />
+  </Folder>
+</Solution>

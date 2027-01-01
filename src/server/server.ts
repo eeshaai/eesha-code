@@ -19,6 +19,7 @@ import { ensureKey } from "./security";
 import { removeServerFile, writeServerFile } from "./serverFile";
 import { readServerSettings } from "./settings";
 import { linkSettingsSchema } from "./settingsSchema";
+import { startRelay } from "./relay/relayControl";
 import { takeUpgradeResult } from "./update";
 
 /*
@@ -137,6 +138,9 @@ async function main(): Promise<void> {
     }
 
     writeServerFile({ pid: process.pid, port: server.port, startedAt: Date.now() });
+
+    // Only when `eesha relay setup` turned it on: lets paired phones in, through the relay.
+    await startRelay(server);
 
     logger.info(`Eesha Code: listening on http://127.0.0.1:${server.port} (pid ${process.pid}).`);
 

@@ -451,6 +451,11 @@
           "description": "Talk ACP v2 to ACP agents that speak it (claude-agent-acp does). v2 is a preview that the ACP SDK says can change in any release. Other agents, and reopened chats, stay on ACP v1. For testing only. Default: false.",
           "default": false
         },
+        "phoneRelay": {
+          "type": "boolean",
+          "description": "Let a paired phone use Eesha Code through a relay you run (eesha relay). Preview. Only your own ~/.eesha/settings.json can turn it on, not a workspace's. Off, eesha relay only says how to turn it on, and the server never connects to a relay. Default: false.",
+          "default": false
+        },
         "docDiff": {
           "type": "boolean",
           "deprecationMessage": "Retired: the \"What changed\" button on a spec document is always offered now. Eesha Code reads this line as nothing - you can delete it."
