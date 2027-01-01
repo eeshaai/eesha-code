@@ -4,7 +4,7 @@ Each version of Eesha Code on npm, newest first. A line says what changed for yo
 
 ## Unreleased
 
-- Use Eesha Code from your phone. `eesha relay setup` connects it to a relay you run, and `eesha relay pair` shows a QR code to pair your phone. The phone sees your chats, sends messages, answers questions and presses Stop, end-to-end encrypted: the relay cannot read them. Your PC still listens on 127.0.0.1 only, and nothing changes until you run setup. The relay and the phone app are in `relay/` - see relay/README.md.
+- Use Eesha Code from your phone. `eesha relay setup` connects it to a relay you run, and `eesha relay pair` shows a QR code to pair your phone. The phone sees your chats, sends messages, answers questions and presses Stop, end-to-end encrypted. Run the relay yourself: it also serves the phone app, so whoever controls the relay could change the app. Your PC still listens on 127.0.0.1 only, and nothing changes until you run setup. The relay and the phone app are in `relay/` - see relay/README.md.
 
 ## 4.2.1 - 2026-12-31
 

@@ -1,7 +1,9 @@
 /*
  * The end-to-end encryption between Eesha Code on the PC and a paired
  * phone. The relay in the middle only passes the bytes on: it never has
- * a key, so it cannot read or change what is said.
+ * a key, so it cannot read or change what is said by passing them on.
+ * It also serves the phone app's code, though, so a taken-over relay
+ * could serve changed code. See relay/README.md, part 1.
  *
  * Used by both sides: the PC (Node) and the phone's web app (a browser).
  * Only the Web Crypto API is used, which both have built in, so no
@@ -211,7 +213,8 @@ async function hmac(secret: Uint8Array, data: Uint8Array): Promise<Uint8Array> {
  * What the phone sends with its public key when it pairs: proof that it
  * read the one-use secret in the QR code. The relay passes the request
  * on but never saw the QR code, so it cannot make this proof, and so
- * cannot pair a key of its own.
+ * cannot pair a key of its own - unless it changes the phone app it
+ * serves, which can read the QR code's link.
  */
 export async function pairingProof(secret: Uint8Array, pcId: string, phoneKey: Uint8Array): Promise<string> {
 

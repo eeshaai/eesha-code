@@ -10,16 +10,18 @@ Use Eesha Code from your phone while Eesha Code keeps running on your PC.
 
 1. Both your PC and your phone open a connection **out** to the relay. Your PC needs no open port, no port forwarding and no VPN.
 2. You pair the phone once, by scanning a QR code that `eesha relay pair` shows on the PC.
-3. Everything the phone and the PC say to each other is encrypted end to end. The relay only passes the bytes on. It never has a key, so it cannot read or change your chats, even if someone takes over the relay.
+3. Everything the phone and the PC say to each other is encrypted end to end. The relay only passes the bytes on and never has a key. But the relay also serves the phone app's own code. So someone who takes over the relay can send the phone changed code, and that code can read the pairing QR code and your chats. Run the relay yourself, on a machine only you control.
 4. Eesha Code on the PC still listens on `127.0.0.1` only, as before. The phone never reaches it directly.
 5. The relay is **off** until you run `eesha relay setup`. Without it, nothing changes.
 
-What a phone can do (and nothing more):
+What the phone app can do (and nothing more itself):
 
 - See the chat list, open a chat, read it live, send a text message, answer the agent's questions and permission requests, and press Stop.
 - Start a new chat, but only in one of your workspaces.
 
-What a phone cannot do: change settings, read or open files, use the shell, git, connectors, or send files. The PC refuses those requests even if the phone asks.
+What the phone app cannot do itself: change settings, open files, use the shell, git or connectors, or send files. The PC refuses those requests even if the phone asks.
+
+But a phone sends prompts and answers permission cards. So it can ask the agent to read files, run commands or change code, as far as that chat's permission level lets the agent. Treat a paired phone like a second keyboard for your agents.
 
 ## 2. Run the relay on your own machine (to try it)
 
@@ -154,7 +156,7 @@ The relay refuses to start when the secret or the key is missing or too short. A
 ## 7. Security, in short
 
 1. **Keys.** The PC has one long-lived X25519 key pair. Each phone makes its own when it pairs; its private key stays in the phone browser's storage and cannot be read out by any script.
-2. **Pairing.** The QR code holds the PC's public key and a one-use secret, after `#` in the link, so the browser never sends it to the relay. The phone proves it read the secret. The relay never saw the QR code, so it cannot pair a key of its own. Five wrong tries end the QR code.
+2. **Pairing.** The QR code holds the PC's public key and a one-use secret, after `#` in the link, so the browser never sends it to the relay. The phone proves it read the secret. A relay that only passes bytes never sees the QR code, so it cannot pair a key of its own. A taken-over relay can: it serves the phone app, so it can serve code that reads the secret from the link (see point 3 of part 1). Five wrong tries end the QR code.
 3. **Each connection** does a fresh key exchange (X25519), mixed with the long-lived keys, then AES-256-GCM. Only the paired phone and the PC can work out the keys. Fresh keys each time mean recorded traffic stays unreadable even if a long-lived key leaks later.
 4. **Order.** Every message carries a counter. A message the relay replays, drops or reorders is refused, and the session ends.
 5. **Tokens.** The relay's tokens only let a PC or a phone pass bytes. They are signed with the relay's secret, so the relay keeps no list of users. A phone token works only for its own PC.
