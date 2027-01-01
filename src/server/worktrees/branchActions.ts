@@ -205,10 +205,13 @@ export async function mergeWorktree(worktree: WorkspaceWorktree, ask: MergeAsk):
     if (files.length)
         throw new GitError(`${files.length === 1 ? "1 file is" : `${files.length} files are`} not committed in the worktree. Commit them first.`);
 
+    // Git gives each worktree's folder with its links followed, so the
+    // folder it is checked against is too: on macOS a folder under /var
+    // comes back from git as /private/var/...
     const elsewhere = await checkedOutAt(repo, base);
-    const allowed = ask.into ?? repo;
+    const allowed = realPathOf(ask.into ?? repo);
 
-    if (elsewhere && !isUnder(elsewhere, allowed) && !isUnder(allowed, elsewhere))
+    if (elsewhere && !isUnder(realPathOf(elsewhere), allowed) && !isUnder(allowed, realPathOf(elsewhere)))
         throw new GitError(`${base} is checked out in another worktree, at ${elsewhere}. Merge there, or switch that worktree to another branch first.`);
 
     if (Number(await quiet(worktree.path, ["rev-list", "--count", `HEAD..refs/heads/${base}`])) > 0) {
@@ -330,4 +333,17 @@ export async function finishWorktree(worktree: WorkspaceWorktree, ending: "keep"
         await git(repo, ["branch", "-D", branch], {});
 
     return { ...worktree, state: ending === "keep" ? "kept" : "discarded", ended: now };
+}
+
+/** The folder with its links followed, or as given if it cannot be read. */
+function realPathOf(folder: string): string {
+
+    try {
+
+        return fs.realpathSync.native(folder);
+
+    } catch {
+
+        return path.resolve(folder);
+    }
 }

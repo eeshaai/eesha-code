@@ -55,6 +55,11 @@ describe("watching open files", () => {
         fs.writeFileSync(open, "one");
         fs.writeFileSync(other, "one");
 
+        // macOS can still tell a new watch about a write made just before
+        // it started. The watch starts after those writes have settled, so
+        // only the writes below can be heard.
+        await wait(1000);
+
         const heard: string[] = [];
         watch(file => heard.push(file)).set([open]);
 

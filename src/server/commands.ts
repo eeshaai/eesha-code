@@ -242,6 +242,10 @@ function shQuoted(text: string): string {
  * 4. The rest sits in one `{ }` block: bash reads its input one byte at
  *    a time, and the block makes it read all of it before the watcher
  *    starts reading the same input.
+ * 5. When the command is done, the watcher is ended and waited for, both
+ *    with their errors hidden. Without the wait, bash (the `sh` of
+ *    macOS) writes "Terminated: 15" and the watcher's line into the run's
+ *    output when it sees the watcher end.
  *
  * The machine's shell then ends with the command's exit code.
  */
@@ -268,7 +272,7 @@ function posixMachineScript(machine: MachineTarget, code: string, end = `EESHA_S
         "exec 3<&-",
         "wait $__eesha_run",
         "__eesha_code=$?",
-        "kill $__eesha_watch 2>/dev/null",
+        "{ kill $__eesha_watch; wait $__eesha_watch; } 2>/dev/null",
         "rm -f \"$__eesha_file\"",
         "exit $__eesha_code",
         "}",
